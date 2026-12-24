@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="344" viewBox="0 0 160 172">
+<defs>
+ <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#a9c1c9"/><stop offset=".12" stop-color="#3e585f"/><stop offset=".5" stop-color="#18242a"/><stop offset=".83" stop-color="#43565e"/><stop offset="1" stop-color="#0e1c24"/></linearGradient>
+ <linearGradient id="wall" x1=".3" y1="0" x2=".67" y2="1"><stop stop-color="#0b333d"/><stop offset=".4" stop-color="#09191e"/><stop offset="1" stop-color="#10262e"/></linearGradient>
+ <linearGradient id="light" x1=".1" y1="0" x2="1" y2=".6"><stop stop-color="#6af0d1"/><stop offset=".7" stop-color="#2eafce"/><stop offset="1" stop-color="#4960b6"/></linearGradient>
+ <radialGradient id="shadow"><stop stop-opacity=".9"/><stop offset="1" stop-opacity="0"/></radialGradient>
+ <clipPath id="screen"><rect x="48" y="13" rx="8" width="65" height="132"/></clipPath>
+ <path id="wave" d="M25 52q40-3 45 26q6 31 27 8t32-53" fill="none" stroke="url(#light)" stroke-width=".75"/>
+</defs>
+<ellipse cx="79" cy="152" rx="66" ry="12" fill="url(#shadow)"/>
+<g transform="translate(6 -4) skewY(5) rotate(8,80,82)">
+ <rect x="40" y="8" width="76" height="142" rx="11" fill="url(#edge)"/>
+ <rect x="39" y="32" width="2" height="23" rx=".8" fill="#486372"/><rect x="39" y="60" width="2" height="13" rx=".8" fill="#50646c"/>
+ <rect x="43" y="8" width="75" height="142" rx="11" fill="#0a0f14" stroke="url(#edge)" stroke-width="1.6"/>
+ <g clip-path="url(#screen)">
+  <rect x="48" y="13" width="65" height="132" fill="url(#wall)"/>
+  <use href="#wave" transform="translate(-14 -20)" opacity="0.96"/><use href="#wave" transform="translate(-12.95 -18.43)" opacity="0.93"/><use href="#wave" transform="translate(-11.9 -16.86)" opacity="0.90"/><use href="#wave" transform="translate(-10.85 -15.29)" opacity="0.86"/><use href="#wave" transform="translate(-9.8 -13.719999999999999)" opacity="0.83"/><use href="#wave" transform="translate(-8.75 -12.149999999999999)" opacity="0.80"/><use href="#wave" transform="translate(-7.699999999999999 -10.58)" opacity="0.77"/><use href="#wave" transform="translate(-6.6499999999999995 -9.01)" opacity="0.74"/><use href="#wave" transform="translate(-5.6 -7.4399999999999995)" opacity="0.70"/><use href="#wave" transform="translate(-4.549999999999999 -5.869999999999999)" opacity="0.67"/><use href="#wave" transform="translate(-3.5 -4.299999999999999)" opacity="0.64"/><use href="#wave" transform="translate(-2.4499999999999993 -2.7300000000000004)" opacity="0.61"/><use href="#wave" transform="translate(-1.3999999999999986 -1.1600000000000001)" opacity="0.58"/><use href="#wave" transform="translate(-0.34999999999999964 0.41000000000000014)" opacity="0.54"/><use href="#wave" transform="translate(0.7000000000000011 1.9800000000000004)" opacity="0.51"/><use href="#wave" transform="translate(1.75 3.5500000000000007)" opacity="0.48"/><use href="#wave" transform="translate(2.8000000000000007 5.120000000000001)" opacity="0.45"/><use href="#wave" transform="translate(3.8500000000000014 6.690000000000001)" opacity="0.42"/><use href="#wave" transform="translate(4.900000000000002 8.260000000000002)" opacity="0.38"/><use href="#wave" transform="translate(5.949999999999999 9.830000000000002)" opacity="0.35"/><use href="#wave" transform="translate(7 11.400000000000002)" opacity="0.32"/><use href="#wave" transform="translate(8.05 12.969999999999999)" opacity="0.29"/><use href="#wave" transform="translate(9.100000000000001 14.54)" opacity="0.26"/><use href="#wave" transform="translate(10.150000000000002 16.11)" opacity="0.22"/><use href="#wave" transform="translate(11.200000000000003 17.68)" opacity="0.19"/><use href="#wave" transform="translate(12.25 19.25)" opacity="0.16"/>
+  <path d="m48 16 28-3 37 86v30Z" opacity=".05" fill="#dceef1"/>
+ </g>
+ <circle cx="80.5" cy="18" r="1.7" fill="#03080a"/><rect x="71" y="141" width="19" height="1.7" rx=".85" fill="#c3d9de" opacity=".7"/>
+</g></svg>

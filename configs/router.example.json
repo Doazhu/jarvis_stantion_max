@@ -1,0 +1,19 @@
+{
+  "listen": "127.0.0.1:8090",
+  "data_dir": "/data/jarvis",
+  "persona_dir": "/data/jarvis/persona",
+  "primary_model": "CHANGE_ME",
+  "think_model": "CHANGE_ME",
+  "primary_timeout_s": 10,
+  "voice_budget_ms": 45000,
+  "primary_temperature": 0.7,
+  "primary_max_tokens": 220,
+  "think_temperature": 0.35,
+  "think_max_tokens": 500,
+  "think_reasoning_effort": "none",
+  "profanity_sticky_turns": 0,
+  "route_profanity_to_think": false,
+  "profanity_fallback_to_think": true,
+  "metrics_enabled": true,
+  "spotify_enabled": true
+}

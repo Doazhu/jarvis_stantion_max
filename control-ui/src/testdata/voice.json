@@ -1,0 +1,27 @@
+{
+  "voice": "puriso",
+  "models": {
+    "puriso": {
+      "path": "packages/puriso/ru_puriso2-medium.onnx"
+    },
+    "dmitri": {
+      "path": "packages/dmitri/ru_RU-dmitri-medium.onnx"
+    }
+  },
+  "length_scale": 1,
+  "noise_scale": 0.667,
+  "noise_w": 0.8,
+  "volume": 0.83,
+  "threads": 4,
+  "sentence_silence_ms": 140,
+  "trim_leading_silence": true,
+  "keep_leading_ms": 25,
+  "port": 18095,
+  "max_chars": 320,
+  "timeout_s": 5.5,
+  "max_audio_s": 36,
+  "min_start_mib": 950,
+  "soft_stop_mib": 500,
+  "min_available_mib": 420,
+  "worker_max_rss_mib": 320
+}

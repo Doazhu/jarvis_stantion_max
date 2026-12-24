@@ -1,0 +1,82 @@
+package main
+
+// Local, offline browser harness. This file is excluded from production builds.
+import (
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestPreview(t *testing.T) {
+	if os.Getenv("JC_PREVIEW") != "1" {
+		t.Log("Interactive WKWebView exercise runs separately")
+		return
+	}
+	n := envTest(t)
+	s := n.store
+	for _, k := range []string{"persona-advanced", "persona-primary"} {
+		s.files[k] = n.dir + "/" + k
+		mustOK(t, atomicFile(s.files[k], []byte("Формулируй ответ кратко и ясно.")))
+	}
+	_, e := s.backup("persona-core", "manual", []byte("Отвечай коротко."))
+	mustOK(t, e)
+	password := os.Getenv("JC_EPHEMERAL")
+	if !passwordGood(password) {
+		t.Fatal("missing ephemeral password")
+	}
+	mustOK(t, writePassword(n.dir, password))
+	l, e := net.Listen("tcp4", "127.0.0.1:0")
+	mustOK(t, e)
+	defer l.Close()
+	addr := l.Addr().String()
+	a := newWeb(n.dir, addr, func(q Request) Reply {
+		switch q.Op {
+		case "board":
+			makeSvc := func(pid, rss, code int) object {
+				return service(procEntry{pid: pid, rss: rss * 1024, start: 50000 + pid*60}, 180400, code)
+			}
+			st := object{"mem": 825 * 1024, "swap": 323 * 1024, "total": 2 << 20, "swapTotal": 1024 * 1024, "temp": 53.6, "cpu": 12.9, "disk": 3448, "diskTotal": 10934, "uptime": 185667, "mic": true, "ca": true, "takes": 55, "services": object{"bridge": makeSvc(2011, 32, 200), "router": makeSvc(2404, 13, 200), "wake": makeSvc(2051, 40, 200), "agent": makeSvc(2612, 11, -1)}, "audio": object{"state": 2, "volume": 45, "mute": false, "speaker": true}, "meta": object{"ok": true, "mode": "normal", "safe_models": true, "configured": true, "language": "mirror", "hint": 2, "openings": 3, "jokes": 2, "ttl": 0, "budget_ms": 44000}, "bridge": object{"external_tts_enabled": true, "routing_revision": "387c357c12e99ddc", "routing_rules": 12, "routing_default_route": "llm", "replace_yandex_tts": true}}
+			r := object{"mem": 1062 * 1024, "swap": 386 * 1024, "total": 4 << 20, "swapTotal": 2048 * 1024, "cpu": 6.1, "temp": 38.5, "disk": 45900, "diskTotal": 56000, "uptime": 301200, "rtf": .31, "voice": "puriso", "services": object{"ha": makeSvc(1603, 225, 302), "piper": makeSvc(1701, 193, 200), "http": makeSvc(1700, 11, 200), "ttsSSH": makeSvc(1802, 4, -1), "haSSH": makeSvc(1632, 4, 200), "panel": makeSvc(2603, 12, -1), "link": makeSvc(2610, 4, -1)}}
+			return done(object{"station": st, "redmi": r, "ts": time.Now().Unix(), "online": true})
+		case "events":
+			return done(object{"events": []Metric{{Time: time.Now().Unix(), Route: "llm", TTS: "piper", Provider: "tts", Reason: "ok", Latency: 890}, {Time: time.Now().Unix(), Route: "think", Provider: "polza", Match: true, Latency: 603, HTTP: 200, Calls: 1, Length: 75}}, "failures": 0, "count": 1})
+		case "budget":
+			p := []period{{Responses: 1, Calls: 1, In: 123, Out: 12, MS: 784}, {}, {}}
+			return done(object{"periods": object{"all": p, "polza": p, "gigachat": p, "combined": p}, "first": time.Now().Unix(), "status": object{"polza": 200}})
+		case "read", "dry", "catalog", "diff", "mode", "save", "restore", "forget":
+			r := n.handle(q)
+			if !json.Valid(r.Data) && r.OK {
+				return fail("invalid")
+			}
+			return r
+		case "wav":
+			return fail("Тестовая фраза отклонена")
+		default:
+			return outcome(errLimits)
+		}
+	})
+	if !strings.HasPrefix(addr, "127.0.0.1:") {
+		t.Fatal("bad address")
+	}
+	fmt.Println("offline", addr)
+	// No device calls. All settings live in a temporary directory.
+	srv := &http.Server{Handler: a, ReadHeaderTimeout: time.Second * 3}
+	go srv.Serve(l)
+	defer srv.Close()
+	var line string
+	fmt.Scanln(&line)
+}
+func TestVisibility(t *testing.T) {
+	b, e := ui.ReadFile("web/app.js")
+	mustOK(t, e)
+	for _, term := range []string{"document.visibilityState==='visible'", "if(visible())refresh();else stop()", "foreground.abort()", "clearTimeout(pollTimer)", "setTimeout(refresh,4800)"} {
+		if !strings.Contains(string(b), term) {
+			t.Fatal("polling guard")
+		}
+	}
+}

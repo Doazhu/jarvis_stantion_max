@@ -1,0 +1,2378 @@
+diff --git a/cmd/quasar-bridge/config.go b/cmd/quasar-bridge/config.go
+index 597af7c3eed37dc8f88f838b6b97e274cd6313c9..a415a0c9648010d23c4de1bacd58e1e679bb206c 100644
+--- a/cmd/quasar-bridge/config.go
++++ b/cmd/quasar-bridge/config.go
+@@ -27,6 +27,7 @@ type progressConfig struct {
+ }
+ 
+ type config struct {
++	ExternalTTS        bridge.ExternalTTSConfig `json:"external_tts"`
+ 	AirPlay            airPlayConfig           `json:"airplay"`
+ 	SmartTube          smartTubeConfig         `json:"smarttube"`
+ 	FkCensor           bridge.FkCensorConfig   `json:"fkcensor"`
+@@ -117,6 +118,7 @@ func parseConfig(raw []byte, modelOptional bool) (config, error) {
+ 
+ func parseConfigWithDir(raw []byte, dir string, modelOptional bool) (config, error) {
+ 	cfg := config{DialogueContext: dialogue.DefaultConfig(), Routing: bridge.DefaultRoutingConfig(), ConversationLog: journal.DefaultConfig(), AssistantTools: assistant.DefaultConfig(), LocalProgress: progressConfig{AfterMS: 2000, IntervalMS: 4000}, LLMAPI: "chat_completions", LLMMaxOutputTokens: 4096, ListenAfterReply: true}
++	cfg.ExternalTTS = bridge.DefaultExternalTTSConfig()
+ 	if json.Unmarshal(raw, &cfg, json.RejectUnknownMembers(true)) != nil {
+ 		return cfg, errors.New("invalid configuration JSON")
+ 	}
+@@ -387,6 +389,9 @@ func parseConfigWithDir(raw []byte, dir string, modelOptional bool) (config, err
+ 	if _, err := cfg.AirPlay.receiverConfig(); err != nil {
+ 		return cfg, err
+ 	}
++	if err := cfg.ExternalTTS.Validate(); err != nil {
++		return cfg, err
++	}
+ 	if _, err := bridge.CompileRouting(cfg.Routing); err != nil {
+ 		return cfg, err
+ 	}
+diff --git a/cmd/quasar-bridge/config_tools.go b/cmd/quasar-bridge/config_tools.go
+index db03adf861c863353dc645e4e60a2c3f0525b33a..70f47b34f14bb8a31686a766db357de098bae399 100644
+--- a/cmd/quasar-bridge/config_tools.go
++++ b/cmd/quasar-bridge/config_tools.go
+@@ -77,6 +77,7 @@ var voiceSettings = []voiceSetting{
+ }
+ 
+ type configurationControl struct {
++	speech      *bridge.ExternalTTS
+ 	mu          sync.Mutex
+ 	path        string
+ 	active      config
+@@ -96,6 +97,7 @@ type configurationResult struct {
+ 
+ func requiresRestart(active, next config) bool {
+ 	active.Routing, next.Routing = bridge.RoutingConfig{}, bridge.RoutingConfig{}
++	active.ExternalTTS, next.ExternalTTS = bridge.ExternalTTSConfig{}, bridge.ExternalTTSConfig{}
+ 	active.ConversationLog, next.ConversationLog = journal.Config{}, journal.Config{}
+ 	return !reflect.DeepEqual(active, next)
+ }
+@@ -263,6 +265,13 @@ func (c *configurationControl) Apply(ctx context.Context, action string) (any, e
+ 		if err := applyReload(next, c.active, c.engine, c.logs); err != nil {
+ 			return nil, err
+ 		}
++		// readConfig validated this immutable policy before any changes.
++		// Publish only after all restart-only checks and routing have passed.
++		if c.speech != nil {
++			if err := c.speech.Configure(next.ExternalTTS); err != nil {
++				return nil, err
++			}
++		}
+ 		c.active = next
+ 		return c.result("applied", next), nil
+ 	default:
+diff --git a/cmd/quasar-bridge/external_hup_test.go b/cmd/quasar-bridge/external_hup_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..eb16d4cb9f773704256dfd0270cbd3fc64d05c11
+--- /dev/null
++++ b/cmd/quasar-bridge/external_hup_test.go
+@@ -0,0 +1,308 @@
++//go:build darwin || linux
++
++package main
++
++import (
++	"bytes"
++	"context"
++	"encoding/binary"
++	"encoding/json"
++	"flag"
++	"fmt"
++	"io"
++	"math"
++	"net"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"strings"
++	"sync/atomic"
++	"syscall"
++	"testing"
++	"time"
++
++	"github.com/coder/websocket"
++	common "github.com/freequasar/quasar-go-genproto/proto/alice/megamind/protos/common"
++	request "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/events/alice_request"
++	header "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/events/common/event_header"
++	stream "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/events/stream_control"
++	tts "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/events/tts_speak"
++	client "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/protocol/client"
++	server "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/protocol/server"
++	"quasarbridge/internal/wire"
++)
++
++// Exercise the actual signal.Notify and configuration.Apply path, not a
++// simulated reload. Only the test's own child PID ever receives a signal.
++// No real SDK, audio device, model, tunnel or production file is involved.
++func TestExternalSIGHUP(t *testing.T) {
++	if file := os.Getenv("QB_EXT_TEST_CHILD"); file != "" {
++		flag.CommandLine = flag.NewFlagSet("bridge-fixture", flag.ExitOnError)
++		os.Args = []string{"bridge-fixture", "-config", file}
++		main()
++		return
++	}
++	dir := t.TempDir()
++	ctx, cancel := context.WithTimeout(t.Context(), 16*time.Second)
++	defer cancel()
++	const answer = "synthetic-canary-utterance"
++	const phrase = "synthetic-query-canary"
++	auth := strings.Repeat("02", 32) // fixed, non-working test fixture
++	token := filepath.Join(dir, "test.fixture")
++	if os.WriteFile(token, []byte(auth), 0600) != nil {
++		t.Fatal("fixture setup")
++	}
++	var native, ttsCalls, modelCalls, connections atomic.Int32
++	wav := mockHUPWAV()
++	first := make(chan []byte, 1)
++	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		switch r.URL.Path {
++		case "/v1/chat/completions":
++			modelCalls.Add(1)
++			w.Header().Set("Content-Type", "application/json")
++			fmt.Fprintf(w, `{"choices":[{"message":{"content":%q,"role":"assistant"},"finish_reason":"stop"}]}`, answer)
++		case "/v1/tts":
++			var j struct {
++				Text string `json:"text"`
++			}
++			if r.Method != "POST" || json.NewDecoder(r.Body).Decode(&j) != nil || j.Text != answer || r.Header.Get("Authorization") != "Bearer "+auth {
++				t.Error("unexpected TTS contract")
++				w.WriteHeader(400)
++				return
++			}
++			ttsCalls.Add(1)
++			w.Header().Set("Content-Type", "audio/wav")
++			w.Header().Set("Content-Length", fmt.Sprint(len(wav)))
++			_, _ = w.Write(wav)
++		case "/upstream":
++			ws, err := websocket.Accept(w, r, nil)
++			if err != nil {
++				return
++			}
++			defer ws.CloseNow()
++			connections.Add(1)
++			for {
++				_, raw, err := ws.Read(ctx)
++				if err != nil {
++					return
++				}
++				f := wire.Decode(raw, wire.ClientToServer)
++				if f.Kind() != "TtsGenerate" {
++					continue
++				}
++				native.Add(1)
++				if f.Client.GetEvent().GetTtsGenerate().GetText() != answer {
++					t.Error("wrong fallback input")
++					return
++				}
++				id := f.Client.GetEvent().GetHeader().GetMessageId()
++				// Re-use the verified first tone as a synthetic server response.
++				var opus []byte
++				select {
++				case opus = <-first:
++				case <-ctx.Done():
++					return
++				}
++				const idStream = uint32(79)
++				speak := &server.TServerMessage{Message: &server.TServerMessage_Event{Event: &server.TServerMessage_TEvent{
++					Header: &header.TEventHeader{MessageId: "fake-upstream", RefMessageId: id, StreamId: new(int64(idStream))},
++					Event:  &server.TServerMessage_TEvent_TtsSpeak{TtsSpeak: &tts.TTtsSpeak{Format: "audio/opus"}},
++				}}}
++				end := &server.TServerMessage{Message: &server.TServerMessage_StreamControl{StreamControl: &stream.TStreamControl{
++					MessageId: id, StreamId: int64(idStream), Action: &stream.TStreamControl_Close{Close: &stream.TStreamControl_TActionClose{}},
++				}}}
++				if !sendMockServer(ctx, ws, speak) || ws.Write(ctx, websocket.MessageBinary, append(binary.BigEndian.AppendUint32(nil, idStream), opus...)) != nil || !sendMockServer(ctx, ws, end) {
++					return
++				}
++			}
++		default:
++			t.Error("unexpected mock endpoint")
++			w.WriteHeader(404)
++		}
++	}))
++	defer backend.Close()
++	reserved, err := net.Listen("tcp4", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal("loopback listen")
++	}
++	addr := reserved.Addr().String()
++	path := filepath.Join(dir, "fixture.json")
++	write := func(enabled bool) {
++		t.Helper()
++		cfg := map[string]any{
++			"listen": addr, "allowed_ips": []string{"127.0.0.1"}, "mode": "hybrid",
++			"upstream":     "ws" + strings.TrimPrefix(backend.URL, "http") + "/upstream",
++			"llm_base_url": backend.URL + "/v1", "llm_model": "offline-fixture",
++			"external_tts": map[string]any{"enabled": enabled, "url": backend.URL + "/v1/tts", "token_file": token},
++			"routing":      map[string]any{"rules": []any{}, "classifier": map[string]bool{"enabled": false}, "default_route": "llm"},
++		}
++		for _, name := range []string{"airplay", "smarttube", "fkcensor", "soundcloud"} {
++			cfg[name] = map[string]bool{"disabled": true}
++		}
++		for _, name := range []string{"assistant_tools", "conversation_log", "local_progress", "dialogue_context"} {
++			cfg[name] = map[string]bool{"enabled": false}
++		}
++		b, err := json.Marshal(cfg)
++		if err != nil || os.WriteFile(path+".new", b, 0600) != nil || os.Rename(path+".new", path) != nil {
++			t.Fatal("atomic fixture update")
++		}
++	}
++	write(true)
++	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestExternalSIGHUP$")
++	cmd.Dir = dir
++	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + dir, "TMPDIR=" + dir, "QB_EXT_TEST_CHILD=" + path, "QUASAR_LLM_STREAM=1", "GORACE=atexit_sleep_ms=0"}
++	var logs bytes.Buffer
++	cmd.Stdout = &logs
++	cmd.Stderr = &logs
++	_ = reserved.Close()
++	if err := cmd.Start(); err != nil {
++		t.Fatal("child start")
++	}
++	waited := false
++	defer func() {
++		if !waited {
++			_ = cmd.Process.Signal(syscall.SIGTERM)
++			_ = cmd.Wait()
++		}
++		for _, v := range []string{answer, phrase, auth, "Bearer ", "Authorization", "DATA RACE"} {
++			if strings.Contains(logs.String(), v) {
++				t.Error("logging or race violation")
++			}
++		}
++	}()
++	health := &http.Client{Timeout: 500 * time.Millisecond, Transport: &http.Transport{DisableKeepAlives: true}}
++	var revision string
++	ready := func(want bool, seq int) {
++		t.Helper()
++		end := time.Now().Add(4 * time.Second)
++		for time.Now().Before(end) && ctx.Err() == nil {
++			resp, err := health.Get("http://" + addr + "/healthz")
++			if err == nil {
++				var s struct {
++					Enabled  *bool  `json:"external_tts_enabled"`
++					Seq      *int   `json:"completed_hup"`
++					Revision string `json:"routing_revision"`
++					Log      bool   `json:"conversation_log_enabled"`
++				}
++				e := json.NewDecoder(io.LimitReader(resp.Body, 64000)).Decode(&s)
++				_ = resp.Body.Close()
++				if e == nil && resp.StatusCode == 200 && s.Enabled != nil && *s.Enabled == want && s.Seq != nil && *s.Seq == seq && !s.Log && s.Revision != "" {
++					if revision == "" {
++						revision = s.Revision
++					}
++					if revision != s.Revision {
++						t.Fatal("routing changed")
++					}
++					return
++				}
++			}
++			select {
++			case <-ctx.Done():
++				t.Fatal("deadline")
++			case <-time.After(15 * time.Millisecond):
++			}
++		}
++		t.Fatalf("child health state did not become %v", want)
++	}
++	ready(true, 0)
++	ws, _, err := websocket.Dial(ctx, "ws://"+addr+"/uni.ws", nil)
++	if err != nil {
++		t.Fatal("mock Station socket")
++	}
++	defer ws.CloseNow()
++	for i, on := range []bool{true, false, true} {
++		if i > 0 {
++			write(on)
++			if cmd.Process.Signal(syscall.SIGHUP) != nil {
++				t.Fatal("SIGHUP failed")
++			}
++			ready(on, i)
++		}
++		oldPost, oldGenerate := ttsCalls.Load(), native.Load()
++		id := fmt.Sprintf("turn-%d", i)
++		input := &client.TClientMessage{Message: &client.TClientMessage_Event{Event: &client.TClientMessage_TEvent{
++			Header: &header.TEventHeader{MessageId: id},
++			Event: &client.TClientMessage_TEvent_TextInput{TextInput: &request.TAliceRequestProto{
++				Header:  &request.TAliceRequestProto_THeader{RequestId: new(id)},
++				Request: &request.TAliceRequestProto_TRequest{Event: &common.TEvent{Type: common.EEventType_text_input.Enum(), Text: new(phrase)}},
++			}},
++		}}}
++		b, err := (wire.Frame{Client: input, Prefix: []byte("AAPI")}).Marshal()
++		if err != nil || ws.Write(ctx, websocket.MessageBinary, b) != nil {
++			t.Fatal("input frame")
++		}
++		var speak, answers int
++		var streamID uint32
++		var audio []byte
++		for {
++			_, data, err := ws.Read(ctx)
++			if err != nil {
++				t.Fatalf("response deadline/transport turn=%d posts=%d generated=%d requests=%d", i, ttsCalls.Load(), native.Load(), modelCalls.Load())
++			}
++			f := wire.Decode(data, wire.ServerToClient)
++			if f.Kind() == "AliceResponse" {
++				answers++
++			}
++			if f.Kind() == "TtsSpeak" {
++				speak++
++				streamID = uint32(f.Server.GetEvent().GetHeader().GetStreamId())
++				if f.Server.GetEvent().GetHeader().GetRefMessageId() != id {
++					t.Fatal("unrelated TTS")
++				}
++			}
++			if f.Kind() == "opaque" && len(data) > 4 && binary.BigEndian.Uint32(data) == streamID {
++				audio = append(audio, data[4:]...)
++			}
++			if sc := f.Server.GetStreamControl(); sc.GetClose() != nil {
++				if sc.GetMessageId() != id || uint32(sc.GetStreamId()) != streamID {
++					t.Fatal("wrong close ID")
++				}
++				break
++			}
++		}
++		if i == 0 {
++			first <- audio
++		}
++		posts, generated := ttsCalls.Load()-oldPost, native.Load()-oldGenerate
++		if posts+generated != 1 || (posts == 1) != on || speak != 1 || answers != 1 || !bytes.HasPrefix(audio, []byte("OggS")) || connections.Load() != 1 {
++			t.Fatalf("turn=%d posts=%d generate=%d speaks=%d answers=%d", i, posts, generated, speak, answers)
++		}
++		t.Logf("hup_step=%d pid=%d enabled=%t post=%d generate=%d speak=%d close=1 sockets=1", i, cmd.Process.Pid, on, posts, generated, speak)
++	}
++	_ = ws.CloseNow()
++	_ = cmd.Process.Signal(syscall.SIGTERM)
++	err = cmd.Wait()
++	waited = true
++	t.Logf("hup_step=2 reload_log_count=%d exit=%d", strings.Count(logs.String(), "routing_reloaded"), cmd.ProcessState.ExitCode())
++	if err != nil || strings.Count(logs.String(), "routing_reloaded") != 2 {
++		t.Fatalf("bad exit or lost reload exit=%d reloads=%d race=%t panic=%t failed=%t", cmd.ProcessState.ExitCode(), strings.Count(logs.String(), "routing_reloaded"), strings.Contains(logs.String(), "DATA RACE"), strings.Contains(logs.String(), "panic:"), strings.Contains(logs.String(), "FAIL"))
++	}
++}
++
++func sendMockServer(ctx context.Context, ws *websocket.Conn, msg *server.TServerMessage) bool {
++	b, e := (wire.Frame{Server: msg, Prefix: []byte("AAPI")}).Marshal()
++	return e == nil && ws.Write(ctx, websocket.MessageBinary, b) == nil
++}
++func mockHUPWAV() []byte {
++	const samples = 2205
++	b := make([]byte, 44+2*samples)
++	little := binary.LittleEndian
++	copy(b, "RIFF")
++	little.PutUint32(b[4:], uint32(len(b)-8))
++	copy(b[8:], "WAVEfmt ")
++	little.PutUint32(b[16:], 16)
++	little.PutUint16(b[20:], 1)
++	little.PutUint16(b[22:], 1)
++	little.PutUint32(b[24:], 22050)
++	little.PutUint32(b[28:], 44100)
++	little.PutUint16(b[32:], 2)
++	little.PutUint16(b[34:], 16)
++	copy(b[36:], "data")
++	little.PutUint32(b[40:], samples*2)
++	for i := range samples {
++		little.PutUint16(b[44+2*i:], uint16(int16(10000*math.Sin(float64(i)*0.21))))
++	}
++	return b
++}
+diff --git a/cmd/quasar-bridge/external_tts_test.go b/cmd/quasar-bridge/external_tts_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..a38954e5781c27a9bc9b42798f914dd8a87e88e1
+--- /dev/null
++++ b/cmd/quasar-bridge/external_tts_test.go
+@@ -0,0 +1,169 @@
++package main
++
++import (
++	"bytes"
++	"context"
++	"encoding/json"
++	"fmt"
++	"io"
++	"log/slog"
++	"os"
++	"path/filepath"
++	"quasarbridge/internal/bridge"
++	"quasarbridge/internal/journal"
++	"strconv"
++	"strings"
++	"testing"
++)
++
++func TestExternalSettings(t *testing.T) {
++	cfg, err := parseConfig([]byte("{}"), false)
++	if err != nil || cfg.ExternalTTS.Enabled || cfg.ExternalTTS.MaxChars != 320 || cfg.ExternalTTS.TimeoutMS != 5200 {
++		t.Fatal("default profile")
++	}
++	for _, bad := range []string{
++		`"url":"http://192.0.2.20:18095/v1/tts"`, `"url":"http://localhost:18095/v1/tts"`,
++		`"url":"http://127.0.0.1:18095/v1/tts?param=1"`, `"url":"http://example@127.0.0.1:18095/v1/tts"`,
++		`"url":"http://127.0.0.1:18095/healthz"`, `"url":"http://127.0.0.1:80/v1/tts"`,
++		`"token_file":"relative"`, `"token_file":"/data/jarvis/secrets.env"`, `"token":"disallowed"`,
++		`"routes":["yandex"]`, `"routes":["llm","yandex"]`, `"routes":[]`,
++		`"timeout_ms":5501`, `"timeout_ms":0`, `"max_chars":321`, `"max_chars":-1`,
++		`"format":"mp3"`, `"trim_leading_silence_ms":-10`, `"skip_rules":[""]`,
++	} {
++		if _, err := parseConfig([]byte(`{"external_tts":{"enabled":true,`+bad+`}}`), false); err == nil {
++			t.Error("accepted invalid profile")
++		}
++	}
++	for _, input := range []string{`{"enabled":true}`, `{"enabled":true,"url":"http://127.0.0.1:18095/synthesize","skip_rules":[],"trim_leading_silence_ms":25}`, `{"enabled":true,"format":"audio/opus"}`, `{"enabled":false,"url":"invalid"}`} {
++		if _, err := parseConfig([]byte(`{"external_tts":`+input+`}`), false); err != nil {
++			t.Error("valid profile rejected")
++		}
++	}
++}
++
++func TestExternalHotReloadControl(t *testing.T) {
++	path := filepath.Join(t.TempDir(), "config.json")
++	update := func(raw string) {
++		t.Helper()
++		if os.WriteFile(path, []byte(raw), 0600) != nil {
++			t.Fatal("fixture")
++		}
++	}
++	update("{}")
++	cfg, err := readConfig(path)
++	if err != nil {
++		t.Fatal("setup")
++	}
++	e := new(bridge.Engine)
++	on := cfg
++	on.ExternalTTS.Enabled = true
++	if requiresRestart(cfg, on) || requiresRestart(on, cfg) {
++		t.Fatal("hot profile reported as restart-only")
++	}
++	if err := e.SetRouting(cfg.Routing); err != nil {
++		t.Fatal(err)
++	}
++	before := e.RoutingStatus()
++	s := bridge.NewExternalTTS()
++	c := configurationControl{path: path, engine: e, logs: new(journal.Writer), active: cfg, speech: s}
++	for _, step := range []struct {
++		raw           string
++		good, enabled bool
++	}{
++		{`{"external_tts":{"enabled":true}}`, true, true},
++		{`{"external_tts":{"enabled":true,"routes":["yandex"]}}`, false, true},
++		{`{"listen":"127.0.0.1:19451","external_tts":{"enabled":false}}`, false, true},
++		{`{"external_tts":{"enabled":false}}`, true, false},
++		{`{}`, true, false},
++	} {
++		update(step.raw)
++		_, err := c.Apply(t.Context(), "reload")
++		if (err == nil) != step.good || c.active.ExternalTTS.Enabled != step.enabled || s.Enabled() != step.enabled || e.RoutingStatus() != before {
++			t.Fatalf("reload accepted=%t enabled=%t", err == nil, c.active.ExternalTTS.Enabled)
++		}
++	}
++}
++
++func TestExternalLogFilter(t *testing.T) {
++	var b bytes.Buffer
++	l := slog.New(slog.NewJSONHandler(&b, &slog.HandlerOptions{ReplaceAttr: metadataOnly}))
++	l.Info("external_tts", "tts", "piper", "bytes", 123, "reason", "ok", "query", "HIDDEN", "text", "HIDDEN", "token", "HIDDEN", "answer", "HIDDEN", "err", fmt.Errorf("HIDDEN"), "url", "HIDDEN")
++	if strings.Contains(b.String(), "HIDDEN") || !strings.Contains(b.String(), "piper") {
++		t.Fatal("unsafe or empty metadata")
++	}
++}
++
++// Only the standalone test program can opt in. Never persist or print a config.
++// The fixture contains static utterance/expected rule pairs, not past dialogs.
++func TestExternalStationMatrix(t *testing.T) {
++	fixture := os.Getenv("QB_TEST_MATRIX")
++	if fixture == "" {
++		t.Skip("no optional routing corpus")
++	}
++	var pairs struct {
++		Rules  []bridge.RoutingRule
++		Groups []struct{ Rows [][2]string }
++	}
++	raw, err := os.ReadFile(fixture)
++	if err != nil || json.Unmarshal(raw, &pairs) != nil || len(pairs.Rules) != 12 {
++		t.Fatal("missing rule matrix")
++	}
++	var cfg config
++	if os.Getenv("QB_TEST_STDIN") == "1" {
++		raw, err = io.ReadAll(io.LimitReader(os.Stdin, 1<<20))
++		if err != nil || len(raw) == 0 {
++			t.Fatal("empty input")
++		}
++		cfg, err = parseConfig(raw, false)
++		if err != nil || cfg.ConversationLog.Enabled || cfg.ExternalTTS.Enabled {
++			t.Fatal("station profile")
++		}
++	} else {
++		cfg, err = parseConfig([]byte("{}"), false)
++		if err != nil {
++			t.Fatal("default settings")
++		}
++		cfg.Routing.Rules = pairs.Rules
++		cfg.Routing.DefaultRoute = "llm"
++		cfg.Routing.Classifier.Enabled = new(false)
++	}
++	engine := new(bridge.Engine)
++	if err := engine.SetRouting(cfg.Routing); err != nil {
++		t.Fatal("compile")
++	}
++	status := engine.RoutingStatus()
++	if status.ClassifierEnabled || status.ActiveRules != 12 || status.DefaultRoute != "llm" {
++		t.Fatal("routing switches")
++	}
++	if os.Getenv("QB_TEST_STDIN") == "1" && status.Revision != "742a1af71b2b23f3" {
++		t.Fatal("revision drift")
++	}
++	n, fail, seen := 0, 0, map[string]bool{}
++	for _, g := range pairs.Groups {
++		for _, row := range g.Rows {
++			i, err := strconv.Atoi(row[1])
++			if err != nil || i >= len(pairs.Rules) {
++				t.Fatal("fixture index")
++			}
++			// A fresh context with no backend. ResolveDecision is NEVER invoked.
++			got := engine.Decide(context.Background(), row[0])
++			n++
++			if i < 0 {
++				if got.Rule != "" {
++					fail++
++				}
++				continue
++			}
++			want := pairs.Rules[i]
++			if got.Rule != want.Name || got.Route != want.Route || (i == 0 && !strings.Contains(got.SystemPrompt, "JARVIS_LOCAL_EXEC")) {
++				fail++
++				continue
++			}
++			seen[got.Rule] = true
++		}
++	}
++	t.Logf("matrix=%d/%d rules=%d classifier=%t revision=%s", n-fail, n, len(seen), status.ClassifierEnabled, status.Revision)
++	if fail != 0 || n != 822 || len(seen) != 12 {
++		t.Fatal("routing mismatch")
++	}
++}
+diff --git a/cmd/quasar-bridge/main.go b/cmd/quasar-bridge/main.go
+index 04fe838642673347fda2fb74f766b23de0a05d2e..60c3d479a738ecfadd6f9dffac790c8bd5ba1454 100644
+--- a/cmd/quasar-bridge/main.go
++++ b/cmd/quasar-bridge/main.go
+@@ -55,7 +55,7 @@ func main() {
+ 		return
+ 	}
+ 	diagnosticLogs := newDiagnosticLog(1 << 20)
+-	logger := slog.New(slog.NewJSONHandler(io.MultiWriter(os.Stderr, diagnosticLogs), nil))
++	logger := slog.New(slog.NewJSONHandler(io.MultiWriter(os.Stderr, diagnosticLogs), &slog.HandlerOptions{ReplaceAttr: metadataOnly}))
+ 	slog.SetDefault(logger)
+ 	cfg, err := readConfigForCommand(*path, *listModels || *chatGPTAuth != "")
+ 	if err != nil {
+@@ -122,6 +122,7 @@ func main() {
+ 		return
+ 	}
+ 	var clientCount, serverCount atomic.Int64
++	var completedHUP atomic.Uint64
+ 	subscriptions := new(bridge.SubscriptionMonitor)
+ 	proxy := &bridge.Proxy{Subscriptions: subscriptions, Upstream: cfg.Upstream, Observer: func(direction string, kind websocket.MessageType, data []byte) {
+ 		d := wire.ClientToServer
+@@ -175,7 +176,12 @@ func main() {
+ 	lc := newLLMClient(cfg, cfg.apiKey())
+ 	assistantClient := newAssistantLLMClient(cfg, lc)
+ 	engine := &bridge.Engine{LLM: bridge.NewStreamClient(lc), Dialogue: dialogue.New(cfg.DialogueContext)}
+-	configuration := &configurationControl{path: *path, active: cfg, engine: engine, logs: logs}
++	speech := bridge.NewExternalTTS()
++	if err := speech.Configure(cfg.ExternalTTS); err != nil {
++		slog.Error("external_tts configuration rejected")
++		os.Exit(1)
++	}
++	configuration := &configurationControl{path: *path, active: cfg, engine: engine, logs: logs, speech: speech}
+ 	configuration.restart = func(ctx context.Context) (any, error) { return update.New(*path).Restart(ctx) }
+ 	engine.Configuration = cfg.AssistantTools.Enabled && cfg.AssistantTools.Configuration
+ 	var airPlay *airPlayControl
+@@ -327,6 +333,7 @@ func main() {
+ 			n.GateText = false
+ 			n.ShouldListen = cfg.ListenAfterReply
+ 			n.TTSReplacer = ttsReplacer
++			n.ExternalTTS = speech
+ 			n.FkCensor = fkCensor
+ 			n.FkCensorBaseURL = fkcBase
+ 			n.SoundCloud = soundCloud
+@@ -366,7 +373,7 @@ func main() {
+ 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+ 		w.Header().Set("Content-Type", "application/json")
+ 		state := engine.RoutingStatus()
+-		data, _ := json.Marshal(map[string]any{"status": "ok", "mode": cfg.Mode, "airplay": airPlayHealth(airPlay), "client_frames": clientCount.Load(), "server_frames": serverCount.Load(), "routing_revision": state.Revision, "routing_rules": state.ActiveRules, "routing_classifier_enabled": state.ClassifierEnabled, "routing_default_route": state.DefaultRoute, "conversation_log_enabled": logs.Enabled(), "conversation_log_failures": logs.Failures(), "assistant_tools_enabled": cfg.AssistantTools.Enabled, "dialogue_context_enabled": cfg.DialogueContext.Enabled && cfg.Mode == "hybrid", "home_assistant_enabled": hc != nil && cfg.Mode == "hybrid", "mcp_servers_configured": mcpConfigured, "music_playback_enabled": musicQueue != nil, "fkcensor_tracks": fkCensor.TrackCount(), "soundcloud_enabled": !soundCloud.Disabled(), "speaker_subscriptions": subscriptions.Snapshot()})
++		data, _ := json.Marshal(map[string]any{"status": "ok", "external_tts_enabled": speech.Enabled(), "completed_hup": completedHUP.Load(), "mode": cfg.Mode, "airplay": airPlayHealth(airPlay), "client_frames": clientCount.Load(), "server_frames": serverCount.Load(), "routing_revision": state.Revision, "routing_rules": state.ActiveRules, "routing_classifier_enabled": state.ClassifierEnabled, "routing_default_route": state.DefaultRoute, "conversation_log_enabled": logs.Enabled(), "conversation_log_failures": logs.Failures(), "assistant_tools_enabled": cfg.AssistantTools.Enabled, "dialogue_context_enabled": cfg.DialogueContext.Enabled && cfg.Mode == "hybrid", "home_assistant_enabled": hc != nil && cfg.Mode == "hybrid", "mcp_servers_configured": mcpConfigured, "music_playback_enabled": musicQueue != nil, "fkcensor_tracks": fkCensor.TrackCount(), "soundcloud_enabled": !soundCloud.Disabled(), "speaker_subscriptions": subscriptions.Snapshot()})
+ 		_, _ = w.Write(data)
+ 	})
+ 	mux.Handle("/uni.ws", proxy)
+@@ -402,7 +409,8 @@ func main() {
+ 					continue
+ 				}
+ 				state := engine.RoutingStatus()
+-				slog.Info("routing_reloaded", "revision", state.Revision, "active_rules", state.ActiveRules)
++				slog.Info("routing_reloaded", "revision", state.Revision, "active_rules", state.ActiveRules, "external_tts_enabled", speech.Enabled())
++				completedHUP.Add(1)
+ 			}
+ 		}
+ 	}()
+diff --git a/cmd/quasar-bridge/metadata.go b/cmd/quasar-bridge/metadata.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..b01e246ad7b153e1ee2399de3e463ea27de0f7f2
+--- /dev/null
++++ b/cmd/quasar-bridge/metadata.go
+@@ -0,0 +1,22 @@
++package main
++
++import "log/slog"
++
++// Keep operational counters and finite labels, not arbitrary event bodies,
++// errors, diagnostic command lines, media titles, upstream URLs or queries.
++// The same filter runs before both stderr and the in-memory diagnostics buffer.
++func metadataOnly(_ []string, a slog.Attr) slog.Attr {
++	switch a.Key {
++	case slog.TimeKey, slog.LevelKey, slog.MessageKey:
++		return a
++	case "tts", "reason", "route", "rule", "source", "request", "event", "direction", "mode", "format", "action", "revision", "origin":
++		if a.Value.Kind() == slog.KindString && len(a.Value.String()) <= 100 {
++			return a
++		}
++	}
++	switch a.Value.Kind() {
++	case slog.KindInt64, slog.KindUint64, slog.KindFloat64, slog.KindBool, slog.KindDuration:
++		return a
++	}
++	return slog.Attr{}
++}
+diff --git a/cmd/quasar-bridge/reload.go b/cmd/quasar-bridge/reload.go
+index df55387692cd5707a8cf6f0fc160866d4408282c..a1ef1b5a095903512265aa3a6c6c62ebad82a1cf 100644
+--- a/cmd/quasar-bridge/reload.go
++++ b/cmd/quasar-bridge/reload.go
+@@ -20,6 +20,8 @@ func applyReload(next, initial config, engine *bridge.Engine, logs ...*journal.W
+ 	// Listener, credentials, backend clients and warm-up jobs remain bound to the
+ 	// original deployment. Do not silently pretend those settings were reloaded.
+ 	a, b := initial, next
++	a.ExternalTTS = bridge.ExternalTTSConfig{}
++	b.ExternalTTS = bridge.ExternalTTSConfig{}
+ 	a.Routing = bridge.RoutingConfig{}
+ 	b.Routing = bridge.RoutingConfig{}
+ 	if len(logs) > 0 {
+diff --git a/go.mod b/go.mod
+index 3fb0160bb7556ab1887c163c5c1a395991f7060a..52738d579c88fc8554dd1fdbe4f716452b5e2378 100644
+--- a/go.mod
++++ b/go.mod
+@@ -1,6 +1,6 @@
+ module quasarbridge
+ 
+-go 1.27.3
++go 1.27.4
+ 
+ require (
+ 	github.com/coder/websocket v1.8.15
+@@ -26,6 +26,7 @@ require (
+ 	github.com/segmentio/encoding v0.5.4 // indirect
+ 	github.com/skrashevich/go-aac v0.1.1-0.20261014125626-800d9fa00267 // indirect
+ 	github.com/tadglines/go-pkgs v0.0.0-20210623144937-b983b20f54f9 // indirect
++	github.com/thesyncim/gopus v0.2.11
+ 	github.com/xiam/to v0.0.0-20200126224905-d60d31e03561 // indirect
+ 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
+ 	golang.org/x/crypto v0.58.0 // indirect
+diff --git a/go.sum b/go.sum
+index 38926378c72725dcab12be1f01cf4e5110a0d446..b4d315dfb010ba9b1e9563f79b2f9e82db761b04 100644
+--- a/go.sum
++++ b/go.sum
+@@ -54,6 +54,8 @@ github.com/stretchr/testify v1.11.1/go.mod h1:wZwfW3scLgRK+23gO65QZefKpKQRnfz6sD
+ github.com/tadglines/go-pkgs v0.0.0-20140924210655-1f86682992f1/go.mod h1:roo6cZ/uqpwKMuvPG0YmzI5+AmUiMWfjCBZpGXqbTxE=
+ github.com/tadglines/go-pkgs v0.0.0-20210623144937-b983b20f54f9 h1:aeN+ghOV0b2VCmKKO3gqnDQ8mLbpABZgRR2FVYx4ouI=
+ github.com/tadglines/go-pkgs v0.0.0-20210623144937-b983b20f54f9/go.mod h1:roo6cZ/uqpwKMuvPG0YmzI5+AmUiMWfjCBZpGXqbTxE=
++github.com/thesyncim/gopus v0.2.11 h1:hkQdinldkEyy91pjSegSpzpSyj2meZw7/mNeuvi8XqA=
++github.com/thesyncim/gopus v0.2.11/go.mod h1:8IrziSlWi6Mi3N/AyqaMJWdxs8Ph84M9/TYZuaxRge8=
+ github.com/xiam/to v0.0.0-20191116183551-8328998fc0ed/go.mod h1:cqbG7phSzrbdg3aj+Kn63bpVruzwDZi58CpxlZkjwzw=
+ github.com/xiam/to v0.0.0-20200126224905-d60d31e03561 h1:SVoNK97S6JlaYlHcaC+79tg3JUlQABcc0dH2VQ4Y+9s=
+ github.com/xiam/to v0.0.0-20200126224905-d60d31e03561/go.mod h1:cqbG7phSzrbdg3aj+Kn63bpVruzwDZi58CpxlZkjwzw=
+diff --git a/internal/bridge/external_audio.go b/internal/bridge/external_audio.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..9547eb765890ddb5708218766b62ec59706ee330
+--- /dev/null
++++ b/internal/bridge/external_audio.go
+@@ -0,0 +1,267 @@
++package bridge
++
++import (
++	"bytes"
++	"context"
++	"encoding/binary"
++	"errors"
++	"math"
++	"math/rand/v2"
++	"sync"
++
++	"github.com/thesyncim/gopus"
++)
++
++const (
++	externalFrame     = 960 // mono, 20 ms on the Ogg Opus 48 kHz clock
++	externalMaxFrames = 36*50 + 1
++)
++
++var errExternalAudio = errors.New("invalid or unsupported speech audio")
++
++// 22050 -> 48000 is exactly 320/147. Cache just the coefficients. Do not retain
++// PCM, an encoder, or decoder state across utterances.
++var externalKernel = sync.OnceValue(func() *[320][32]float32 {
++	k := new([320][32]float32)
++	for i := range k {
++		var sum float64
++		for j := range k[i] {
++			x := float64(j-15) - float64(i)/320
++			a := math.Pi * x
++			v := 1.0
++			if a != 0 {
++				v = math.Sin(a) / a
++			}
++			v *= 0.5 + 0.5*math.Cos(a/16)
++			k[i][j] = float32(v)
++			sum += v
++		}
++		for j := range k[i] {
++			k[i][j] /= float32(sum * 32768)
++		}
++	}
++	return k
++})
++
++// Accept only the actual Piper contract. Reject unexpected extra chunks,
++// partial data and silent output before opening a Station speech stream.
++func externalPCM(b []byte, keepMS int) ([]byte, error) {
++	le := binary.LittleEndian
++	if len(b) < 44+2*441 || len(b) > externalMaxBytes || len(b)%2 != 0 ||
++		string(b[:4]) != "RIFF" || int(le.Uint32(b[4:])) != len(b)-8 ||
++		string(b[8:16]) != "WAVEfmt " || le.Uint32(b[16:]) != 16 ||
++		le.Uint16(b[20:]) != 1 || le.Uint16(b[22:]) != 1 ||
++		le.Uint32(b[24:]) != 22050 || le.Uint32(b[28:]) != 44100 ||
++		le.Uint16(b[32:]) != 2 || le.Uint16(b[34:]) != 16 ||
++		string(b[36:40]) != "data" || int(le.Uint32(b[40:])) != len(b)-44 {
++		return nil, errExternalAudio
++	}
++	pcm := b[44:]
++	first, count := -1, 0
++	for i := 0; i < len(pcm); i += 2 {
++		x := int16(le.Uint16(pcm[i:]))
++		if x > 64 || x < -64 {
++			if first < 0 {
++				first = i / 2
++			}
++			count++
++			if count >= 32 {
++				break
++			}
++		}
++	}
++	if count < 32 {
++		return nil, errExternalAudio
++	}
++	if keepMS > 0 {
++		// Cap the trim at 350 ms even if the input starts with a long pause.
++		remove := min(22050*350/1000, max(0, first-(keepMS*22050+999)/1000))
++		pcm = pcm[2*remove:]
++	}
++	return pcm, nil
++}
++
++func externalWAVToOpus(ctx context.Context, b []byte, keepMS int) ([]byte, error) {
++	pcm, err := externalPCM(b, keepMS)
++	if err != nil {
++		return nil, err
++	}
++	enc, err := gopus.NewEncoder(gopus.EncoderConfig{SampleRate: 48000, Channels: 1, Application: gopus.ApplicationAudio})
++	if err != nil {
++		return nil, err
++	}
++	if err = enc.SetBitrate(32000); err != nil {
++		return nil, err
++	}
++	if err = enc.SetComplexity(4); err != nil {
++		return nil, err
++	}
++	enc.SetVBR(false)
++	skip := enc.Lookahead()
++	if skip < 0 || skip >= externalFrame {
++		return nil, errExternalAudio
++	}
++	samples := len(pcm) / 2
++	total := (samples*320+73)/147 + skip
++	serial := rand.Uint32() | 1
++	o := oggSpeech{serial: serial}
++	head := make([]byte, 19)
++	copy(head, "OpusHead")
++	head[8], head[9] = 1, 1
++	binary.LittleEndian.PutUint16(head[10:], uint16(skip))
++	binary.LittleEndian.PutUint32(head[12:], 48000)
++	// Empty vendor and no comments. No original text or metadata in the audio.
++	tags := make([]byte, 16)
++	copy(tags, "OpusTags")
++	out := bytes.NewBuffer(make([]byte, 0, 120+110*(1+total/externalFrame)))
++	out.Write(o.page(head, 2, 0))
++	out.Write(o.page(tags, 0, 0))
++	filter := externalKernel()
++	var frame [externalFrame]float32
++	var packet [1275]byte
++	for start := 0; start < total; start += externalFrame {
++		if ctx.Err() != nil {
++			return nil, ctx.Err()
++		}
++		for j := range frame {
++			pos := (start + j) * 147
++			center := pos / 320
++			coeff := &filter[pos%320]
++			var sample float32
++			for i, w := range coeff {
++				k := center + i - 15
++				if k >= 0 && k < samples {
++					sample += float32(int16(binary.LittleEndian.Uint16(pcm[k*2:]))) * w
++				}
++			}
++			frame[j] = min(1.0, max(-1.0, sample))
++		}
++		n, e := enc.Encode(frame[:], packet[:])
++		if e != nil || n < 1 || n > len(packet) {
++			return nil, errExternalAudio
++		}
++		var flags byte
++		if start+externalFrame >= total {
++			flags = 4
++		}
++		out.Write(o.page(packet[:n], flags, uint64(min(start+externalFrame, total))))
++	}
++	return out.Bytes(), nil
++}
++
++// Deliberately narrow wire profile. Accept multiple complete packets per page
++// (including libopusenc output), but no chained streams or split packets.
++// Verify EVERY payload with a decoder, not just the Ogg magic and CRC.
++func validExternalOpus(ctx context.Context, b []byte) bool {
++	if len(b) < 100 || len(b) > externalMaxBytes {
++		return false
++	}
++	le := binary.LittleEndian
++	dec, err := gopus.NewDecoder(gopus.DefaultDecoderConfig(48000, 1))
++	if err != nil {
++		return false
++	}
++	var serial, seq uint32
++	var preskip, frames, active int
++	var decoded [5760]float32
++	for len(b) > 0 {
++		if ctx.Err() != nil || len(b) < 28 || string(b[:4]) != "OggS" || b[4] != 0 || b[26] == 0 || le.Uint32(b[18:]) != seq {
++			return false
++		}
++		flags := b[5]
++		if seq == 0 {
++			serial = le.Uint32(b[14:])
++		}
++		if le.Uint32(b[14:]) != serial || (seq == 0 && flags != 2) || (seq > 0 && flags != 0 && flags != 4) {
++			return false
++		}
++		end := 27 + int(b[26])
++		if end > len(b) || b[end-1] == 255 {
++			return false
++		}
++		lace := b[27:end]
++		size := end
++		for _, n := range lace {
++			size += int(n)
++		}
++		if size > len(b) || le.Uint32(b[22:]) != oggChecksum(b[:size]) {
++			return false
++		}
++		payload := b[end:size]
++		gp := le.Uint64(b[6:])
++		switch seq {
++		case 0:
++			if gp != 0 || len(lace) != 1 || len(payload) != 19 || string(payload[:8]) != "OpusHead" ||
++				payload[8] != 1 || payload[9] != 1 || le.Uint16(payload[16:]) != 0 || payload[18] != 0 {
++				return false
++			}
++			preskip = int(le.Uint16(payload[10:]))
++			if preskip >= externalFrame {
++				return false
++			}
++		case 1:
++			if gp != 0 || flags != 0 || len(payload) < 16 || len(payload) > 4096 || string(payload[:8]) != "OpusTags" {
++				return false
++			}
++			for _, l := range lace[:len(lace)-1] {
++				if l != 255 {
++					return false
++				}
++			}
++			vendor := int(le.Uint32(payload[8:]))
++			if vendor > len(payload)-16 {
++				return false
++			}
++			comments := int(le.Uint32(payload[12+vendor:]))
++			rest := payload[16+vendor:]
++			for i := 0; i < comments; i++ {
++				if len(rest) < 4 || int(le.Uint32(rest)) > len(rest)-4 {
++					return false
++				}
++				rest = rest[4+int(le.Uint32(rest)):]
++			}
++		default:
++			n := 0
++			for _, l := range lace {
++				n += int(l)
++				if l == 255 {
++					continue
++				}
++				if n < 2 || n > 1275 || payload[0]&4 != 0 || frames >= externalMaxFrames || ctx.Err() != nil {
++					return false
++				}
++				packet := payload[:n]
++				dur, e := opusSamples(packet)
++				if e != nil || dur != externalFrame {
++					return false
++				}
++				count, e := dec.Decode(packet, decoded[:])
++				if e != nil || count != externalFrame {
++					return false
++				}
++				for _, x := range decoded[:count] {
++					if math.IsNaN(float64(x)) || math.IsInf(float64(x), 0) {
++						return false
++					}
++					if x > 0.0005 || x < -0.0005 {
++						active++
++					}
++				}
++				frames++
++				payload = payload[n:]
++				n = 0
++			}
++			expected := uint64(frames * externalFrame)
++			if flags == 4 {
++				return size == len(b) && active >= 32 && gp > uint64(preskip) && gp <= expected &&
++					expected-gp < externalFrame && gp <= uint64(36*48000+preskip)
++			}
++			if gp != expected {
++				return false
++			}
++		}
++		seq++
++		b = b[size:]
++	}
++	return false // no EOS
++}
+diff --git a/internal/bridge/external_audio_test.go b/internal/bridge/external_audio_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..a24ec8ac8c8e6f660953908d3e03a20687ae7450
+--- /dev/null
++++ b/internal/bridge/external_audio_test.go
+@@ -0,0 +1,129 @@
++package bridge
++
++import (
++	"bytes"
++	"context"
++	"encoding/binary"
++	"math"
++	"os"
++	"path/filepath"
++	"testing"
++	"time"
++)
++
++func toneWAV(ms, hz int) []byte {
++	n := 22050 * ms / 1000
++	b := make([]byte, 44+2*n)
++	le := binary.LittleEndian
++	copy(b, "RIFF")
++	le.PutUint32(b[4:], uint32(len(b)-8))
++	copy(b[8:], "WAVEfmt ")
++	le.PutUint32(b[16:], 16)
++	le.PutUint16(b[20:], 1)
++	le.PutUint16(b[22:], 1)
++	le.PutUint32(b[24:], 22050)
++	le.PutUint32(b[28:], 44100)
++	le.PutUint16(b[32:], 2)
++	le.PutUint16(b[34:], 16)
++	copy(b[36:], "data")
++	le.PutUint32(b[40:], uint32(n*2))
++	for i := range n {
++		le.PutUint16(b[44+2*i:], uint16(int16(15000*math.Sin(float64(i*hz)*2*math.Pi/22050))))
++	}
++	return b
++}
++func TestExternalAudio(t *testing.T) {
++	w := toneWAV(651, 440)
++	clear(w[44 : 44+2*4410])
++	p, e := externalPCM(w, 25)
++	if e != nil || len(w)-44-len(p) < 7600 || len(w)-44-len(p) > 7800 {
++		t.Fatal("trim")
++	}
++	untrimmed, e := externalPCM(w, 0)
++	if e != nil || !bytes.Equal(untrimmed, w[44:]) {
++		t.Fatal("untrimmed")
++	}
++	for _, ms := range []int{20, 37, 104, 500, 1302} {
++		a, e := externalWAVToOpus(t.Context(), toneWAV(ms, 440), 0)
++		if e != nil || !validExternalOpus(t.Context(), a) {
++			t.Fatalf("round trip %d ms failed: %v", ms, e)
++		}
++		if validExternalOpus(t.Context(), a[:len(a)-1]) || validExternalOpus(t.Context(), append(bytes.Clone(a), a...)) {
++			t.Fatal("accepted incomplete or chained stream")
++		}
++		a[len(a)-1] ^= 1
++		if validExternalOpus(t.Context(), a) {
++			t.Fatal("accepted bad CRC")
++		}
++	}
++	for _, i := range []int{0, 4, 8, 12, 16, 20, 22, 24, 28, 32, 34, 36, 40} {
++		b := bytes.Clone(w)
++		b[i] ^= 1
++		if _, e := externalPCM(b, 25); e == nil {
++			t.Errorf("accepted corrupt PCM field %d", i)
++		}
++	}
++	if _, e := externalPCM(toneWAV(50, 0), 0); e == nil {
++		t.Fatal("accepted silence")
++	}
++	ctx, cancel := context.WithCancel(t.Context())
++	cancel()
++	if _, e := externalWAVToOpus(ctx, w, 25); e == nil {
++		t.Fatal("ignored cancellation")
++	}
++}
++
++// Opt-in offline measurements. Inputs are pre-existing, non-dialogue fixtures.
++// Never play, log, or embed the input WAVs. Only emit Ogg on explicit request.
++func TestExternalPurisoLocal(t *testing.T) {
++	dir := os.Getenv("QB_TEST_WAV_DIR")
++	if dir == "" {
++		t.Skip("no optional WAV fixtures")
++	}
++	files, err := filepath.Glob(filepath.Join(dir, "*.wav"))
++	if err != nil || len(files) == 0 {
++		t.Fatal("missing fixtures")
++	}
++	for i, f := range files {
++		b, e := os.ReadFile(f)
++		if e != nil {
++			t.Fatal("fixture read")
++		}
++		for _, keep := range []int{0, 25} {
++			start := time.Now()
++			a, e := externalWAVToOpus(t.Context(), b, keep)
++			encoded := time.Since(start)
++			if e != nil || !validExternalOpus(t.Context(), a) {
++				t.Fatalf("invalid result %d %v", i, e)
++			}
++			total := time.Since(start)
++			pcm, _ := externalPCM(b, keep)
++			t.Logf("case=%d keep_ms=%d in=%d out=%d pcm_samples=%d cut_ms=%.2f encode_ms=%.2f total_ms=%.2f rtf=%.5f", i+1, keep, len(b), len(a), len(pcm)/2, float64(len(b)-44-len(pcm))/44.1, float64(encoded)/1e6, float64(total)/1e6, total.Seconds()*44100/float64(len(pcm)))
++			if d := os.Getenv("QB_TEST_OGG_DIR"); d != "" {
++				suffix := ".ogg"
++				if keep > 0 {
++					suffix = ".trim.ogg"
++				}
++				h, err := os.OpenFile(filepath.Join(d, filepath.Base(f)+suffix), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
++				if err != nil {
++					t.Fatal("fixture output")
++				}
++				_, e = h.Write(a)
++				err = h.Close()
++				if e != nil || err != nil {
++					t.Fatal("short write")
++				}
++			}
++		}
++	}
++}
++func BenchmarkExternalAudio(b *testing.B) {
++	raw := toneWAV(3000, 350)
++	b.ReportAllocs()
++	for b.Loop() {
++		audio, err := externalWAVToOpus(b.Context(), raw, 0)
++		if err != nil || !validExternalOpus(b.Context(), audio) {
++			b.Fatal("codec")
++		}
++	}
++}
+diff --git a/internal/bridge/external_native.go b/internal/bridge/external_native.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..cea754041ac3a2cf02ff4c054022daa9ebf5080a
+--- /dev/null
++++ b/internal/bridge/external_native.go
+@@ -0,0 +1,133 @@
++package bridge
++
++import (
++	"context"
++	"encoding/binary"
++	"errors"
++	"log/slog"
++	"time"
++
++	"github.com/coder/websocket"
++	header "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/events/common/event_header"
++	stream "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/events/stream_control"
++	ttsspeak "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/events/tts_speak"
++	server "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/protocol/server"
++	"quasarbridge/internal/wire"
++)
++
++// One turn owns the sender. A native fallback is asynchronous, unlike an
++// already buffered local reply. Do not start the next sentence before the
++// native close for this one has actually been consumed.
++func (n *Native) synthesizeAnswer(p *nativeRequest, text string) error {
++	if p.external == nil || p.route != "llm" {
++		return n.synthesize(p, text)
++	}
++	if err := p.ctx.Err(); err != nil {
++		return err
++	}
++	started := time.Now()
++	audio, reason := n.ExternalTTS.fetch(p.ctx, p.external, n.prepareTTSText(text))
++	if err := p.ctx.Err(); err != nil {
++		return err
++	}
++	if len(audio) != 0 {
++		frames, err := n.externalFrames(p, audio)
++		if err == nil {
++			slog.Info("external_tts", "tts", "piper", "latency_ms", time.Since(started).Milliseconds(), "bytes", len(audio), "reason", "ok")
++			// Commit point. A failed Station socket after this point must NOT
++			// trigger another voice. Never enqueue DebugSpeak or replay text.
++			for _, frame := range frames {
++				if err := p.ctx.Err(); err != nil {
++					return err
++				}
++				if err := n.Server(p.ctx, websocket.MessageBinary, frame); err != nil {
++					return err
++				}
++			}
++			return nil
++		}
++		if err := p.ctx.Err(); err != nil {
++			return err
++		}
++		reason = "framing"
++	}
++	slog.Info("external_tts", "tts", "yandex_fallback", "latency_ms", time.Since(started).Milliseconds(), "bytes", 0, "reason", reason)
++	// The original synthesize applies replacements once and preserves the
++	// same whisper/emotion semantics, message ID, cancellation and session.
++	if !p.streaming || p.streamSentCount == 0 {
++		return n.synthesize(p, text)
++	}
++	n.mu.Lock()
++	done := make(chan struct{})
++	p.externalSegment = done
++	n.mu.Unlock()
++	if err := n.synthesize(p, text); err != nil {
++		return err
++	}
++	select {
++	case <-p.ctx.Done():
++		return p.ctx.Err()
++	case <-done:
++		return nil
++	}
++}
++
++// Feed the same stream handler used by cloud TTS: it rewrites RefMessageId,
++// joins segments into a SINGLE Ogg stream and sends the delivery notification.
++// Nothing is published until the complete body and both envelopes are valid.
++func (n *Native) externalFrames(p *nativeRequest, audio []byte) ([][]byte, error) {
++	n.mu.Lock()
++	if p.canceled || p.ctx.Err() != nil {
++		n.mu.Unlock()
++		return nil, context.Canceled
++	}
++	// If a previous cloud segment chose a different channel map, stay
++	// with that provider instead of committing incompatible mono packets.
++	if h := p.audio.head; p.streaming && len(h) > 0 && (len(h) != 19 || h[9] != 1 || h[18] != 0) {
++		n.mu.Unlock()
++		return nil, errExternalAudio
++	}
++	id := p.ttsID
++	if id == "" || n.tts[id] != p {
++		n.mu.Unlock()
++		return nil, errors.New("missing external TTS binding")
++	}
++	var sid uint32
++	for range 40000 {
++		n.externalSerial = (n.externalSerial + 1) % 40000
++		test := 20000 + n.externalSerial
++		if n.streams[test] == nil && n.micStreams[test] == nil && n.blocked[test] == nil && test != p.audioStream {
++			sid = test
++			break
++		}
++	}
++	n.mu.Unlock()
++	if sid == 0 {
++		return nil, errors.New("no available speech stream")
++	}
++	speak := &server.TServerMessage{Message: &server.TServerMessage_Event{Event: &server.TServerMessage_TEvent{
++		Header: &header.TEventHeader{MessageId: newID(), RefMessageId: id, StreamId: new(int64(sid))},
++		Event:  &server.TServerMessage_TEvent_TtsSpeak{TtsSpeak: &ttsspeak.TTtsSpeak{Format: "audio/opus"}},
++	}}}
++	closeStream := &server.TServerMessage{Message: &server.TServerMessage_StreamControl{StreamControl: &stream.TStreamControl{
++		MessageId: id, StreamId: int64(sid), Action: &stream.TStreamControl_Close{Close: &stream.TStreamControl_TActionClose{}},
++	}}}
++	first, err := (wire.Frame{Server: speak, Prefix: []byte("AAPI")}).Marshal()
++	if err != nil {
++		return nil, err
++	}
++	last, err := (wire.Frame{Server: closeStream, Prefix: []byte("AAPI")}).Marshal()
++	if err != nil {
++		return nil, err
++	}
++	frames := [][]byte{first}
++	for len(audio) > 0 {
++		k := min(len(audio), 8000)
++		b := make([]byte, 4+k)
++		binary.BigEndian.PutUint32(b, sid)
++		copy(b[4:], audio[:k])
++		frames = append(frames, b)
++		audio = audio[k:]
++	}
++	return append(frames, last), nil
++}
+diff --git a/internal/bridge/external_native_test.go b/internal/bridge/external_native_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..76322bcdb1851529c467e10e36b78c4a40ba4bb4
+--- /dev/null
++++ b/internal/bridge/external_native_test.go
+@@ -0,0 +1,444 @@
++package bridge
++
++import (
++	"bytes"
++	"context"
++	"encoding/binary"
++	"encoding/json"
++	"errors"
++	"io"
++	"log/slog"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strconv"
++	"strings"
++	"sync"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/coder/websocket"
++	header "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/events/common/event_header"
++	stream "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/events/stream_control"
++	tts "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/events/tts_speak"
++	server "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/protocol/server"
++	"quasarbridge/internal/wire"
++)
++
++func testPolicy(t *testing.T, serverURL string) ExternalTTSConfig {
++	t.Helper()
++	c := DefaultExternalTTSConfig()
++	c.Enabled = true
++	c.URL = serverURL + "/v1/tts"
++	c.TokenFile = filepath.Join(t.TempDir(), "puriso.token")
++	if os.WriteFile(c.TokenFile, []byte(strings.Repeat("ab", 32)+"\n"), 0600) != nil {
++		t.Fatal("fixture token")
++	}
++	return c
++}
++func mockAudio(w http.ResponseWriter, format string, a []byte) {
++	w.Header().Set("Content-Type", format)
++	w.Header().Set("Content-Length", strconv.Itoa(len(a)))
++	w.WriteHeader(http.StatusOK)
++	_, _ = w.Write(a)
++}
++func readMockText(t *testing.T, r *http.Request) string {
++	t.Helper()
++	var in map[string]string
++	if r.Method != "POST" || r.URL.Path != "/v1/tts" ||
++		r.Header.Get("Authorization") != "Bearer "+strings.Repeat("ab", 32) ||
++		r.Header.Get("Content-Type") != "application/json" || r.ContentLength <= 0 || r.ContentLength > 2048 ||
++		json.NewDecoder(r.Body).Decode(&in) != nil || len(in) != 1 || in["text"] == "" {
++		t.Error("unexpected Piper HTTP contract")
++	}
++	return in["text"]
++}
++
++type externalWire struct {
++	mu       sync.Mutex
++	up, down []wire.Frame
++	msg      chan string
++	closed   chan struct{}
++	header   chan struct{}
++}
++
++func testNative(t *testing.T, c ExternalTTSConfig, r Resolver) (*Native, *externalWire) {
++	t.Helper()
++	w := &externalWire{msg: make(chan string, 20), header: make(chan struct{}, 5), closed: make(chan struct{}, 5)}
++	n := NewNative(t.Context(), func(_ context.Context, k websocket.MessageType, b []byte) error {
++		f := wire.Decode(b, wire.ClientToServer)
++		w.mu.Lock()
++		w.up = append(w.up, f)
++		w.mu.Unlock()
++		if f.Kind() == "TtsGenerate" {
++			w.msg <- f.Client.GetEvent().GetHeader().GetMessageId()
++		}
++		return nil
++	}, func(_ context.Context, k websocket.MessageType, b []byte) error {
++		if k != websocket.MessageBinary {
++			return errors.New("wrong type")
++		}
++		f := wire.Decode(b, wire.ServerToClient)
++		w.mu.Lock()
++		w.down = append(w.down, f)
++		w.mu.Unlock()
++		if f.Kind() == "AliceResponse" {
++			w.header <- struct{}{}
++		}
++		if f.Server.GetStreamControl().GetClose() != nil {
++			w.closed <- struct{}{}
++		}
++		return nil
++	}, r)
++	n.ExternalTTS = NewExternalTTS()
++	if err := n.ExternalTTS.Configure(c); err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(n.Close)
++	return n, w
++}
++func (w *externalWire) counts() (gen, speak, closed int) {
++	w.mu.Lock()
++	defer w.mu.Unlock()
++	for _, f := range w.up {
++		if f.Kind() == "TtsGenerate" {
++			gen++
++		}
++	}
++	for _, f := range w.down {
++		if f.Kind() == "TtsSpeak" {
++			speak++
++		}
++		if f.Server.GetStreamControl().GetClose() != nil {
++			closed++
++		}
++	}
++	return
++}
++func (w *externalWire) check(t *testing.T, requestID string, wantGen int) []byte {
++	t.Helper()
++	g, s, c := w.counts()
++	if g != wantGen || s != 1 || c != 1 {
++		t.Fatalf("generate=%d speak=%d close=%d expected %d/1/1", g, s, c, wantGen)
++	}
++	w.mu.Lock()
++	defer w.mu.Unlock()
++	var sid uint32
++	var out []byte
++	started, closed := false, false
++	answers := 0
++	for _, f := range w.down {
++		if f.Kind() == "AliceResponse" {
++			answers++
++		}
++		if f.Kind() == "TtsSpeak" {
++			e := f.Server.GetEvent()
++			if e.GetHeader().GetRefMessageId() != requestID || e.GetTtsSpeak().GetFormat() != "audio/opus" {
++				t.Fatal("uncorrelated TtsSpeak")
++			}
++			sid = uint32(e.GetHeader().GetStreamId())
++			started = true
++		}
++		if sc := f.Server.GetStreamControl(); sc != nil && sc.GetClose() != nil {
++			if !started || uint32(sc.GetStreamId()) != sid || sc.GetMessageId() != requestID {
++				t.Fatal("uncorrelated close")
++			}
++			closed = true
++		}
++		if f.Kind() == "opaque" {
++			if !started || closed || len(f.Raw) < 4 || binary.BigEndian.Uint32(f.Raw) != sid {
++				t.Fatal("wrong wire prefix or order")
++			}
++			out = append(out, f.Raw[4:]...)
++		}
++	}
++	if answers != 1 || sid == 0 {
++		t.Fatal("invalid reply envelopes")
++	}
++	return out
++}
++func awaitExternal[T any](t *testing.T, c <-chan T) T {
++	t.Helper()
++	select {
++	case x := <-c:
++		return x
++	case <-time.After(5 * time.Second):
++		t.Fatal("test deadline")
++	}
++	var z T
++	return z
++}
++func emitMockYandex(t *testing.T, n *Native, id string, audio []byte, streamID uint32) {
++	t.Helper()
++	if id == "" {
++		t.Fatal("missing generation ID")
++	}
++	speak := &server.TServerMessage{Message: &server.TServerMessage_Event{Event: &server.TServerMessage_TEvent{
++		Header: &header.TEventHeader{MessageId: newID(), RefMessageId: id, StreamId: new(int64(streamID))},
++		Event:  &server.TServerMessage_TEvent_TtsSpeak{TtsSpeak: &tts.TTtsSpeak{Format: "audio/opus"}},
++	}}}
++	closeStream := &server.TServerMessage{Message: &server.TServerMessage_StreamControl{StreamControl: &stream.TStreamControl{
++		MessageId: id, StreamId: int64(streamID), Action: &stream.TStreamControl_Close{Close: &stream.TStreamControl_TActionClose{}},
++	}}}
++	for _, b := range [][]byte{aa(speak), append(binary.BigEndian.AppendUint32(nil, streamID), audio...), aa(closeStream)} {
++		if n.Server(t.Context(), websocket.MessageBinary, b) != nil {
++			t.Fatal("mock speech")
++		}
++	}
++}
++func TestExternalSingleVoice(t *testing.T) {
++	wav := toneWAV(1750, 500) // crosses the 8 kB wire boundary
++	source, err := externalWAVToOpus(t.Context(), wav, 0)
++	if err != nil {
++		t.Fatal("fixture")
++	}
++	native, err := externalWAVToOpus(t.Context(), toneWAV(120, 250), 0)
++	if err != nil {
++		t.Fatal("fixture")
++	}
++	for _, tc := range []struct {
++		name       string
++		status     int
++		want, post int
++	}{
++		{"wav", 200, 0, 1}, {"opus", 200, 0, 1}, {"bad_opus", 200, 1, 1}, {"bad_wav", 200, 1, 1},
++		{"corrupt_ogg", 200, 1, 1}, {"truncated", 200, 1, 1}, {"silence", 200, 1, 1}, {"mime", 200, 1, 1},
++		{"401", 401, 1, 1}, {"429", 429, 1, 1}, {"500", 500, 1, 1}, {"504", 504, 1, 1}, {"redirect", 307, 1, 1},
++		{"timeout", 200, 1, 1}, {"refused", 0, 1, 0}, {"max_chars", 200, 1, 0}, {"mode", 200, 1, 0},
++		{"absent", 200, 1, 0}, {"disabled", 200, 1, 0}, {"skip_rule", 200, 1, 0}, {"length", 200, 1, 1},
++		{"symlink", 200, 1, 0}, {"bad_token", 200, 1, 0}, {"chunked", 200, 1, 1},
++		{"skip_playback", 200, 1, 0}, {"skip_bare", 200, 1, 0}, {"slow_body", 200, 1, 1},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			const private = "private-text-sentinel"
++			var calls atomic.Int32
++			var logs bytes.Buffer
++			old := slog.Default()
++			slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
++			defer slog.SetDefault(old)
++			m := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++				calls.Add(1)
++				if readMockText(t, r) != private {
++					t.Error("wrong utterance")
++				}
++				if tc.status != 200 {
++					if tc.status == 307 {
++						w.Header().Set("Location", "/v1/tts")
++					}
++					w.WriteHeader(tc.status)
++					_, _ = io.WriteString(w, "forbidden-body-sentinel")
++					return
++				}
++				switch tc.name {
++				case "timeout":
++					<-r.Context().Done()
++				case "slow_body":
++					w.Header().Set("Content-Type", "audio/wav")
++					w.Header().Set("Content-Length", strconv.Itoa(len(wav)))
++					_, _ = w.Write(wav[:80])
++					w.(http.Flusher).Flush()
++					<-r.Context().Done()
++				case "opus":
++					mockAudio(w, "audio/opus", source)
++				case "corrupt_ogg":
++					a := bytes.Clone(source)
++					a[len(a)-1] ^= 1
++					mockAudio(w, "audio/opus", a)
++				case "bad_opus":
++					mockAudio(w, "audio/opus", []byte("OggSbad"))
++				case "truncated":
++					w.Header().Set("Content-Type", "audio/wav")
++					w.Header().Set("Content-Length", strconv.Itoa(len(wav)+10))
++					_, _ = w.Write(wav)
++				case "length":
++					w.Header().Set("Content-Type", "audio/wav")
++					w.Header().Set("Content-Length", strconv.Itoa(externalMaxBytes+1))
++					w.WriteHeader(200)
++				case "chunked":
++					w.Header().Set("Content-Type", "audio/wav")
++					w.(http.Flusher).Flush()
++					_, _ = w.Write(wav)
++				case "mime":
++					mockAudio(w, "text/html", wav)
++				case "silence":
++					mockAudio(w, "audio/wav", toneWAV(40, 0))
++				case "bad_wav":
++					mockAudio(w, "audio/wav", wav[:len(wav)-2])
++				default:
++					mockAudio(w, "audio/wav", wav)
++				}
++			}))
++			defer m.Close()
++			c := testPolicy(t, m.URL)
++			rule := "jarvis_default"
++			switch tc.name {
++			case "opus", "bad_opus", "corrupt_ogg":
++				c.Format = "audio/opus"
++			case "timeout", "slow_body":
++				c.TimeoutMS = 180
++			case "refused":
++				m.Close()
++			case "max_chars":
++				c.MaxChars = 4
++			case "mode":
++				if err := os.Chmod(c.TokenFile, 0644); err != nil {
++					t.Fatal(err)
++				}
++			case "absent":
++				c.TokenFile += ".missing"
++			case "disabled":
++				c.Enabled = false
++			case "skip_rule":
++				rule = "jarvis_spotify_tv_aliases"
++			case "skip_playback":
++				rule = "jarvis_local_playback"
++			case "skip_bare":
++				rule = "jarvis_local_playback_bare"
++			case "symlink":
++				if os.Symlink(c.TokenFile, c.TokenFile+".link") != nil {
++					t.Fatal("test link")
++				}
++				c.TokenFile += ".link"
++			case "bad_token":
++				if os.WriteFile(c.TokenFile, []byte("invalid"), 0600) != nil {
++					t.Fatal("fixture")
++				}
++			}
++			n, w := testNative(t, c, resolverFunc(func(context.Context, string) (Resolution, error) {
++				return Resolution{Route: "llm", Rule: rule, Answer: private}, nil
++			}))
++			if err := n.Client(t.Context(), websocket.MessageBinary, soundInput("classic")); err != nil {
++				t.Fatal("client")
++			}
++			if tc.want != 0 {
++				id := awaitExternal(t, w.msg)
++				n.wg.Wait()
++				if g, s, cl := w.counts(); g != 1 || s != 0 || cl != 0 {
++					t.Fatal("premature audio or duplicate fallback")
++				}
++				emitMockYandex(t, n, id, native, 91)
++			}
++			awaitExternal(t, w.closed)
++			n.wg.Wait()
++			out := w.check(t, "classic", tc.want)
++			if int(calls.Load()) != tc.post || !validExternalOpus(t.Context(), out) {
++				t.Fatalf("calls=%d invalid audio or HTTP count", calls.Load())
++			}
++			if tc.want != 0 {
++				if !bytes.Equal(out, native) {
++					t.Fatal("mixed cloud response")
++				}
++			} else if !bytes.Equal(testSpeechPackets(t, out), testSpeechPackets(t, source)) {
++				t.Fatal("unexpected external audio")
++			}
++			for _, v := range []string{private, strings.Repeat("ab", 32), "forbidden-body-sentinel", "Authorization", "Bearer "} {
++				if strings.Contains(logs.String(), v) {
++					t.Fatal("private string in logs")
++				}
++			}
++			if c.Enabled && !strings.HasPrefix(tc.name, "skip_") {
++				value := "piper"
++				if tc.want != 0 {
++					value = "yandex_fallback"
++				}
++				if strings.Count(logs.String(), `"tts":"`+value+`"`) != 1 {
++					t.Fatal("missing metadata")
++				}
++				wantReason := map[string]string{"wav": "ok", "opus": "ok", "429": "http_429", "500": "http_500", "504": "http_504", "401": "http_401", "max_chars": "text_limit", "refused": "connection_refused", "timeout": "timeout", "slow_body": "timeout", "bad_wav": "invalid_wav_or_codec", "bad_opus": "invalid_opus", "truncated": "incomplete"}[tc.name]
++				if wantReason != "" && !strings.Contains(logs.String(), `"reason":"`+wantReason+`"`) {
++					t.Fatal("wrong reason code")
++				}
++			} else if strings.Contains(logs.String(), `"tts":`) {
++				t.Fatal("skip classified as failure")
++			}
++			if tc.want != 0 {
++				w.mu.Lock()
++				for _, f := range w.up {
++					if msg := f.Client.GetEvent().GetTtsGenerate(); msg != nil && msg.GetText() != private {
++						t.Fatal("fallback changed answer")
++					}
++				}
++				w.mu.Unlock()
++			}
++			t.Logf("post=%d native_generate=%d fallback=%d speak=1 close=1 bytes=%d leaks=0", calls.Load(), tc.want, strings.Count(logs.String(), `"tts":"yandex_fallback"`), len(out))
++		})
++	}
++}
++func TestExternalYandexPassThrough(t *testing.T) {
++	var posts atomic.Int32
++	m := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { posts.Add(1); w.WriteHeader(500) }))
++	defer m.Close()
++	c := testPolicy(t, m.URL)
++	n, w := testNative(t, c, resolverFunc(func(context.Context, string) (Resolution, error) {
++		return Resolution{Route: "yandex", Rule: "yandex_services"}, nil
++	}))
++	input := soundInput("cloud")
++	if err := n.Client(t.Context(), websocket.MessageBinary, input); err != nil {
++		t.Fatal(err)
++	}
++	n.wg.Wait()
++	if posts.Load() != 0 || len(w.up) != 1 || !bytes.Equal(w.up[0].Raw, input) || len(w.down) != 0 {
++		t.Fatal("cloud input changed")
++	}
++	t.Log("route=yandex posts=0 input=unchanged")
++}
++func TestExternalOverloadCancel(t *testing.T) {
++	var calls atomic.Int32
++	ready := make(chan struct{}, 1)
++	m := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
++		readMockText(t, r)
++		calls.Add(1)
++		ready <- struct{}{}
++		<-r.Context().Done()
++	}))
++	defer m.Close()
++	c := testPolicy(t, m.URL)
++	ext := NewExternalTTS()
++	ctx, cancel := context.WithCancel(t.Context())
++	defer cancel()
++	done := make(chan string, 1)
++	go func() { _, r := ext.fetch(ctx, &c, "fixture"); done <- r }()
++	awaitExternal(t, ready)
++	start := time.Now()
++	if b, why := ext.fetch(t.Context(), &c, "another"); b != nil || why != "busy" || time.Since(start) > 250*time.Millisecond {
++		t.Fatal("slot queued")
++	}
++	cancel()
++	if r := awaitExternal(t, done); r != "canceled" || calls.Load() != 1 || ext.busy.Load() {
++		t.Fatal("cancellation/slot")
++	}
++}
++func TestExternalReloadAtomic(t *testing.T) {
++	s := NewExternalTTS()
++	var wg sync.WaitGroup
++	for i := range 6 {
++		wg.Go(func() {
++			c := DefaultExternalTTSConfig()
++			for k := range 400 {
++				if i%2 == 0 {
++					c.Enabled = k%2 == 0
++					if s.Configure(c) != nil {
++						t.Error("bad policy")
++					}
++				} else {
++					if s.selectProfile("yandex", "") != nil || s.selectProfile("llm", "jarvis_spotify_tv_aliases") != nil {
++						t.Error("invalid route")
++					}
++				}
++			}
++		})
++	}
++	wg.Wait()
++	c := DefaultExternalTTSConfig()
++	c.Enabled = true
++	if s.Configure(c) != nil || s.selectProfile("llm", "jarvis_think") == nil {
++		t.Fatal("enable")
++	}
++	pinned := s.selectProfile("llm", "jarvis_think")
++	c.Enabled = false
++	if s.Configure(c) != nil || s.selectProfile("llm", "jarvis_think") != nil || !pinned.Enabled {
++		t.Fatal("disable")
++	}
++}
+diff --git a/internal/bridge/external_stream_test.go b/internal/bridge/external_stream_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..0f5ebbdd185e872928464b83d992a741e556a32c
+--- /dev/null
++++ b/internal/bridge/external_stream_test.go
+@@ -0,0 +1,275 @@
++package bridge
++
++import (
++	"bytes"
++	"context"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"net/http"
++	"net/http/httptest"
++	"slices"
++	"strings"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/coder/websocket"
++	"quasarbridge/internal/llm"
++	"quasarbridge/internal/wire"
++)
++
++// Read speech packets independent of the Ogg serial, page sequence, final
++// granule and the stock waitAudio keep-alives. Compare actual payload order.
++func testSpeechPackets(t *testing.T, b []byte) []byte {
++	t.Helper()
++	var dst []byte
++	var verify oggSpeech
++	if _, err := verify.feed(b); err != nil || verify.endSource() != nil {
++		t.Fatal("broken Ogg packet or CRC")
++	}
++	var eos bool
++	for page := 0; len(b) > 0; page++ {
++		if len(b) < 27 || eos {
++			t.Fatal("page after EOS")
++		}
++		eos = b[5]&4 != 0
++		pos := 27 + int(b[26])
++		for _, l := range b[27:pos] {
++			pos += int(l)
++		}
++		body := b[27+int(b[26]) : pos]
++		if page >= 2 && !bytes.Equal(body, []byte{0xf8, 0xff, 0xfe}) {
++			dst = append(dst, body...)
++		}
++		b = b[pos:]
++	}
++	if !eos {
++		t.Fatal("missing Ogg EOS")
++	}
++	return dst
++}
++
++func TestExternalDeferred(t *testing.T) {
++	wav := toneWAV(137, 550)
++	encoded, err := externalWAVToOpus(t.Context(), wav, 0)
++	if err != nil {
++		t.Fatal("fixture")
++	}
++	for _, code := range []int{200, 429, 500} {
++		t.Run(fmt.Sprint(code), func(t *testing.T) {
++			var calls atomic.Int32
++			m := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++				readMockText(t, r)
++				calls.Add(1)
++				if code != 200 {
++					w.WriteHeader(code)
++					return
++				}
++				mockAudio(w, "audio/wav", wav)
++			}))
++			defer m.Close()
++			release := make(chan struct{})
++			n, w := testNative(t, testPolicy(t, m.URL), delayedRoute{release: release})
++			n.ProgressAfter = 2 * time.Millisecond
++			n.ProgressInterval = 2 * time.Second
++			if n.Client(t.Context(), websocket.MessageBinary, soundInput("deferred")) != nil {
++				t.Fatal("input")
++			}
++			awaitExternal(t, w.header)
++			if g, s, c := w.counts(); g+s+c != 0 || calls.Load() != 0 {
++				t.Fatal("unexpected header probe or early synthesis")
++			}
++			close(release)
++			want := 0
++			if code != 200 {
++				want = 1
++				emitMockYandex(t, n, awaitExternal(t, w.msg), encoded, 121)
++			}
++			awaitExternal(t, w.closed)
++			n.wg.Wait()
++			out := w.check(t, "deferred", want)
++			if calls.Load() != 1 || !bytes.Equal(testSpeechPackets(t, out), testSpeechPackets(t, encoded)) {
++				t.Fatal("deferred payload")
++			}
++			t.Logf("deferred status=%d post=1 generate=%d speak=1 close=1", code, want)
++		})
++	}
++}
++
++func TestExternalStreamOrder(t *testing.T) {
++	t.Setenv("QUASAR_LLM_STREAM", "1")
++	lines := []string{"segment-0", "segment-1", "segment-2"}
++	var wav, opus [3][]byte
++	var want []byte
++	for i := range lines {
++		wav[i] = toneWAV(180+i*40, 300+150*i)
++		a, e := externalWAVToOpus(t.Context(), wav[i], 0)
++		if e != nil {
++			t.Fatal("fixture")
++		}
++		opus[i] = a
++		want = append(want, testSpeechPackets(t, a)...)
++	}
++	for _, failIndex := range []int{-1, 0, 1, 2} {
++		t.Run(fmt.Sprintf("fallback_%d", failIndex), func(t *testing.T) {
++			var calls, active, peak atomic.Int32
++			m := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++				a := active.Add(1)
++				defer active.Add(-1)
++				if a > peak.Load() {
++					peak.Store(a)
++				}
++				i := int(calls.Add(1) - 1)
++				if i >= 3 || readMockText(t, r) != lines[i] {
++					t.Error("wrong request order")
++					w.WriteHeader(500)
++					return
++				}
++				if i == failIndex {
++					w.WriteHeader(429)
++					return
++				}
++				mockAudio(w, "audio/wav", wav[i])
++			}))
++			defer m.Close()
++			n, w := testNative(t, testPolicy(t, m.URL), mockStreamResolver{sentences: lines})
++			if n.Client(t.Context(), websocket.MessageBinary, soundInput("stream")) != nil {
++				t.Fatal("input")
++			}
++			wantGen := 0
++			if failIndex != -1 {
++				wantGen = 1
++				id := awaitExternal(t, w.msg)
++				n.mu.Lock()
++				p := n.tts[id]
++				waiting := p != nil && p.externalSegment != nil
++				n.mu.Unlock()
++				if !waiting || calls.Load() != int32(failIndex+1) {
++					t.Fatal("fallback skipped close barrier")
++				}
++				emitMockYandex(t, n, id, opus[failIndex], 104)
++			}
++			awaitExternal(t, w.closed)
++			n.wg.Wait()
++			out := w.check(t, "stream", wantGen)
++			if calls.Load() != 3 || peak.Load() != 1 || !bytes.Equal(testSpeechPackets(t, out), want) {
++				t.Fatal("sentence loss, duplicate or wrong order")
++			}
++			if !validExternalOpus(t.Context(), out) {
++				t.Fatal("invalid combined stream")
++			}
++			var got []string
++			for _, f := range w.down {
++				if x := f.Server.GetEvent().GetDeferredAliceResponse().GetBaseResponse().GetText(); x != "" {
++					got = append(got, x)
++				}
++			}
++			if !slices.Equal(got, lines) {
++				t.Fatal("deferred text order")
++			}
++			t.Logf("segments=3 concurrent=%d generate=%d speak=1 close=1 packet_order=ok", peak.Load(), wantGen)
++		})
++	}
++}
++
++func TestExternalSSE(t *testing.T) {
++	t.Setenv("QUASAR_LLM_STREAM", "1")
++	var sseCalls, posts atomic.Int32
++	m := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		switch r.URL.Path {
++		case "/v1/chat/completions":
++			var q struct {
++				Stream bool `json:"stream"`
++			}
++			if json.NewDecoder(r.Body).Decode(&q) != nil || !q.Stream || r.Header.Get("Accept") != "text/event-stream" {
++				t.Error("SSE contract")
++			}
++			sseCalls.Add(1)
++			w.Header().Set("Content-Type", "text/event-stream")
++			for _, chunk := range []string{"Первая часть поступила. ", "Вторая часть поступила. ", "Третья часть поступила."} {
++				fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%q}}]}\n\n", chunk)
++				w.(http.Flusher).Flush()
++			}
++			fmt.Fprint(w, "data: [DONE]\n\n")
++		case "/v1/tts":
++			i := int(posts.Add(1)) - 1
++			s := readMockText(t, r)
++			if i > 2 || !strings.HasPrefix(s, []string{"Первая", "Вторая", "Третья"}[i]) {
++				t.Error("SSE splitting")
++			}
++			mockAudio(w, "audio/wav", toneWAV(110, 500))
++		default:
++			t.Error("endpoint")
++			w.WriteHeader(404)
++		}
++	}))
++	defer m.Close()
++	eng := &Engine{LLM: NewStreamClient(&llm.Client{Model: "fixture", BaseURL: m.URL + "/v1", HTTP: m.Client()})}
++	rc := DefaultRoutingConfig()
++	rc.Classifier.Enabled = new(false)
++	rc.Rules = []RoutingRule{{Name: "ask_llm_podskazhi", Route: "llm", Match: RoutingMatch{Regex: "^.+$"}}}
++	if err := eng.SetRouting(rc); err != nil {
++		t.Fatal("routing")
++	}
++	n, w := testNative(t, testPolicy(t, m.URL), eng)
++	if n.Client(t.Context(), websocket.MessageBinary, soundInput("sse")) != nil {
++		t.Fatal("input")
++	}
++	awaitExternal(t, w.closed)
++	n.wg.Wait()
++	_ = w.check(t, "sse", 0)
++	if sseCalls.Load() != 1 || posts.Load() != 3 {
++		t.Fatalf("sse=%d posts=%d", sseCalls.Load(), posts.Load())
++	}
++	t.Log("sse=1 post=3 generate=0 speak=1 close=1")
++}
++func TestExternalCancellationBeforeCommit(t *testing.T) {
++	started := make(chan struct{}, 1)
++	m := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		readMockText(t, r)
++		started <- struct{}{}
++		<-r.Context().Done()
++	}))
++	defer m.Close()
++	n, w := testNative(t, testPolicy(t, m.URL), resolverFunc(func(context.Context, string) (Resolution, error) {
++		return Resolution{Route: "llm", Answer: "test"}, nil
++	}))
++	if n.Client(t.Context(), websocket.MessageBinary, soundInput("stop")) != nil {
++		t.Fatal("input")
++	}
++	awaitExternal(t, started)
++	n.mu.Lock()
++	p := n.requests["stop"]
++	p.canceled = true
++	p.cancel()
++	n.mu.Unlock()
++	n.wg.Wait()
++	if g, s, c := w.counts(); g+s+c != 0 {
++		t.Fatal("canceled output or replay")
++	}
++}
++func TestExternalDownstreamErrorDoesNotReplay(t *testing.T) {
++	m := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		readMockText(t, r)
++		mockAudio(w, "audio/wav", toneWAV(100, 300))
++	}))
++	defer m.Close()
++	n, w := testNative(t, testPolicy(t, m.URL), resolverFunc(func(context.Context, string) (Resolution, error) {
++		return Resolution{Route: "llm", Answer: "test"}, nil
++	}))
++	old := n.down
++	n.down = func(ctx context.Context, k websocket.MessageType, b []byte) error {
++		if wire.Decode(b, wire.ServerToClient).Kind() == "opaque" {
++			return errors.New("broken station socket")
++		}
++		return old(ctx, k, b)
++	}
++	if n.Client(t.Context(), websocket.MessageBinary, soundInput("broken")) != nil {
++		t.Fatal("input")
++	}
++	n.wg.Wait()
++	if g, s, c := w.counts(); g != 0 || s != 1 || c != 0 {
++		t.Fatal("retry after commit")
++	}
++}
+diff --git a/internal/bridge/external_tts.go b/internal/bridge/external_tts.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..86ca890c83c817e06f6b685447fb728d825e741f
+--- /dev/null
++++ b/internal/bridge/external_tts.go
+@@ -0,0 +1,231 @@
++package bridge
++
++import (
++	"bytes"
++	"context"
++	"encoding/hex"
++	"encoding/json"
++	"errors"
++	"io"
++	"mime"
++	"net"
++	"net/http"
++	"net/url"
++	"os"
++	"path/filepath"
++	"slices"
++	"strconv"
++	"strings"
++	"sync/atomic"
++	"syscall"
++	"time"
++	"unicode/utf8"
++)
++
++// ExternalTTSConfig describes the HTTP *input* codec. The Station always gets
++// a verified Ogg Opus stream. Keep zero-value/absent settings native.
++type ExternalTTSConfig struct {
++	Enabled              bool     `json:"enabled"`
++	URL                  string   `json:"url"`
++	TokenFile            string   `json:"token_file"`
++	TimeoutMS            int      `json:"timeout_ms"`
++	MaxChars             int      `json:"max_chars"`
++	Routes               []string `json:"routes"`
++	SkipRules            []string `json:"skip_rules"`
++	TrimLeadingSilenceMS int      `json:"trim_leading_silence_ms"`
++	Format               string   `json:"format"`
++}
++
++func DefaultExternalTTSConfig() ExternalTTSConfig {
++	return ExternalTTSConfig{
++		URL: "http://127.0.0.1:18095/v1/tts", TokenFile: "/data/local/jarvis-tts/puriso.token",
++		TimeoutMS: 5200, MaxChars: 320, Routes: []string{"llm"}, Format: "audio/wav",
++		SkipRules: []string{"jarvis_spotify_tv_aliases", "jarvis_local_playback", "jarvis_local_playback_bare"},
++	}
++}
++
++func (c ExternalTTSConfig) Validate() error {
++	if !c.Enabled {
++		return nil
++	} // An emergency disable must always be possible.
++	u, err := url.Parse(c.URL)
++	if err != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" || u.User != nil ||
++		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawPath != "" ||
++		(u.Path != "/v1/tts" && u.Path != "/synthesize") {
++		return errors.New("external_tts requires a loopback synthesis endpoint")
++	}
++	port, err := strconv.Atoi(u.Port())
++	if err != nil || port < 1024 || port > 65535 || c.URL != "http://127.0.0.1:"+strconv.Itoa(port)+u.Path {
++		return errors.New("invalid external_tts port or URL")
++	}
++	if len(c.Routes) != 1 || c.Routes[0] != "llm" {
++		return errors.New("external_tts is limited to llm")
++	}
++	if len(c.SkipRules) > 64 {
++		return errors.New("too many external_tts exclusions")
++	}
++	for _, s := range c.SkipRules {
++		if s == "" || len(s) > 128 || strings.TrimSpace(s) != s || strings.ContainsAny(s, "\x00\r\n\t") {
++			return errors.New("invalid external_tts exclusion")
++		}
++	}
++	if !filepath.IsAbs(c.TokenFile) || filepath.Clean(c.TokenFile) != c.TokenFile || filepath.Base(c.TokenFile) == "secrets.env" ||
++		c.TimeoutMS < 100 || c.TimeoutMS > 5500 || c.MaxChars < 1 || c.MaxChars > 320 ||
++		c.TrimLeadingSilenceMS < 0 || c.TrimLeadingSilenceMS > 100 ||
++		(c.Format != "audio/wav" && c.Format != "audio/opus") || (c.Format == "audio/opus" && c.TrimLeadingSilenceMS != 0) {
++		return errors.New("invalid external_tts token path, limits or format")
++	}
++	return nil
++}
++
++// One admission slot across all sessions, including an in-flight SIGHUP.
++// No waiting, no queued utterances, no retries and no connection reuse across
++// tunnel restarts. A turn pins one immutable policy.
++type ExternalTTS struct {
++	profile atomic.Pointer[ExternalTTSConfig]
++	busy    atomic.Bool
++	client  *http.Client
++}
++
++func NewExternalTTS() *ExternalTTS {
++	dial := &net.Dialer{Timeout: 350 * time.Millisecond}
++	return &ExternalTTS{client: &http.Client{
++		Transport: &http.Transport{DialContext: dial.DialContext, DisableCompression: true,
++			DisableKeepAlives: true, MaxResponseHeaderBytes: 8192},
++		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
++	}}
++}
++
++// Enabled reports the applied setting, not the result of a backend probe.
++func (e *ExternalTTS) Enabled() bool { return e != nil && e.profile.Load() != nil }
++
++func (e *ExternalTTS) Configure(c ExternalTTSConfig) error {
++	if err := c.Validate(); err != nil {
++		return err
++	}
++	if !c.Enabled {
++		e.profile.Store(nil)
++		return nil
++	}
++	c.Routes = slices.Clone(c.Routes)
++	c.SkipRules = slices.Clone(c.SkipRules)
++	e.profile.Store(&c)
++	return nil
++}
++func (e *ExternalTTS) selectProfile(route, rule string) *ExternalTTSConfig {
++	if e == nil || route != "llm" {
++		return nil
++	}
++	c := e.profile.Load()
++	if c == nil || slices.Contains(c.SkipRules, rule) {
++		return nil
++	}
++	return c
++}
++
++func readExternalToken(path string) (string, bool) {
++	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
++	if err != nil {
++		return "", false
++	}
++	defer f.Close()
++	st, err := f.Stat()
++	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm() != 0600 || st.Size() < 64 || st.Size() > 65 {
++		return "", false
++	}
++	if stat, ok := st.Sys().(*syscall.Stat_t); !ok || int(stat.Uid) != os.Geteuid() || stat.Nlink != 1 {
++		return "", false
++	}
++	b, err := io.ReadAll(io.LimitReader(f, 66))
++	defer clear(b)
++	b = bytes.TrimSuffix(b, []byte{'\n'})
++	if err != nil || len(b) != 64 {
++		return "", false
++	}
++	var raw [32]byte
++	_, err = hex.Decode(raw[:], b)
++	clear(raw[:])
++	if err != nil {
++		return "", false
++	}
++	return string(b), true
++}
++
++const externalMaxBytes = 44 + 36*22050*2
++
++// No partial response is ever handed to the native stream. The only possible
++// result is one completely prepared utterance or a finite, non-sensitive code.
++func (e *ExternalTTS) fetch(parent context.Context, c *ExternalTTSConfig, text string) (audio []byte, reason string) {
++	start := time.Now()
++	ctx, cancel := context.WithTimeout(parent, time.Duration(c.TimeoutMS)*time.Millisecond)
++	defer cancel()
++	defer func() {
++		if recover() != nil {
++			audio, reason = nil, "codec_error"
++		}
++		if ctx.Err() != nil || time.Since(start) >= time.Duration(c.TimeoutMS)*time.Millisecond {
++			audio, reason = nil, "timeout"
++		}
++		if parent.Err() != nil {
++			audio, reason = nil, "canceled"
++			return
++		}
++	}()
++	if !utf8.ValidString(text) || strings.TrimSpace(text) == "" || utf8.RuneCountInString(text) > c.MaxChars {
++		return nil, "text_limit"
++	}
++	if !e.busy.CompareAndSwap(false, true) {
++		return nil, "busy"
++	}
++	defer e.busy.Store(false)
++	token, ok := readExternalToken(c.TokenFile)
++	if !ok {
++		return nil, "token_file"
++	}
++	body, err := json.Marshal(struct {
++		Text string `json:"text"`
++	}{text})
++	if err != nil || len(body) > 2048 {
++		return nil, "text_limit"
++	}
++	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL, bytes.NewReader(body))
++	if err != nil {
++		return nil, "request"
++	}
++	req.Header.Set("Authorization", "Bearer "+token)
++	req.Header.Set("Content-Type", "application/json")
++	req.Header.Set("Accept", c.Format)
++	resp, err := e.client.Do(req)
++	if errors.Is(err, syscall.ECONNREFUSED) {
++		return nil, "connection_refused"
++	}
++	if err != nil {
++		return nil, "transport"
++	}
++	defer resp.Body.Close()
++	if resp.StatusCode != http.StatusOK {
++		return nil, "http_" + strconv.Itoa(resp.StatusCode)
++	}
++	typ, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
++	if err != nil || typ != c.Format || resp.Header.Get("Content-Encoding") != "" {
++		return nil, "content_type"
++	}
++	if len(resp.TransferEncoding) != 0 || resp.ContentLength < 1 || resp.ContentLength > externalMaxBytes {
++		return nil, "length"
++	}
++	// Header and absolute body bound are already verified. Allocate once.
++	raw := make([]byte, int(resp.ContentLength))
++	if _, err = io.ReadFull(resp.Body, raw); err != nil {
++		return nil, "incomplete"
++	}
++	if c.Format == "audio/wav" {
++		raw, err = externalWAVToOpus(ctx, raw, c.TrimLeadingSilenceMS)
++		if err != nil {
++			return nil, "invalid_wav_or_codec"
++		}
++	}
++	if !validExternalOpus(ctx, raw) {
++		return nil, "invalid_opus"
++	}
++	return raw, ""
++}
+diff --git a/internal/bridge/native.go b/internal/bridge/native.go
+index 5b6e3997c98851340417934841f8871b0ce87b1f..35a78bbacf0a4d8751a0fdb0661cd2ae357cdf75 100644
+--- a/internal/bridge/native.go
++++ b/internal/bridge/native.go
+@@ -52,6 +52,9 @@ type FallbackResolver interface {
+ }
+ 
+ type nativeRequest struct {
++	external                        *ExternalTTSConfig
++	externalSegment                 chan struct{}
++	externalWaiting                 bool
+ 	streaming                       bool
+ 	listenOnStreamStart             bool
+ 	partial                         uint32
+@@ -93,6 +96,8 @@ type nativeRequest struct {
+ 	scDeferred                      [][]byte
+ }
+ type Native struct {
++	ExternalTTS       *ExternalTTS
++	externalSerial    uint32
+ 	connectionScope   string
+ 	ctx               context.Context
+ 	cancel            context.CancelFunc
+@@ -449,6 +454,20 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
+ 					p.streamRecvCount++
+ 					isLast := (p.streamSentCount == 0) || (p.streamSentDone && p.streamRecvCount >= p.streamSentCount)
+ 					if !isLast {
++						// An external stream has at most one outstanding upstream segment.
++						// Preserve its last packet until the next segment or Ogg EOS.
++						if p.external != nil {
++							if !p.audioWaiting {
++								p.audioWaiting = true
++								n.waitAudio(p)
++							}
++							if p.externalSegment != nil {
++								close(p.externalSegment)
++								p.externalSegment = nil
++							}
++							n.mu.Unlock()
++							return nil
++						}
+ 						if tail := p.audio.flushPending(0, 0); len(tail) > 0 {
+ 							if err := n.down(ctx, k, append(binary.BigEndian.AppendUint32(nil, p.audioStream), tail...)); err != nil {
+ 								n.mu.Unlock()
+@@ -878,11 +897,12 @@ func (n *Native) maybeResolve(p *nativeRequest) {
+ 				n.mu.Lock()
+ 				p.listenOnStreamStart = decision.Route == "llm" || decision.Source == "dialogue_retry"
+ 				p.rule = decision.Rule
++				p.external = n.ExternalTTS.selectProfile(decision.Route, decision.Rule)
+ 				if p.detector != nil && p.detector.IsWhisper() {
+ 					p.isWhisper = true
+ 				}
+ 				n.mu.Unlock()
+-				slog.Info("native_route_decision", "request", requestTag(p.id), "route", decision.Route, "rule", decision.Rule, "source", decision.Source, "text", text, "is_whisper", p.isWhisper)
++				slog.Info("native_route_decision", "request", requestTag(p.id), "route", decision.Route, "rule", decision.Rule, "source", decision.Source, "is_whisper", p.isWhisper)
+ 				stop := func() {}
+ 				isLLMStreamDecision := llmStreamEnabled() && decision.Route == "llm" && (decision.Rule == "ask_llm_slysh" || decision.Rule == "ask_llm_podskazhi")
+ 				if decision.Route != "yandex" && decision.Source != "smarttube_media" && decision.Source != "smarttube_launch" && decision.Source != "airplay_media" && decision.Route != "playback" && n.ProgressAfter > 0 && !isLLMStreamDecision {
+@@ -936,6 +956,12 @@ func (n *Native) maybeResolve(p *nativeRequest) {
+ 			n.OnRoute(p.id, result.Route)
+ 		}
+ 		p.route = result.Route
++		if llmDecision.Route == "" {
++			p.external = n.ExternalTTS.selectProfile(result.Route, result.Rule)
++		}
++		if p.external != nil && (p.route != "llm" || slices.Contains(p.external.SkipRules, result.Rule)) {
++			p.external = nil
++		}
+ 		if result.Rule != "" {
+ 			p.rule = result.Rule
+ 		}
+@@ -991,7 +1017,7 @@ func (n *Native) maybeResolve(p *nativeRequest) {
+ 			})
+ 			sRes := streamer.StreamFallback(p.ctx, text, llmDecision.SystemPrompt, result.Rule)
+ 			if err := streamReply(p.ctx, n, p, sRes); err != nil {
+-				slog.Warn("native_stream_failed", "request", requestTag(p.id), "err", err)
++				slog.Warn("native_stream_failed", "request", requestTag(p.id))
+ 			}
+ 			return
+ 		}
+@@ -1007,6 +1033,9 @@ func (n *Native) maybeResolve(p *nativeRequest) {
+ func (n *Native) replyStreamSentence(p *nativeRequest, sentence string, last bool) error {
+ 	if !last {
+ 		n.mu.Lock()
++		if p.external != nil {
++			delete(n.tts, p.ttsID)
++		}
+ 		p.ttsID = newID()
+ 		n.tts[p.ttsID] = p
+ 		p.streamSentCount++
+@@ -1017,6 +1046,9 @@ func (n *Native) replyStreamSentence(p *nativeRequest, sentence string, last boo
+ 		if p.streaming && p.audioStarted && p.streamRecvCount >= p.streamSentCount {
+ 			p.audioWaiting = false
+ 			end := p.audio.finish()
++			if p.external != nil && len(end) == 0 {
++				end = p.audio.finishSilence()
++			}
+ 			if len(end) > 0 {
+ 				_ = n.down(p.ctx, websocket.MessageBinary, append(binary.BigEndian.AppendUint32(nil, p.audioStream), end...))
+ 			}
+@@ -1045,7 +1077,7 @@ func (n *Native) replyStreamSentence(p *nativeRequest, sentence string, last boo
+ 	if sentence == "" {
+ 		return nil
+ 	}
+-	return n.synthesize(p, sentence)
++	return n.synthesizeAnswer(p, sentence)
+ }
+ 
+ func (n *Native) sendCancel(ctx context.Context, id string) error {
+@@ -1141,7 +1173,7 @@ func (n *Native) reply(p *nativeRequest, text string) error {
+ 		}
+ 		return nil
+ 	}
+-	return n.synthesize(p, text)
++	return n.synthesizeAnswer(p, text)
+ }
+ func (n *Native) prepareTTSText(text string) string {
+ 	if n != nil && n.TTSReplacer != nil {
+diff --git a/internal/bridge/progress.go b/internal/bridge/progress.go
+index ec99b15dde97cb157d41fb0707bdd06d399fcd6d..c637c6da14667f9682d4e7580fc2380f64d4550c 100644
+--- a/internal/bridge/progress.go
++++ b/internal/bridge/progress.go
+@@ -107,6 +107,12 @@ func (n *Native) beginDeferred(p *nativeRequest) error {
+ 	if err := n.deferredPart(p, "", false); err != nil {
+ 		return err
+ 	}
++	// Do not generate the cloud header probe ("а") for an external turn.
++	// The first successful segment (Piper or fallback) supplies the headers.
++	if p.external != nil {
++		close(p.progressAudioDone)
++		return nil
++	}
+ 	// Obtain the provider's actual Opus headers; its speech payload is discarded.
+ 	return n.synthesize(p, "а")
+ }
+@@ -180,12 +186,16 @@ func (n *Native) finishDeferred(p *nativeRequest, text string) error {
+ 	if err := n.deferredPart(p, text, true); err != nil {
+ 		return err
+ 	}
+-	return n.synthesize(p, text)
++	return n.synthesizeAnswer(p, text)
+ }
+ 
+ // Content audio must start after the silent Dialog player releases its focus.
+ func (n *Native) finishSilentAudio(p *nativeRequest) error {
+ 	n.mu.Lock()
++	if p.external != nil && !p.audioStarted {
++		n.mu.Unlock()
++		return nil
++	}
+ 	p.audioWaiting = false
+ 	end := p.audio.finishSilence()
+ 	streamID := p.audioStream
+@@ -204,6 +214,12 @@ func (n *Native) finishSilentAudio(p *nativeRequest) error {
+ // Called under n.mu after the first synthesized segment closes. Keep the audio
+ // alive through final TTS synthesis, until its TtsSpeak starts the next segment.
+ func (n *Native) waitAudio(p *nativeRequest) {
++	if p.external != nil {
++		if p.externalWaiting {
++			return
++		}
++		p.externalWaiting = true
++	}
+ 	n.wg.Go(func() {
+ 		ticker := time.NewTicker(100 * time.Millisecond)
+ 		defer ticker.Stop()
+@@ -214,6 +230,7 @@ func (n *Native) waitAudio(p *nativeRequest) {
+ 			case <-ticker.C:
+ 				n.mu.Lock()
+ 				if p.canceled || !p.audioWaiting {
++					p.externalWaiting = false
+ 					n.mu.Unlock()
+ 					return
+ 				}

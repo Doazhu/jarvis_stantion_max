@@ -1,0 +1,17 @@
+case,rule,route
+weather,yandex_services,yandex
+time,yandex_services,yandex
+ordinary,jarvis_default,llm
+reasoning,jarvis_think,llm
+forecast,yandex_services,yandex
+calendar,yandex_services,yandex
+alarm,yandex_services,yandex
+timer,yandex_services,yandex
+reminder,yandex_services,yandex
+smart_home,yandex_smart_home,yandex
+pause,jarvis_spotify_tv_aliases,llm
+daylist,jarvis_spotify_tv_aliases,llm
+weather_wake,yandex_services,yandex
+clock_wake,yandex_services,yandex
+weather_compound,yandex_services,yandex
+time_action,yandex_services,yandex

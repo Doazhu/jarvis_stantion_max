@@ -1,0 +1,13 @@
+sample,mode,elapsed_us,unique,spotify_state,select_ms
+1,cold,764881,1,2,2
+2,warm,2172,1,2,2
+3,warm,3171,1,2,2
+4,warm,3047,1,2,1
+5,warm,3160,1,2,1
+6,warm,1932,1,2,1
+7,warm,2823,1,2,2
+8,warm,2261,1,2,1
+9,warm,3647,1,2,3
+10,warm,2572,1,2,1
+11,warm,2628,1,2,1
+12,warm,4429,1,2,4

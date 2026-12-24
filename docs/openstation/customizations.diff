@@ -1,0 +1,55 @@
+--- /dev/null
++++ /data/local/jarvis-options/customizations.json
+@@ -0,0 +1,52 @@
++{
++  "version": 1,
++  "status": {
++    "enabled": true
++  },
++  "preview": {
++    "enabled": true,
++    "ring_color": "#58C9BB",
++    "clock_color": "#ECF3FF",
++    "brightness_pct": 35
++  },
++  "night": {
++    "enabled": false,
++    "start": "23:00",
++    "end": "07:00",
++    "volume_preview_pct": 25,
++    "brightness_preview_pct": 12
++  },
++  "guest": {
++    "enabled": false
++  },
++  "speech": {
++    "enabled": false,
++    "style": "brief"
++  },
++  "greeting": {
++    "enabled": false
++  },
++  "pronunciation": {
++    "enabled": false,
++    "words": [
++      {
++        "from": "Spotify",
++        "to": "Спотифай"
++      },
++      {
++        "from": "Piper",
++        "to": "Пайпер"
++      }
++    ]
++  },
++  "macros": {
++    "enabled": false,
++    "items": [
++      {
++        "enabled": true,
++        "phrase": "проверка связи",
++        "reply": "Я на связи."
++      }
++    ]
++  }
++}

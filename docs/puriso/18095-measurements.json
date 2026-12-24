@@ -1,0 +1,514 @@
+{
+  "checked_on_device": [
+    "2026-12-23 09:40:48 +0300",
+    "2026-12-23 09:48:45 +0300"
+  ],
+  "station_processes_pid_name_start_ticks": [
+    [
+      "<pid>",
+      "quasar-bridge",
+      "6641"
+    ],
+    [
+      "<pid>",
+      "jarvis-router",
+      "12605136"
+    ],
+    [
+      "<pid>",
+      "wakeword",
+      "10717630"
+    ]
+  ],
+  "redmi_processes_pid_name_start_ticks": [
+    [
+      "<pid>",
+      "proot",
+      "34594318"
+    ],
+    [
+      "<pid>",
+      "python3",
+      "34594375"
+    ],
+    [
+      "<pid>",
+      "python3",
+      "34594467"
+    ],
+    [
+      "<pid>",
+      "ssh",
+      "34599089"
+    ],
+    [
+      "<pid>",
+      "python3",
+      "25169409"
+    ],
+    [
+      "<pid>",
+      "ssh",
+      "30667101"
+    ]
+  ],
+  "station_before_after": {
+    "volume": [
+      44,
+      44
+    ],
+    "muted": [
+      false,
+      false
+    ],
+    "device": "speaker",
+    "spotify": [
+      2,
+      2
+    ],
+    "takes": 55,
+    "actions": [
+      "alice"
+    ],
+    "rules": 12,
+    "routing_revision": "742a1af71b2b23f3",
+    "routing_classifier_enabled": false,
+    "conversation_log_enabled": false,
+    "tmp_top_level": 64,
+    "sha256_sorted_names": "8b6ae22d7566b463f0d68223d1036fb59f755b6f9d7775276baac35c3b5f4fbe",
+    "sha256_sorted_tree": "8cebf30819baa9cf52699dbae160714e2cac2098e363dee689e7bfb8882f0bf7",
+    "new_matching_text_fields_in_checked_logs": 0
+  },
+  "series": [
+    {
+      "event": "before",
+      "ids": {
+        "http": <pid>,
+        "worker": <pid>,
+        "proot": <pid>,
+        "tunnel": <pid>,
+        "ha": <pid>,
+        "ha_tunnel": <pid>
+      },
+      "ha": [
+        302,
+        14.7
+      ],
+      "ha_tunnel": [
+        200,
+        372.6
+      ],
+      "piper": [
+        200,
+        15.2
+      ],
+      "memory_kib": {
+        "MemAvailable": 951560,
+        "SwapFree": 333584,
+        "worker": 1004,
+        "hwm": 201552,
+        "http": 8932,
+        "proot": 8828,
+        "tunnel": 3252,
+        "ha": 137636,
+        "ha_tunnel": 2356,
+        "total_rss": 18764
+      }
+    },
+    {
+      "event": "ready"
+    },
+    {
+      "event": "start"
+    },
+    {
+      "event": "peak",
+      "ms": 1653,
+      "samples": 68,
+      "peak_rss_kib": 143008,
+      "hwm_kib": 201552,
+      "group_kib": 161128,
+      "min_available_kib": 913356,
+      "min_swap_kib": 318688
+    },
+    {
+      "HTTP": 200,
+      "cl": 109212,
+      "got": 109212,
+      "te": 0,
+      "riff": 1,
+      "fmt": 1,
+      "sizes": 1,
+      "sr": 22050,
+      "data": 109168,
+      "dur_ms": 2475.46,
+      "gen_ms": 1279.68,
+      "t0": 173769.84,
+      "first": 173771.23,
+      "end": 173771.32,
+      "rtf": 0.51694,
+      "trim_ms": 125.17,
+      "valid": 1,
+      "ttfb_ms": 1390,
+      "total_ms": 1480,
+      "audio_s": 2.47546,
+      "event": "sample",
+      "index": 1,
+      "pipe_rc": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "server_rt_valid": true
+    },
+    {
+      "event": "start"
+    },
+    {
+      "event": "peak",
+      "ms": 1137,
+      "samples": 47,
+      "peak_rss_kib": 127480,
+      "hwm_kib": 201552,
+      "group_kib": 146028,
+      "min_available_kib": 927184,
+      "min_swap_kib": 391516
+    },
+    {
+      "HTTP": 200,
+      "cl": 127210,
+      "got": 127210,
+      "te": 0,
+      "riff": 1,
+      "fmt": 1,
+      "sizes": 1,
+      "sr": 22050,
+      "data": 127166,
+      "dur_ms": 2883.58,
+      "gen_ms": 831.18,
+      "t0": 173771.36,
+      "first": 173772.39,
+      "end": 173772.48,
+      "rtf": 0.28825,
+      "trim_ms": 100.86,
+      "valid": 1,
+      "ttfb_ms": 1030,
+      "total_ms": 1120,
+      "audio_s": 2.88358,
+      "event": "sample",
+      "index": 2,
+      "pipe_rc": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "server_rt_valid": true
+    },
+    {
+      "event": "start"
+    },
+    {
+      "event": "peak",
+      "ms": 1798,
+      "samples": 74,
+      "peak_rss_kib": 143492,
+      "hwm_kib": 201552,
+      "group_kib": 162212,
+      "min_available_kib": 882400,
+      "min_swap_kib": 390332
+    },
+    {
+      "HTTP": 200,
+      "cl": 182346,
+      "got": 182346,
+      "te": 0,
+      "riff": 1,
+      "fmt": 1,
+      "sizes": 1,
+      "sr": 22050,
+      "data": 182302,
+      "dur_ms": 4133.83,
+      "gen_ms": 1362.58,
+      "t0": 173772.53,
+      "first": 173774.03,
+      "end": 173774.25,
+      "rtf": 0.32962,
+      "trim_ms": 0.0,
+      "valid": 1,
+      "ttfb_ms": 1500,
+      "total_ms": 1720,
+      "audio_s": 4.13383,
+      "event": "sample",
+      "index": 3,
+      "pipe_rc": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "server_rt_valid": true
+    },
+    {
+      "event": "closed",
+      "original_runtime_restored": true,
+      "tmp_exists": false,
+      "checks": {
+        "8123": [
+          [
+            302,
+            16.4
+          ],
+          [
+            302,
+            11.9
+          ],
+          [
+            302,
+            19.7
+          ],
+          [
+            302,
+            11.7
+          ],
+          [
+            302,
+            11.3
+          ],
+          [
+            302,
+            13.9
+          ],
+          [
+            302,
+            16.9
+          ],
+          [
+            302,
+            9.8
+          ],
+          [
+            302,
+            15.0
+          ],
+          [
+            302,
+            17.6
+          ],
+          [
+            302,
+            9.7
+          ]
+        ],
+        "18090": [
+          [
+            200,
+            204.1
+          ],
+          [
+            200,
+            40.5
+          ],
+          [
+            200,
+            152.9
+          ],
+          [
+            200,
+            62.7
+          ],
+          [
+            200,
+            71.6
+          ],
+          [
+            200,
+            157.4
+          ],
+          [
+            200,
+            66.1
+          ],
+          [
+            200,
+            10.9
+          ]
+        ]
+      }
+    },
+    {
+      "event": "after",
+      "ids": {
+        "http": <pid>,
+        "worker": <pid>,
+        "proot": <pid>,
+        "tunnel": <pid>,
+        "ha": <pid>,
+        "ha_tunnel": <pid>
+      },
+      "ha": [
+        302,
+        10.4
+      ],
+      "ha_tunnel": [
+        200,
+        192.9
+      ],
+      "piper": [
+        200,
+        14.2
+      ],
+      "memory_kib": {
+        "MemAvailable": 905956,
+        "SwapFree": 390332,
+        "worker": 105564,
+        "hwm": 201552,
+        "http": 10096,
+        "proot": 8828,
+        "tunnel": 3388,
+        "ha": 107768,
+        "ha_tunnel": 2524,
+        "total_rss": 124488
+      }
+    },
+    {
+      "event": "result",
+      "accepted": 3,
+      "audio_on_mac": 0,
+      "played": 0,
+      "process_exits": [
+        0,
+        0
+      ],
+      "weighted_rtf": 0.3659
+    }
+  ],
+  "health": {
+    "8123": {
+      "ok": 11,
+      "status": 302,
+      "min_ms": 9.7,
+      "median_ms": 13.9,
+      "max_ms": 19.7
+    },
+    "18090": {
+      "ok": 8,
+      "status": 200,
+      "min_ms": 10.9,
+      "median_ms": 68.85,
+      "max_ms": 204.1
+    }
+  },
+  "piper_events": {
+    "total": 7,
+    "new": 3,
+    "unexpected_fields": 0,
+    "temporary_audio": 0
+  },
+  "server_new_events_bytes_latency_ms_rtf": [
+    [
+      109212,
+      1323.9,
+      0.51694
+    ],
+    [
+      127210,
+      852.7,
+      0.28825
+    ],
+    [
+      182346,
+      1388.7,
+      0.32962
+    ]
+  ],
+  "backup_manifest_sha256": {
+    "Station": "7271e364d0654b3ac0cb9a1f533a01c1785226c0f2c300cba2885b37ee4aa320",
+    "Redmi": "19ed8126268f9acaaafb2866219e1423b0b3282b1b38c13c49811e17183e1960"
+  },
+  "binary_build": [
+    "installed_sha256_match=1 sha256=f10d881749daf3ab45b6e7a9e2c37c390b52e296fe0d1bfc7e30dbdff32255c2",
+    "mod\tquasarbridge\tv0.7.2+dirty",
+    "build\tvcs.revision=d177823da2424b76a766e774c7d8c9e769057ec2",
+    "build\tvcs.modified=true"
+  ],
+  "binary_trace": [
+    "installed client.go:161-162 trim and empty content without tool calls -> LLM returned no answer",
+    "installed native.go:1162-1167 TtsGenerate format=audio/opus",
+    "installed native.go:887 conditional=llmStreamEnabled llm ask_llm_slysh ask_llm_podskazhi",
+    "installed native.go:967 conditional=llmStreamEnabled llm ask_llm_slysh ask_llm_podskazhi",
+    "installed native.go:858 maybeResolve.func1 -> takePendingSpeak",
+    "installed native.go:858 maybeResolve.func1 -> speakLocal",
+    "installed native.go:998 maybeResolve.func1 -> reply",
+    "installed progress.go:111 beginDeferred -> synthesize",
+    "installed native.go:1094 reply -> hasSilentPlayback",
+    "installed native.go:1144 reply -> synthesize",
+    "installed native.go:1153 synthesize -> prepareTTSText",
+    "installed progress.go:183 finishDeferred -> synthesize",
+    "installed llm_stream.go:413 streamReply -> replyStreamSentence",
+    "installed llm_stream.go:422 streamReply -> reply",
+    "installed native.go:1048 replyStreamSentence -> synthesize",
+    "assertions=passed"
+  ],
+  "binary_callers": [
+    "Native.QueueSpeak <- bridge.DebugSpeakHandler",
+    "Native.finishSilentAudio <- Native.finishDeferred",
+    "Native.hasSilentPlayback <- Native.deferredPart,Native.finishDeferred,Native.reply",
+    "Native.prepareTTSText <- Native.synthesize",
+    "Native.replyStreamSentence <- bridge.streamReply",
+    "Native.speakLocal <- Native.maybeResolve.func1",
+    "Native.synthesize <- Native.beginDeferred,Native.finishDeferred,Native.reply,Native.replyStreamSentence",
+    "Native.takePendingSpeak <- Native.maybeResolve.func1"
+  ],
+  "existing_bridge_events": [
+    "read_only_exit 0 keys 550",
+    "llm/jarvis_default decisions 22 opus 22 req_with_opus 22 stream 0 swallowed 3 failed 0",
+    "llm/jarvis_spotify_tv_aliases decisions 33 opus 31 req_with_opus 31 stream 0 swallowed 10 failed 0",
+    "yandex/yandex_services decisions 13 opus 0 req_with_opus 0 stream 0 swallowed 0 failed 0",
+    "counted_msgs 167 native_tts_ready 56 native_route_decision 95 native_local_speak_pending 0"
+  ],
+  "control_parser": [
+    "event bytes=179786 latency_ms=1373.0 status=ok original_checker=AssertionError line=60",
+    "old checker: assert at line=60, returncode checked later, stderr discarded; server ok event before write",
+    "synthetic intact payload=179786 read_return=179786 result=ok",
+    "synthetic marker_missing payload=179786 read_return=179786 result=AssertionError@60",
+    "synthetic body_short_one_byte payload=179785 read_return=179786 result=AssertionError@60",
+    "synthetic body_incomplete payload=171594 read_return=171594 result=AssertionError@60",
+    "same_old_error_from_distinct_causes=1"
+  ],
+  "old_envelope_synthetic": [
+    "ssh_exit 0 stream_size 410803",
+    "control 1 declared 104668 received 104668 head True zeros_ok True end_marker True",
+    "control 2 declared 126202 received 126202 head True zeros_ok True end_marker True",
+    "control 3 declared 179786 received 179786 head True zeros_ok True end_marker True",
+    "trailing 0"
+  ],
+  "new_validator_synthetic": [
+    "HTTP=200 cl=179786 got=179786 te=0 riff=1 fmt=1 sizes=1 sr=22050 data=179742 dur_ms=4075.78 gen_ms=1373.00 t0=173670.59 first=173670.59 end=173670.68 rtf=0.33687 trim_ms=0 valid=1",
+    "END 0 0 0",
+    "HTTP=200 cl=179786 got=179778 te=0 riff=1 fmt=1 sizes=0 sr=22050 data=179734 dur_ms=4075.78 gen_ms=1373.00 t0=173670.69 first=173670.69 end=173670.79 rtf=0.33687 trim_ms=0 valid=0",
+    "END 0 0 0",
+    "NONAUDIO 401 0",
+    "END 0 0 0 0"
+  ],
+  "final_check": {
+    "time": "2026-12-23 09:55:08 +0300",
+    "same_pids_and_start_times": true,
+    "tmp_tree_match": true,
+    "synthetic_phrase_matches": 0,
+    "piper_events": 7,
+    "router_sha256_matches_previous_snapshot": true,
+    "ports": {
+      "8123": 302,
+      "18090": 200,
+      "18095": 200,
+      "8090": 200
+    },
+    "volume": 44,
+    "speaker_muted": false,
+    "spotify_state": 2,
+    "piper_service": "isolated",
+    "live_integration": false
+  }
+}

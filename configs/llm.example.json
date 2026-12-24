@@ -1,0 +1,12 @@
+{
+  "llm_base_url": "http://127.0.0.1:8090/v1",
+  "llm_api": "chat_completions",
+  "llm_api_key": "CHANGE_ME",
+  "llm_model": "claude-haiku-4-5",
+  "llm_max_output_tokens": 1000,
+  "assistant_base_url": "http://127.0.0.1:8090/v1",
+  "assistant_api": "chat_completions",
+  "assistant_api_key": "CHANGE_ME",
+  "assistant_model": "gpt-5.4",
+  "assistant_max_output_tokens": 4096
+}

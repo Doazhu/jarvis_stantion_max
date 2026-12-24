@@ -1,0 +1,99 @@
+diff --git a/cmd/quasar-bridge/main.go b/cmd/quasar-bridge/main.go
+index b2746159bcfd571c99765dd688e6b865c0702415..04fe838642673347fda2fb74f766b23de0a05d2e 100644
+--- a/cmd/quasar-bridge/main.go
++++ b/cmd/quasar-bridge/main.go
+@@ -259,7 +259,15 @@ func main() {
+ 		if *check {
+ 			_, err := lc.Complete(ctx, []llm.Message{{Role: "user", Content: "Ответь одним словом: связь"}}, false)
+ 			if err != nil {
+-				slog.Error("LLM check failed")
++				// Never pass an arbitrary upstream error to diagnostics.
++				cause := "unavailable"
++				for _, known := range []string{"ChatGPT authentication rejected", "ChatGPT usage limit reached"} {
++					if strings.Contains(err.Error(), known) {
++						cause = known
++						break
++					}
++				}
++				slog.Error("LLM check failed", "reason", cause)
+ 				os.Exit(1)
+ 			}
+ 			if hc == nil {
+diff --git a/internal/bridge/fkcensor_test.go b/internal/bridge/fkcensor_test.go
+index 633bf215f25ca67288bc404dc909417a0f9074f5..580f7403dd1fec249166af0c066fb2d31169a615 100644
+--- a/internal/bridge/fkcensor_test.go
++++ b/internal/bridge/fkcensor_test.go
+@@ -2,6 +2,7 @@ package bridge
+ 
+ import (
+ 	"context"
++	"sync/atomic"
+ 	"encoding/json"
+ 	"net/http"
+ 	"net/http/httptest"
+@@ -237,7 +238,7 @@ func TestFkCensorRewriteAudioPlayAndUntouchedNonMatch(t *testing.T) {
+ }
+ 
+ type fakeMusicFallback struct {
+-	called bool
++	called atomic.Bool
+ }
+ 
+ func (f *fakeMusicFallback) Resolve(ctx context.Context, text string) (Resolution, error) {
+@@ -245,7 +246,7 @@ func (f *fakeMusicFallback) Resolve(ctx context.Context, text string) (Resolutio
+ }
+ 
+ func (f *fakeMusicFallback) Fallback(ctx context.Context, text string) (Resolution, error) {
+-	f.called = true
++	f.called.Store(true)
+ 	return Resolution{Route: "llm", Answer: "LLM answer"}, nil
+ }
+ 
+@@ -367,7 +368,7 @@ func TestNativeAutoNextAndRefusalPlayback(t *testing.T) {
+ 	}
+ 	time.Sleep(50 * time.Millisecond)
+ 
+-	if fb.called {
++	if fb.called.Load() {
+ 		t.Fatal("LLM Fallback must NOT be called when FkCensor matched a refused music request")
+ 	}
+ 	mu.Lock()
+diff --git a/internal/bridge/progress_test.go b/internal/bridge/progress_test.go
+index 12490c56e086659ccf06626a3da3c04392908205..9153fa1ddea73fa2e33536037fccee199ec7a2ef 100644
+--- a/internal/bridge/progress_test.go
++++ b/internal/bridge/progress_test.go
+@@ -87,8 +87,10 @@ func testSlowLocalRequest(t *testing.T, finalStream uint32, omitID, voice, shoul
+ 	if initial.Kind() != "AliceResponse" || !initial.Server.GetEvent().GetAliceResponse().GetResponse().GetIsStreaming() {
+ 		t.Fatal("missing initial streaming response")
+ 	}
+-	if initial.Server.GetEvent().GetAliceResponse().GetVoiceResponse().GetShouldListen() {
+-		t.Fatal("initial streaming response reopened listening")
++	// The Station Max overlay schedules follow-up on the initial envelope
++	// for LLM replies. Both allowed and disabled policies must be honoured.
++	if got := initial.Server.GetEvent().GetAliceResponse().GetVoiceResponse().GetShouldListen(); got != shouldListen {
++		t.Fatalf("initial should_listen=%v, want %v", got, shouldListen)
+ 	}
+ 	part := next().Server.GetEvent().GetDeferredAliceResponse()
+ 	if part == nil || part.GetIsLast() || part.GetRequestId() != "application-request" || part.GetBaseResponse().GetText() != "" {
+diff --git a/internal/bridge/soundcloud_test.go b/internal/bridge/soundcloud_test.go
+index dded92b3e43498b58c92483f69f768fb0697c416..5c43171e47e9cb6dde56b6a090653ad88ae9dee5 100644
+--- a/internal/bridge/soundcloud_test.go
++++ b/internal/bridge/soundcloud_test.go
+@@ -620,7 +620,7 @@ func TestSoundCloudOpenSearchRefusalAndFkCensorPriority(t *testing.T) {
+ 	if got := collectAudioURL(); got != "http://127.0.0.1:8443/sc-audio/164407715.m4a" {
+ 		t.Fatalf("music refusal SoundCloud fallback url = %q, want .../164407715.m4a", got)
+ 	}
+-	if fb.called {
++	if fb.called.Load() {
+ 		t.Fatal("LLM fallback must not be invoked when SoundCloud plays refused music")
+ 	}
+ 
+@@ -674,7 +674,7 @@ func TestSoundCloudOpenSearchRefusalAndFkCensorPriority(t *testing.T) {
+ 		t.Fatal(err)
+ 	}
+ 	time.Sleep(40 * time.Millisecond)
+-	if !fb.called {
++	if !fb.called.Load() {
+ 		t.Fatal("expected non-music refusal to use LLM fallback")
+ 	}
+ 

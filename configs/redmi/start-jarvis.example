@@ -1,0 +1,10 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -eu
+umask 077
+export HOME=/data/data/com.termux/files/home
+export PREFIX=/data/data/com.termux/files/usr
+export PATH="$PREFIX/bin:/system/bin" TMPDIR="$PREFIX/tmp"
+cd "$HOME"
+export JARVIS_STATION_IP=CHANGE_ME
+termux-wake-lock || :
+nohup setsid "$PREFIX/bin/python3" "$HOME/.ha-jarvis/watch.py" </dev/null >>"$HOME/.ha-jarvis/watch.log" 2>&1 &

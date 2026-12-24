@@ -1,0 +1,31 @@
+{
+  "voice": "puriso",
+  "models": {
+    "puriso": {
+      "path": "packages/puriso/ru_puriso2-medium.onnx",
+      "sha256": "7297a037d662068bcd23008df83455a6590891f8538a43dbddd6030592b75f95",
+      "config_sha256": "af3c323b8895ba6d982cba44dd63cca4ea603ec2c67587168e8ab3d81d9ac3fd"
+    },
+    "dmitri": {
+      "path": "packages/dmitri/ru_RU-dmitri-medium.onnx",
+      "sha256": "9ed9941bac7373f2ec1be36627e0e71a349a59ca5522d4363fd50701db05193a",
+      "config_sha256": "c3741c9c1558fc38e902fd80d39155c32a7d019d7d17e3a43eac66b7bd3fbe09"
+    }
+  },
+  "length_scale": 1,
+  "noise_scale": 0.667,
+  "noise_w": 0.8,
+  "volume": 0.83,
+  "threads": 4,
+  "sentence_silence_ms": 140,
+  "trim_leading_silence": true,
+  "keep_leading_ms": 25,
+  "port": 18095,
+  "max_chars": 320,
+  "timeout_s": 5.5,
+  "max_audio_s": 36,
+  "min_start_mib": 950,
+  "soft_stop_mib": 500,
+  "min_available_mib": 420,
+  "worker_max_rss_mib": 320
+}

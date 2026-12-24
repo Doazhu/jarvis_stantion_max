@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="470" viewBox="0 0 1024 470" role="img" aria-labelledby="title detail">
+<title id="title">Puriso Medium на четырёх потоках. Память по фразам</title>
+<desc id="detail">Красная линия показывает RSS старого профиля после каждой фразы. Бирюзовая — RSS контрольного профиля. Пунктир — его накопленный пик RSS. Пик снизился с 290,6 до 194,1 МиБ.</desc>
+<style>text{font-family:system-ui,-apple-system,Arial,sans-serif;font-variant-numeric:tabular-nums;fill:#173348}.axis{fill:#4c6375;font-size:13px}.label{font-size:14px;font-weight:600}.data{font-size:16px;font-weight:650}.note{font-size:14px;fill:#395667}</style>
+<rect width="1024" height="470" rx="14" fill="#ffffff"/>
+<text x="34" y="40" font-weight="680" font-size="24">Память Puriso Medium на четырёх потоках</text>
+<text x="34" y="67" font-size="15" fill="#415e6f">Двадцать фраз в одном процессе · Ubuntu в PRoot · Redmi Note 12</text>
+<line x1="36.00" x2="68.00" y1="101.00" y2="101.00" stroke="#bc442c" stroke-width="3" stroke-dasharray="none"/>
+<text x="79.0" y="106.0" class="label" text-anchor="start" style="fill:#bc442c">Исходный RSS</text>
+<line x1="268.00" x2="300.00" y1="101.00" y2="101.00" stroke="#00786b" stroke-width="3" stroke-dasharray="none"/>
+<text x="311.0" y="106.0" class="label" text-anchor="start" style="fill:#00786b">Контрольный RSS</text>
+<line x1="515.00" x2="547.00" y1="101.00" y2="101.00" stroke="#3e5e9f" stroke-width="3" stroke-dasharray="7 4"/>
+<text x="558.0" y="106.0" class="label" text-anchor="start" style="fill:#3e5e9f">Пик с начала контроля</text>
+<text x="906.0" y="106.0" class="label" text-anchor="start" style="fill:#4c6375">МиБ</text>
+<line x1="81.00" x2="894.00" y1="377.00" y2="377.00" stroke="#d8e3e7" stroke-width="1" stroke-dasharray="none"/>
+<text x="62.0" y="382.0" class="axis" text-anchor="end" style="fill:#4c6375">120</text>
+<line x1="81.00" x2="894.00" y1="327.00" y2="327.00" stroke="#d8e3e7" stroke-width="1" stroke-dasharray="none"/>
+<text x="62.0" y="332.0" class="axis" text-anchor="end" style="fill:#4c6375">160</text>
+<line x1="81.00" x2="894.00" y1="277.00" y2="277.00" stroke="#d8e3e7" stroke-width="1" stroke-dasharray="none"/>
+<text x="62.0" y="282.0" class="axis" text-anchor="end" style="fill:#4c6375">200</text>
+<line x1="81.00" x2="894.00" y1="227.00" y2="227.00" stroke="#d8e3e7" stroke-width="1" stroke-dasharray="none"/>
+<text x="62.0" y="232.0" class="axis" text-anchor="end" style="fill:#4c6375">240</text>
+<line x1="81.00" x2="894.00" y1="177.00" y2="177.00" stroke="#d8e3e7" stroke-width="1" stroke-dasharray="none"/>
+<text x="62.0" y="182.0" class="axis" text-anchor="end" style="fill:#4c6375">280</text>
+<line x1="81.00" x2="894.00" y1="127.00" y2="127.00" stroke="#d8e3e7" stroke-width="1" stroke-dasharray="none"/>
+<text x="62.0" y="132.0" class="axis" text-anchor="end" style="fill:#4c6375">320</text>
+<text x="81.0" y="399.0" class="axis" text-anchor="middle" style="fill:#4c6375">1</text>
+<text x="123.4" y="399.0" class="axis" text-anchor="middle" style="fill:#4c6375">2</text>
+<text x="165.8" y="399.0" class="axis" text-anchor="middle" style="fill:#4c6375">3</text>
+<line x1="229.47" x2="229.47" y1="377.00" y2="127.00" stroke="#c3d6e0" stroke-width="1" stroke-dasharray="4 4"/>
+<text x="208.3" y="399.0" class="axis" text-anchor="middle" style="fill:#4c6375">4</text>
+<text x="250.7" y="399.0" class="axis" text-anchor="middle" style="fill:#4c6375">5</text>
+<text x="293.1" y="399.0" class="axis" text-anchor="middle" style="fill:#4c6375">6</text>
+<text x="335.5" y="399.0" class="axis" text-anchor="middle" style="fill:#4c6375">7</text>
+<line x1="399.16" x2="399.16" y1="377.00" y2="127.00" stroke="#c3d6e0" stroke-width="1" stroke-dasharray="4 4"/>
+<text x="377.9" y="399.0" class="axis" text-anchor="middle" style="fill:#4c6375">8</text>
+<text x="420.4" y="399.0" class="axis" text-anchor="middle" style="fill:#4c6375">9</text>
+<text x="462.8" y="399.0" class="axis" text-anchor="middle" style="fill:#4c6375">10</text>
+<text x="505.2" y="399.0" class="axis" text-anchor="middle" style="fill:#4c6375">11</text>
+<line x1="568.84" x2="568.84" y1="377.00" y2="127.00" stroke="#c3d6e0" stroke-width="1" stroke-dasharray="4 4"/>
+<text x="547.6" y="399.0" class="axis" text-anchor="middle" style="fill:#4c6375">12</text>
+<text x="590.1" y="399.0" class="axis" text-anchor="middle" style="fill:#4c6375">13</text>
+<text x="632.5" y="399.0" class="axis" text-anchor="middle" style="fill:#4c6375">14</text>
+<text x="674.9" y="399.0" class="axis" text-anchor="middle" style="fill:#4c6375">15</text>
+<line x1="738.53" x2="738.53" y1="377.00" y2="127.00" stroke="#c3d6e0" stroke-width="1" stroke-dasharray="4 4"/>
+<text x="717.3" y="399.0" class="axis" text-anchor="middle" style="fill:#4c6375">16</text>
+<text x="759.7" y="399.0" class="axis" text-anchor="middle" style="fill:#4c6375">17</text>
+<text x="802.2" y="399.0" class="axis" text-anchor="middle" style="fill:#4c6375">18</text>
+<text x="844.6" y="399.0" class="axis" text-anchor="middle" style="fill:#4c6375">19</text>
+<text x="887.0" y="399.0" class="axis" text-anchor="middle" style="fill:#4c6375">20</text>
+<text x="908.0" y="399.0" class="axis" text-anchor="start" style="fill:#4c6375">Фраза</text>
+<polyline points="81.0,250.1 123.4,235.9 165.8,235.9 208.3,219.9 250.7,184.4 293.1,184.1 335.5,184.1 377.9,184.1 420.4,166.2 462.8,166.2 505.2,166.2 547.6,164.8 590.1,164.2 632.5,164.2 674.9,164.2 717.3,164.2 759.7,164.2 802.2,164.0 844.6,164.0 887.0,164.0" fill="none" stroke="#bc442c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<circle cx="81.0" cy="250.1" r="3.5" fill="#bc442c" stroke="#fff" stroke-width="1"><title>Фраза 1 · VmRSS 221,6 МиБ</title></circle>
+<circle cx="123.4" cy="235.9" r="3.5" fill="#bc442c" stroke="#fff" stroke-width="1"><title>Фраза 2 · VmRSS 232,9 МиБ</title></circle>
+<circle cx="165.8" cy="235.9" r="3.5" fill="#bc442c" stroke="#fff" stroke-width="1"><title>Фраза 3 · VmRSS 232,9 МиБ</title></circle>
+<circle cx="208.3" cy="219.9" r="3.5" fill="#bc442c" stroke="#fff" stroke-width="1"><title>Фраза 4 · VmRSS 245,7 МиБ</title></circle>
+<circle cx="250.7" cy="184.4" r="3.5" fill="#bc442c" stroke="#fff" stroke-width="1"><title>Фраза 5 · VmRSS 274,1 МиБ</title></circle>
+<circle cx="293.1" cy="184.1" r="3.5" fill="#bc442c" stroke="#fff" stroke-width="1"><title>Фраза 6 · VmRSS 274,3 МиБ</title></circle>
+<circle cx="335.5" cy="184.1" r="3.5" fill="#bc442c" stroke="#fff" stroke-width="1"><title>Фраза 7 · VmRSS 274,3 МиБ</title></circle>
+<circle cx="377.9" cy="184.1" r="3.5" fill="#bc442c" stroke="#fff" stroke-width="1"><title>Фраза 8 · VmRSS 274,3 МиБ</title></circle>
+<circle cx="420.4" cy="166.2" r="3.5" fill="#bc442c" stroke="#fff" stroke-width="1"><title>Фраза 9 · VmRSS 288,7 МиБ</title></circle>
+<circle cx="462.8" cy="166.2" r="3.5" fill="#bc442c" stroke="#fff" stroke-width="1"><title>Фраза 10 · VmRSS 288,7 МиБ</title></circle>
+<circle cx="505.2" cy="166.2" r="3.5" fill="#bc442c" stroke="#fff" stroke-width="1"><title>Фраза 11 · VmRSS 288,7 МиБ</title></circle>
+<circle cx="547.6" cy="164.8" r="3.5" fill="#bc442c" stroke="#fff" stroke-width="1"><title>Фраза 12 · VmRSS 289,8 МиБ</title></circle>
+<circle cx="590.1" cy="164.2" r="3.5" fill="#bc442c" stroke="#fff" stroke-width="1"><title>Фраза 13 · VmRSS 290,2 МиБ</title></circle>
+<circle cx="632.5" cy="164.2" r="3.5" fill="#bc442c" stroke="#fff" stroke-width="1"><title>Фраза 14 · VmRSS 290,2 МиБ</title></circle>
+<circle cx="674.9" cy="164.2" r="3.5" fill="#bc442c" stroke="#fff" stroke-width="1"><title>Фраза 15 · VmRSS 290,2 МиБ</title></circle>
+<circle cx="717.3" cy="164.2" r="3.5" fill="#bc442c" stroke="#fff" stroke-width="1"><title>Фраза 16 · VmRSS 290,2 МиБ</title></circle>
+<circle cx="759.7" cy="164.2" r="3.5" fill="#bc442c" stroke="#fff" stroke-width="1"><title>Фраза 17 · VmRSS 290,2 МиБ</title></circle>
+<circle cx="802.2" cy="164.0" r="3.5" fill="#bc442c" stroke="#fff" stroke-width="1"><title>Фраза 18 · VmRSS 290,4 МиБ</title></circle>
+<circle cx="844.6" cy="164.0" r="3.5" fill="#bc442c" stroke="#fff" stroke-width="1"><title>Фраза 19 · VmRSS 290,4 МиБ</title></circle>
+<circle cx="887.0" cy="164.0" r="3.5" fill="#bc442c" stroke="#fff" stroke-width="1"><title>Фраза 20 · VmRSS 290,4 МиБ</title></circle>
+<text x="905.0" y="169.0" class="data" text-anchor="start" style="fill:#bc442c">290,4</text>
+<polyline points="81.0,338.6 123.4,338.8 165.8,338.3 208.3,338.6 250.7,338.4 293.1,338.6 335.5,338.7 377.9,338.7 420.4,337.8 462.8,336.9 505.2,337.1 547.6,336.9 590.1,336.8 632.5,336.9 674.9,336.9 717.3,336.8 759.7,336.7 802.2,337.2 844.6,336.9 887.0,336.7" fill="none" stroke="#00786b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<circle cx="81.0" cy="338.6" r="3.5" fill="#00786b" stroke="#fff" stroke-width="1"><title>Фраза 1 · VmRSS 150,7 МиБ</title></circle>
+<circle cx="123.4" cy="338.8" r="3.5" fill="#00786b" stroke="#fff" stroke-width="1"><title>Фраза 2 · VmRSS 150,6 МиБ</title></circle>
+<circle cx="165.8" cy="338.3" r="3.5" fill="#00786b" stroke="#fff" stroke-width="1"><title>Фраза 3 · VmRSS 151,0 МиБ</title></circle>
+<circle cx="208.3" cy="338.6" r="3.5" fill="#00786b" stroke="#fff" stroke-width="1"><title>Фраза 4 · VmRSS 150,7 МиБ</title></circle>
+<circle cx="250.7" cy="338.4" r="3.5" fill="#00786b" stroke="#fff" stroke-width="1"><title>Фраза 5 · VmRSS 150,9 МиБ</title></circle>
+<circle cx="293.1" cy="338.6" r="3.5" fill="#00786b" stroke="#fff" stroke-width="1"><title>Фраза 6 · VmRSS 150,7 МиБ</title></circle>
+<circle cx="335.5" cy="338.7" r="3.5" fill="#00786b" stroke="#fff" stroke-width="1"><title>Фраза 7 · VmRSS 150,6 МиБ</title></circle>
+<circle cx="377.9" cy="338.7" r="3.5" fill="#00786b" stroke="#fff" stroke-width="1"><title>Фраза 8 · VmRSS 150,7 МиБ</title></circle>
+<circle cx="420.4" cy="337.8" r="3.5" fill="#00786b" stroke="#fff" stroke-width="1"><title>Фраза 9 · VmRSS 151,3 МиБ</title></circle>
+<circle cx="462.8" cy="336.9" r="3.5" fill="#00786b" stroke="#fff" stroke-width="1"><title>Фраза 10 · VmRSS 152,1 МиБ</title></circle>
+<circle cx="505.2" cy="337.1" r="3.5" fill="#00786b" stroke="#fff" stroke-width="1"><title>Фраза 11 · VmRSS 151,9 МиБ</title></circle>
+<circle cx="547.6" cy="336.9" r="3.5" fill="#00786b" stroke="#fff" stroke-width="1"><title>Фраза 12 · VmRSS 152,1 МиБ</title></circle>
+<circle cx="590.1" cy="336.8" r="3.5" fill="#00786b" stroke="#fff" stroke-width="1"><title>Фраза 13 · VmRSS 152,2 МиБ</title></circle>
+<circle cx="632.5" cy="336.9" r="3.5" fill="#00786b" stroke="#fff" stroke-width="1"><title>Фраза 14 · VmRSS 152,1 МиБ</title></circle>
+<circle cx="674.9" cy="336.9" r="3.5" fill="#00786b" stroke="#fff" stroke-width="1"><title>Фраза 15 · VmRSS 152,1 МиБ</title></circle>
+<circle cx="717.3" cy="336.8" r="3.5" fill="#00786b" stroke="#fff" stroke-width="1"><title>Фраза 16 · VmRSS 152,2 МиБ</title></circle>
+<circle cx="759.7" cy="336.7" r="3.5" fill="#00786b" stroke="#fff" stroke-width="1"><title>Фраза 17 · VmRSS 152,2 МиБ</title></circle>
+<circle cx="802.2" cy="337.2" r="3.5" fill="#00786b" stroke="#fff" stroke-width="1"><title>Фраза 18 · VmRSS 151,8 МиБ</title></circle>
+<circle cx="844.6" cy="336.9" r="3.5" fill="#00786b" stroke="#fff" stroke-width="1"><title>Фраза 19 · VmRSS 152,1 МиБ</title></circle>
+<circle cx="887.0" cy="336.7" r="3.5" fill="#00786b" stroke="#fff" stroke-width="1"><title>Фраза 20 · VmRSS 152,2 МиБ</title></circle>
+<text x="905.0" y="341.7" class="data" text-anchor="start" style="fill:#00786b">152,2</text>
+<polyline points="81.0,287.9 123.4,287.9 165.8,287.9 208.3,287.9 250.7,285.3 293.1,285.3 335.5,285.3 377.9,285.3 420.4,285.3 462.8,285.3 505.2,285.3 547.6,285.3 590.1,284.8 632.5,284.8 674.9,284.8 717.3,284.8 759.7,284.4 802.2,284.4 844.6,284.4 887.0,284.4" fill="none" stroke="#3e5e9f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 5"/>
+<circle cx="81.0" cy="287.9" r="3.5" fill="#3e5e9f" stroke="#fff" stroke-width="1"><title>Фраза 1 · VmHWM 191,2 МиБ</title></circle>
+<circle cx="123.4" cy="287.9" r="3.5" fill="#3e5e9f" stroke="#fff" stroke-width="1"><title>Фраза 2 · VmHWM 191,2 МиБ</title></circle>
+<circle cx="165.8" cy="287.9" r="3.5" fill="#3e5e9f" stroke="#fff" stroke-width="1"><title>Фраза 3 · VmHWM 191,2 МиБ</title></circle>
+<circle cx="208.3" cy="287.9" r="3.5" fill="#3e5e9f" stroke="#fff" stroke-width="1"><title>Фраза 4 · VmHWM 191,2 МиБ</title></circle>
+<circle cx="250.7" cy="285.3" r="3.5" fill="#3e5e9f" stroke="#fff" stroke-width="1"><title>Фраза 5 · VmHWM 193,4 МиБ</title></circle>
+<circle cx="293.1" cy="285.3" r="3.5" fill="#3e5e9f" stroke="#fff" stroke-width="1"><title>Фраза 6 · VmHWM 193,4 МиБ</title></circle>
+<circle cx="335.5" cy="285.3" r="3.5" fill="#3e5e9f" stroke="#fff" stroke-width="1"><title>Фраза 7 · VmHWM 193,4 МиБ</title></circle>
+<circle cx="377.9" cy="285.3" r="3.5" fill="#3e5e9f" stroke="#fff" stroke-width="1"><title>Фраза 8 · VmHWM 193,4 МиБ</title></circle>
+<circle cx="420.4" cy="285.3" r="3.5" fill="#3e5e9f" stroke="#fff" stroke-width="1"><title>Фраза 9 · VmHWM 193,4 МиБ</title></circle>
+<circle cx="462.8" cy="285.3" r="3.5" fill="#3e5e9f" stroke="#fff" stroke-width="1"><title>Фраза 10 · VmHWM 193,4 МиБ</title></circle>
+<circle cx="505.2" cy="285.3" r="3.5" fill="#3e5e9f" stroke="#fff" stroke-width="1"><title>Фраза 11 · VmHWM 193,4 МиБ</title></circle>
+<circle cx="547.6" cy="285.3" r="3.5" fill="#3e5e9f" stroke="#fff" stroke-width="1"><title>Фраза 12 · VmHWM 193,4 МиБ</title></circle>
+<circle cx="590.1" cy="284.8" r="3.5" fill="#3e5e9f" stroke="#fff" stroke-width="1"><title>Фраза 13 · VmHWM 193,8 МиБ</title></circle>
+<circle cx="632.5" cy="284.8" r="3.5" fill="#3e5e9f" stroke="#fff" stroke-width="1"><title>Фраза 14 · VmHWM 193,8 МиБ</title></circle>
+<circle cx="674.9" cy="284.8" r="3.5" fill="#3e5e9f" stroke="#fff" stroke-width="1"><title>Фраза 15 · VmHWM 193,8 МиБ</title></circle>
+<circle cx="717.3" cy="284.8" r="3.5" fill="#3e5e9f" stroke="#fff" stroke-width="1"><title>Фраза 16 · VmHWM 193,8 МиБ</title></circle>
+<circle cx="759.7" cy="284.4" r="3.5" fill="#3e5e9f" stroke="#fff" stroke-width="1"><title>Фраза 17 · VmHWM 194,1 МиБ</title></circle>
+<circle cx="802.2" cy="284.4" r="3.5" fill="#3e5e9f" stroke="#fff" stroke-width="1"><title>Фраза 18 · VmHWM 194,1 МиБ</title></circle>
+<circle cx="844.6" cy="284.4" r="3.5" fill="#3e5e9f" stroke="#fff" stroke-width="1"><title>Фраза 19 · VmHWM 194,1 МиБ</title></circle>
+<circle cx="887.0" cy="284.4" r="3.5" fill="#3e5e9f" stroke="#fff" stroke-width="1"><title>Фраза 20 · VmHWM 194,1 МиБ</title></circle>
+<text x="905.0" y="289.4" class="data" text-anchor="start" style="fill:#3e5e9f">194,1</text>
+<text x="34.0" y="434.0" class="note" text-anchor="start" style="fill:#4c6375">Сплошные линии показывают RSS после фразы. Пунктир учитывает временную память во время синтеза.</text>
+<text x="34.0" y="455.0" class="note" text-anchor="start" style="fill:#4c6375">За весь прогон максимальный RSS снизился с 290,6 до 194,1 МиБ. Повторы разделены вертикальным пунктиром.</text>
+</svg>

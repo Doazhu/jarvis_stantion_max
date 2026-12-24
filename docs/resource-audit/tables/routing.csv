@@ -1,0 +1,13 @@
+index,rule,route,checks
+0,jarvis_spotify_tv_aliases,llm,294
+1,jarvis_think,llm,40
+2,yandex_services,yandex,369
+3,jarvis_local_playback,llm,1
+4,jarvis_local_playback_bare,llm,1
+5,ask_llm_slysh,llm,1
+6,glagol_say_repeat,yandex,1
+7,glagol_bluetooth_control,yandex,1
+8,smarttube_voice,llm,1
+9,ask_llm_podskazhi,llm,1
+10,yandex_smart_home,yandex,6
+11,jarvis_default,llm,106
