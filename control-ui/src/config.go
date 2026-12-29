@@ -218,6 +218,32 @@ func requireExact(b []byte, dst any) bool {
 	var a, z any
 	return json.Unmarshal(b, &a) == nil && json.Unmarshal(c, &z) == nil && reflect.DeepEqual(a, z)
 }
+func guestOn(b []byte) bool {
+	v, e := options.Parse(b, options.All)
+	return e == nil && v.Guest.Enabled
+}
+func followGuest(bridge []byte, guest bool) ([]byte, error) {
+	var m, f rawMap
+	var v struct {
+		Enabled bool `json:"enabled"`
+		Guest   bool `json:"guest_mode"`
+	}
+	if json.Unmarshal(bridge, &m) != nil || m == nil {
+		return nil, errInvalid
+	}
+	if len(m["voice_followups"]) == 0 {
+		return nil, nil
+	}
+	if json.Unmarshal(m["voice_followups"], &v) != nil || json.Unmarshal(m["voice_followups"], &f) != nil {
+		return nil, errInvalid
+	}
+	if !v.Enabled || v.Guest == guest {
+		return nil, nil
+	}
+	f["guest_mode"] = packed(guest)
+	m["voice_followups"] = packed(f)
+	return packed(m), nil
+}
 func packed(v any) []byte { b, _ := json.MarshalIndent(v, "", "  "); return append(b, '\n') }
 func merge(m rawMap, v any) {
 	var f rawMap

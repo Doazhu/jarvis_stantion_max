@@ -343,7 +343,16 @@ func (s *Store) commit(k string, expected string, input json.RawMessage, why str
 			return empty, e
 		}
 	}
+	var turn *guestTurn
+	if k == "options" && (why == "mode" || guestOn(old.Full) != guestOn(full)) {
+		if turn, e = s.guestPlan(guestOn(full)); e != nil {
+			return empty, e
+		}
+	}
 	if bytes.Equal(old.Full, full) || (k != "display" && k != "nodes" && why != "reset" && why != "restore" && bytes.Equal(old.Public, candidate)) {
+		if e = s.turnGuest(turn); e != nil {
+			return empty, e
+		}
 		return old, nil
 	}
 	if k == "display" && hasPanel(full) {
@@ -363,20 +372,14 @@ func (s *Store) commit(k string, expected string, input json.RawMessage, why str
 			return empty, e
 		}
 	} else {
-		if e = atomicFile(s.files[k], full); e != nil {
-			if now, e2 := safeRead(s.files[k], maxInput, 0600); e2 == nil && bytes.Equal(now, full) {
-				if atomicFile(s.files[k], old.Full) != nil {
-					return empty, userError("Сбой записи и отката. Проверьте устройство")
-				}
-			}
+		if e = s.turnGuest(turn); e != nil {
 			return empty, e
 		}
-		if e = s.apply(k, old.Full, full); e != nil {
-			x, readErr := safeRead(s.files[k], maxInput, 0600)
-			if readErr != nil || !bytes.Equal(full, x) || atomicFile(s.files[k], old.Full) != nil || s.apply(k, full, old.Full) != nil {
-				return empty, userError("Применение не подтверждено. Проверьте сервис и последний снимок")
+		if e = s.swap(k, old.Full, full); e != nil {
+			if turn != nil && s.swap("rules", turn.next, turn.old) != nil {
+				return empty, userError("Гостевой режим моста не возвращён. Проверьте мост и последний снимок")
 			}
-			return empty, userError("Сервис не подтвердил изменение. Возвращены прежние настройки")
+			return empty, e
 		}
 	}
 	after, e := s.read(k)
@@ -390,6 +393,54 @@ func (s *Store) commit(k string, expected string, input json.RawMessage, why str
 		return empty, userError("Память обновилась одновременно. Перечитайте настройки")
 	}
 	return after, nil
+}
+func (s *Store) swap(k string, old, full []byte) error {
+	if e := atomicFile(s.files[k], full); e != nil {
+		if now, e2 := safeRead(s.files[k], maxInput, 0600); e2 == nil && bytes.Equal(now, full) {
+			if atomicFile(s.files[k], old) != nil {
+				return userError("Сбой записи и отката. Проверьте устройство")
+			}
+		}
+		return e
+	}
+	if s.apply(k, old, full) != nil {
+		x, e := safeRead(s.files[k], maxInput, 0600)
+		if e != nil || !bytes.Equal(full, x) || atomicFile(s.files[k], old) != nil || s.apply(k, full, old) != nil {
+			return userError("Применение не подтверждено. Проверьте сервис и последний снимок")
+		}
+		return userError("Сервис не подтвердил изменение. Возвращены прежние настройки")
+	}
+	return nil
+}
+
+type guestTurn struct{ old, next []byte }
+
+func (s *Store) guestPlan(guest bool) (*guestTurn, error) {
+	d, e := s.read("rules")
+	if e != nil {
+		return nil, e
+	}
+	next, e := followGuest(d.Full, guest)
+	if e != nil || next == nil {
+		return nil, e
+	}
+	if e = s.validator(next); e != nil {
+		return nil, e
+	}
+	return &guestTurn{d.Full, next}, nil
+}
+func (s *Store) turnGuest(t *guestTurn) error {
+	if t == nil {
+		return nil
+	}
+	if _, e := s.backup("rules", "mode", t.old); e != nil {
+		return e
+	}
+	d, e := s.read("rules")
+	if e != nil || !bytes.Equal(d.Full, t.old) {
+		return errConflict
+	}
+	return s.swap("rules", t.old, t.next)
 }
 func (n *Node) manage(q Request) Reply {
 	k := q.Item

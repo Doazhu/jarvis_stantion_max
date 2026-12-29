@@ -26,6 +26,16 @@ type Metric struct {
 	TTS       string `json:"tts,omitempty"`
 	Reason    string `json:"reason,omitempty"`
 	Parts     int    `json:"chunks,omitempty"`
+	End       string `json:"end,omitempty"`
+	First     *int   `json:"first_audio_ms,omitempty"`
+	Gaps      *int   `json:"underruns,omitempty"`
+	Played    *int   `json:"played_ms,omitempty"`
+	playback
+	tag string
+}
+type playback struct {
+	Broken *bool `json:"interruption_spotted,omitempty"`
+	Lag    *int  `json:"player_start_after_last_chunk,omitempty"`
 }
 type period struct {
 	Responses int `json:"responses"`
@@ -107,6 +117,10 @@ func voiceLine(line []byte) (Metric, bool) {
 		Route, Rule, TTS, Reason string
 		Latency                  float64 `json:"total_ms"`
 		Chunks                   int
+		Request, End             string
+		First                    *float64 `json:"first_audio_ms"`
+		Gaps                     *float64 `json:"underruns"`
+		Played                   *float64 `json:"played_ms"`
 	}
 	if json.Unmarshal(line, &v) != nil || v.Time.IsZero() || v.Route != "llm" && v.Route != "yandex" || v.Chunks > 64 || v.Latency > 600000 {
 		return Metric{}, false
@@ -117,13 +131,46 @@ func voiceLine(line []byte) (Metric, bool) {
 		return Metric{}, false
 	}
 	v.Reason = voiceReasons[reasonIndex(v.Reason)]
+	switch v.End {
+	case "complete", "cancelled", "cut", "fallback":
+	default:
+		v.End = ""
+	}
 	rule := ""
 	for _, name := range permittedRules {
 		if name == v.Rule {
 			rule = name
 		}
 	}
-	return Metric{Time: v.Time.Unix(), Provider: "tts", Route: v.Route, Rule: rule, Latency: int(v.Latency), TTS: v.TTS, Reason: v.Reason, Parts: v.Chunks}, true
+	return Metric{Time: v.Time.Unix(), Provider: "tts", Route: v.Route, Rule: rule, Latency: int(v.Latency), TTS: v.TTS, Reason: v.Reason, Parts: v.Chunks,
+		End: v.End, First: within(v.First, 0), Gaps: within(v.Gaps, 0), Played: within(v.Played, 0), tag: v.Request}, true
+}
+func within(v *float64, low float64) *int {
+	if v == nil || *v < low || *v > 3600000 {
+		return nil
+	}
+	n := int(*v)
+	return &n
+}
+func playbackLine(line []byte) (string, playback, bool) {
+	var v struct {
+		Request string
+		Broken  *bool    `json:"interruption_spotted"`
+		Lag     *float64 `json:"player_start_after_last_chunk"`
+	}
+	if len(line) > 2400 || !bytes.Contains(line, []byte(`"msg":"native_playback_status"`)) || json.Unmarshal(line, &v) != nil || v.Request == "" {
+		return "", playback{}, false
+	}
+	return v.Request, playback{v.Broken, within(v.Lag, -3600000)}, true
+}
+func (p playback) join(q playback) playback {
+	if q.Broken != nil && (p.Broken == nil || *q.Broken) {
+		p.Broken = q.Broken
+	}
+	if q.Lag != nil {
+		p.Lag = q.Lag
+	}
+	return p
 }
 func countPeriods(now time.Time) [3]int64 {
 	x := now.In(msk)
@@ -188,7 +235,12 @@ func (n *Node) journal(op string) Reply {
 	}
 	voice := make([]Metric, 0, 100)
 	total, fb, local, original := 0, 0, 0, 0
+	heard := map[string]playback{}
 	tailBridge(1<<20, func(b []byte) {
+		if tag, p, ok := playbackLine(b); ok {
+			heard[tag] = heard[tag].join(p)
+			return
+		}
 		m, ok := voiceLine(b)
 		if !ok {
 			return
@@ -213,6 +265,9 @@ func (n *Node) journal(op string) Reply {
 			voice = voice[:90]
 		}
 	})
+	for i := range voice {
+		voice[i].playback = heard[voice[i].tag]
+	}
 	list = append(list, voice...)
 	sort.SliceStable(list, func(i, j int) bool { return list[i].Time > list[j].Time })
 	return done(object{"events": list[:min(len(list), 96)], "failures": fb, "count": total, "local": local, "original": original})
