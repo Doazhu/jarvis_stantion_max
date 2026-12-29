@@ -1,4 +1,4 @@
-import os,signal,sys,hashlib,time,re
+import os,shutil,signal,sys,hashlib,time,re
 from pathlib import Path
 def require(ok):
     if not ok:sys.exit('Precondition failed')
@@ -46,10 +46,17 @@ for f in Path('/proc').glob('[0-9]*/cmdline'):
 if (d/'backups').is_dir():
     require(not (b/'snapshots').exists() and not (d/'backups').is_symlink())
     (d/'backups').rename(b/'snapshots')
-for name in ('identity','public.pem','peer.pem','credential','jarvis-control','piper-reload.py','instance.pid','instance.lock','tunnel.pid','service.log'):
+for name in ('identity','public.pem','peer.pem','credential','jarvis-control','piper-reload.py','instance.pid','instance.lock','tunnel.pid','service.log','nodes.json'):
     p=d/name
     require(not p.is_symlink())
     p.unlink(missing_ok=True)
+nt=d/'node-tokens'
+if nt.exists():
+    require(not nt.is_symlink())
+    for f in sorted(nt.rglob('*'),reverse=True):
+        require(not f.is_symlink())
+        f.rmdir() if f.is_dir() else f.unlink()
+    nt.rmdir()
 d.rmdir()
 print('hub=removed')
 

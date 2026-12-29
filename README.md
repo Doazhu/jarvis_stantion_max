@@ -34,13 +34,13 @@
 | [tts-piper/](tts-piper/) | HTTP-сервер Piper и управление |
 | [edge-probe-rs/](edge-probe-rs/) | пробник доп. серверов на Rust для `nodes[]` |
 | [audio-rd/](audio-rd/) | стендовые замеры Silero VAD и WeSpeaker, план эксперимента |
-| [eval/](eval/) | готовится к слиянию: расширенная матрица проверки маршрутизации |
-| [tts-rs/](tts-rs/) | готовится к слиянию: нативный TTS-демон на sherpa-onnx |
+| [eval/](eval/) | расширенная матрица проверки маршрутизации |
+| [tts-rs/](tts-rs/) | нативный TTS-демон на sherpa-onnx |
 | [configs/](configs/) | образцы настроек |
 | [docs/](docs/) | аудит автозагрузки, холодный старт, лицензии, реестр откатов, отчёты |
 | [scripts/](scripts/) | сборка, проверка, развёртывание, откат, чистый клон |
 
-Восстановление на новом компьютере: [RECOVERY.md](RECOVERY.md). Секреты: [SECRETS_CHECKLIST.md](SECRETS_CHECKLIST.md).
+Восстановление на новом компьютере: [RECOVERY.md](RECOVERY.md). Секреты: [SECRETS_CHECKLIST.md](SECRETS_CHECKLIST.md). Закрытие порта моста для сети: [SECURITY.md](SECURITY.md).
 
 ## Быстрая проверка исходников
 

@@ -3,7 +3,7 @@
 set -euo pipefail
 
 src=${1:-$(cd "$(dirname "$0")" && git rev-parse --show-toplevel)}
-[ -d "$src/.git" ] || { echo "not a git repository: $src" >&2; exit 1; }
+git -C "$src" rev-parse --git-dir >/dev/null 2>&1 || { echo "not a git repository: $src" >&2; exit 1; }
 branch=$(git -C "$src" rev-parse --abbrev-ref HEAD)
 rev=$(git -C "$src" rev-parse --short HEAD)
 
@@ -59,7 +59,7 @@ for entry in "${modules[@]}"; do
         continue
       fi
       (cd "$dir" && GOEXPERIMENT=jsonv2 "$GO" test ./... \
-        && "$GO" vet ./... && GOEXPERIMENT=jsonv2 "$GO" build ./...) \
+        && GOEXPERIMENT=jsonv2 "$GO" vet ./... && GOEXPERIMENT=jsonv2 "$GO" build ./...) \
         || fail "$dir tests"
       ;;
     cargo)
@@ -81,7 +81,17 @@ for entry in "${modules[@]}"; do
         note "module $dir has no build.sh"
         continue
       fi
-      (cd "$dir" && ./build.sh >/dev/null) || note "$dir build (network or toolchain)"
+      upstream=${QB_UPSTREAM:-https://github.com/skrashevich/quasar-bridge.git}
+      if ! git ls-remote --quiet "$upstream" HEAD >/dev/null 2>&1; then
+        note "$dir build: no network access to upstream"
+        continue
+      fi
+      if [ -n "$GO" ]; then
+        PATH="$(dirname "$GO"):$PATH"
+      fi
+      (cd "$dir" && ./build.sh build-cc-stock >/dev/null) || fail "$dir build (stock)"
+      (cd "$dir" && QB_NEXT=1 ./build.sh build-cc-next >/dev/null) || fail "$dir build (QB_NEXT=1)"
+      rm -rf "$dir/build-cc-stock" "$dir/build-cc-next"
       ;;
   esac
 done

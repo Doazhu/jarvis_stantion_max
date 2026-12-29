@@ -1,6 +1,6 @@
 # Лицензии
 
-Реестр подтверждён 29 декабря 2026 года. Каждая строка проверена по первоисточнику; где подтвердить не удалось — так и написано. Репозиторий публичный: распространяются только исходники, модели и бинарники в Git не входят.
+Реестр на 29 декабря 2026 года. Лицензия каждой строки проверена по первоисточнику из её колонки; строки, которые подтвердить не удалось, помечены в таблице прямо. Репозиторий публичный: распространяются только исходники, модели и бинарники в Git не входят.
 
 ## Код проекта
 
@@ -27,7 +27,12 @@
 
 | Компонент | Лицензия | Первоисточник |
 |---|---|---|
-| `router`, `control-ui` | только стандартная библиотека Go, внешних зависимостей нет | [router/go.mod](../router/go.mod), [control-ui/src/go.mod](../control-ui/src/go.mod) |
+| `control-ui/src`, `eval` | только стандартная библиотека Go, внешних зависимостей нет | [control-ui/src/go.mod](../control-ui/src/go.mod), [eval/go.mod](../eval/go.mod) |
+| `router` | стандартная библиотека плюс `ncruces/go-sqlite3` v0.39.1 и его зависимости | [router/go.mod](../router/go.mod) |
+| `ncruces/go-sqlite3` v0.39.1 (SQLite-драйвер роутера) | MIT | [ncruces/go-sqlite3 LICENSE](https://github.com/ncruces/go-sqlite3/blob/main/LICENSE) |
+| `ncruces/go-sqlite3-wasm/v6` v6.9.35500 (перевод SQLite на Go) | MIT-0 на перевод; переведённый SQLite сохраняет исходную лицензию (public domain) | [ncruces/go-sqlite3-wasm](https://github.com/ncruces/go-sqlite3-wasm) |
+| `ncruces/julianday` v1.0.0 | MIT | [ncruces/julianday](https://github.com/ncruces/julianday) |
+| `golang.org/x/sys` v0.51.0 | BSD-3-Clause | [golang.org/x/sys](https://github.com/golang/sys/blob/master/LICENSE) |
 | стандартная библиотека Go | BSD-3-Clause | [golang/go LICENSE](https://github.com/golang/go/blob/master/LICENSE) |
 | `pion` (WebRTC-стек моста) | MIT | снимки [bridge/licenses/pion-MIT](../bridge/licenses/pion-MIT), [pion/opus](https://github.com/pion/opus) |
 | `gopus` (Opus для моста) | BSD-3-Clause по снимку в репозитории; исходный проект с таким именем не подтверждён (несколько одноимённых) | [bridge/licenses/gopus](../bridge/licenses/gopus) |
@@ -38,8 +43,16 @@
 | Компонент | Лицензия | Первоисточник |
 |---|---|---|
 | `edge-probe-rs` | собственный код, MIT проекта | [edge-probe-rs/Cargo.toml](../edge-probe-rs/Cargo.toml) |
+| `tts-rs` | собственный код, GPL-3.0-or-later | [tts-rs/Cargo.toml](../tts-rs/Cargo.toml), [tts-rs/COPYING](../tts-rs/COPYING) |
+| `ort` 2.0.0-rc.15 (обёртка ONNX Runtime в `tts-rs`) | MIT OR Apache-2.0 | [crates.io](https://crates.io/api/v1/crates/ort/2.0.0-rc.15), [pykeio/ort](https://github.com/pykeio/ort) |
+| `nix` 0.31.4 | MIT | [crates.io](https://crates.io/api/v1/crates/nix/0.31.4) |
+| `subtle` 2.6.1 | BSD-3-Clause | [crates.io](https://crates.io/api/v1/crates/subtle/2.6.1) |
+| `libloading` 0.9.1 | ISC | [crates.io](https://crates.io/api/v1/crates/libloading/0.9.1) |
+| `unicode-general-category` 1.1.0 | Apache-2.0 | [crates.io](https://crates.io/api/v1/crates/unicode-general-category/1.1.0) |
+| `unicode-normalization` 0.1.26 | (MIT OR Apache-2.0) AND Unicode-3.0 | [crates.io](https://crates.io/api/v1/crates/unicode-normalization/0.1.26) |
 | `constant_time_eq` | CC0-1.0 OR MIT-0 OR Apache-2.0 | [cesarb/constant_time_eq](https://github.com/cesarb/constant_time_eq), [crates.io](https://crates.io/crates/constant_time_eq) |
 | `libc` | MIT OR Apache-2.0 | [rust-lang/libc](https://github.com/rust-lang/libc), [crates.io](https://crates.io/crates/libc) |
+| остальные прямые зависимости `tts-rs` (`anyhow`, `hex`, `httparse`, `memmap2`, `parking_lot`, `serde`, `serde_json`, `sha2`, `signal-hook`, `socket2`) | MIT OR Apache-2.0 у каждой, версии в [tts-rs/Cargo.lock](../tts-rs/Cargo.lock), проверки — по crates.io каждой версии | [tts-rs/Cargo.toml](../tts-rs/Cargo.toml) |
 
 ## Python (список колёс: tts-piper/requirements.sha256)
 
@@ -58,18 +71,8 @@
 | веб-интерфейс панели | внешних библиотек нет: чистые HTML, CSS и JavaScript, иконки собственные | [control-ui/src/web/](../control-ui/src/web/) |
 | `VoiceCheck.jar` | собственный код; собирается JDK 17, JDK в поставку не входит | [control-ui/voicecheck/](../control-ui/voicecheck/) |
 
-## Ожидает слияния
-
-Не подтверждено первоисточником: ветки ещё не слиты. После слияния подтвердить и перенести в таблицы выше.
-
-| Компонент | Лицензия | Статус |
-|---|---|---|
-| `tts-rs` | GPL-3.0-or-later (по словам владельца ветки) | не подтверждено: первоисточник не смотрели, ветка не слита |
-| SQLite-драйвер роутера (`modernc.org/sqlite` или `ncruces/go-sqlite3`) | не определено | tools_engineer ещё выбирает драйвер; после выбора подтвердить по `go.mod` и репозиторию драйвера |
-| `eval` (модуль QA) | не определено | внешние зависимости неизвестны до слияния; проверить `go.mod` после слияния |
-
 ## Замечания
 
-- GPL-3.0 (`piper1-gpl`, `espeak-ng`) и LGPL-3.0 (`go-aac`) — копилефт: при распространении собранных бинарников вместе с исходниками обязательств сверх текущего репозитория нет, распространение весов под ними запрещено их лицензиями на данные.
-- Веса Puriso некоммерческие и в Git не входят: распространять их нельзя, продавать услуги на их основе — нельзя.
-- WeSpeaker: набор VoxCeleb имеет отдельные условия на исходные записи, права на сами видео остаются у правообладателей; веса не скачивать и не распространять (разбор в [audio-rd/README.md](../audio-rd/README.md)).
+- `piper1-gpl`, `espeak-ng` — GPL-3.0; `go-aac` — LGPL-3.0; `tts-rs` — GPL-3.0-or-later: тексты лицензий — по ссылкам в таблицах выше.
+- Веса Puriso лицензированы как CC BY-NC-SA 4.0 и OpenRAIL-M (некоммерческое использование), в Git не входят.
+- WeSpeaker: набор VoxCeleb имеет отдельные условия на исходные записи, разбор — в [audio-rd/README.md](../audio-rd/README.md).
