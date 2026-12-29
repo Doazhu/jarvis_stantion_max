@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"io"
-	"math"
 	"os"
 	"os/exec"
 	"regexp"
@@ -125,35 +124,9 @@ func service(p procEntry, up int, code int, ms ...int) object {
 	return v
 }
 
-type cpuMeter struct {
-	all, idle uint64
-	last      time.Time
-}
-
-func (c *cpuMeter) load() any {
-	line, _, _ := strings.Cut(string(small("/proc/stat")), "\n")
-	a := strings.Fields(line)
-	if len(a) < 6 || a[0] != "cpu" {
-		return nil
-	}
-	var total, idle uint64
-	for i := 1; i < min(len(a), 9); i++ {
-		v, _ := strconv.ParseUint(a[i], 10, 64)
-		total += v
-		if i == 4 || i == 5 {
-			idle += v
-		}
-	}
-	var out any
-	if c.all > 0 && total > c.all && idle >= c.idle && total-c.all >= idle-c.idle {
-		out = math.Round(1000*(1-float64(idle-c.idle)/float64(total-c.all))) / 10
-	}
-	c.all, c.idle = total, idle
-	c.last = time.Now()
-	return out
-}
 func (n *Node) host(up int) object {
-	m := object{"cpu": n.sampler.load(), "uptime": up}
+	r := n.meter.rates(meterStep)
+	m := object{"cpu": r.cpu, "rx": r.rx, "tx": r.tx, "uptime": up}
 	keys := map[string]string{"MemAvailable:": "mem", "MemTotal:": "total", "SwapFree:": "swap", "SwapTotal:": "swapTotal"}
 	for _, l := range strings.Split(string(small("/proc/meminfo")), "\n") {
 		v := strings.Fields(l)
@@ -216,13 +189,19 @@ func processMap(names []string, hub bool) map[string]procEntry {
 	}
 	return found
 }
+
+type workerIDs struct{ HTTP, Worker int }
+
+func piperIDs() (v workerIDs) {
+	if b, e := safeRead(piperDir+"/run/ids.json", 512, 0600); e == nil {
+		_ = json.Unmarshal(b, &v)
+	}
+	return v
+}
 func (n *Node) edge() object {
 	up := uptime()
 	p := processMap([]string{"python3", "python", "ssh", "python3.12", "python3.13", "python3.14", "python3.11"}, true)
-	var ids struct{ HTTP, Worker int }
-	if b, e := safeRead(piperDir+"/run/ids.json", 512, 0600); e == nil {
-		_ = json.Unmarshal(b, &ids)
-	}
+	ids := piperIDs()
 	for k, a := range map[string]int{"piper": ids.Worker, "http": ids.HTTP} {
 		if a > 1 {
 			p[k] = procInfo(a)
@@ -351,21 +330,29 @@ func (n *Node) station() object {
 		}
 	}
 	n.panelInputs(x)
-	x["testProfile"] = sameExe(p["quasar-bridge"], qbDir+"/quasar-bridge")
+	x["testProfile"] = sameExe(p["quasar-bridge"], bridgeFile())
 	return x
 }
-func tailLines(path string, lim int64, process func([]byte)) {
+func openLog(path string) (*os.File, os.FileInfo) {
 	f, e := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if e != nil {
+		return nil, nil
+	}
+	i, e := f.Stat()
+	if e != nil || !i.Mode().IsRegular() || !owned(i) || i.Mode().Perm()&0077 != 0 || i.Sys().(*syscall.Stat_t).Nlink != 1 {
+		f.Close()
+		return nil, nil
+	}
+	return f, i
+}
+func tailLines(path string, lim int64, process func([]byte)) {
+	f, i := openLog(path)
+	if f == nil {
 		return
 	}
 	defer f.Close()
-	i, e := f.Stat()
-	if e != nil || !i.Mode().IsRegular() || !owned(i) || i.Mode().Perm()&0077 != 0 || i.Sys().(*syscall.Stat_t).Nlink != 1 {
-		return
-	}
 	if i.Size() > lim {
-		if _, e = f.Seek(-lim, io.SeekEnd); e != nil {
+		if _, e := f.Seek(-lim, io.SeekEnd); e != nil {
 			return
 		}
 	}

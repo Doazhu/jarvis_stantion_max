@@ -1,0 +1,770 @@
+diff --git a/cmd/quasar-bridge/bridge_log.go b/cmd/quasar-bridge/bridge_log.go
+new file mode 100644
+index 0000000..5f36bf5
+--- /dev/null
++++ b/cmd/quasar-bridge/bridge_log.go
+@@ -0,0 +1,169 @@
++package main
++
++import (
++	"errors"
++	"fmt"
++	"io"
++	"log/slog"
++	"os"
++	"strings"
++	"sync"
++	"syscall"
++	"time"
++)
++
++const bridgeLogRetry = 10 * time.Minute
++
++type bridgeLogConfig struct {
++	MaxSizeMB  int `json:"max_size_mb"`
++	MaxBackups int `json:"max_backups"`
++}
++
++func defaultBridgeLogConfig() bridgeLogConfig { return bridgeLogConfig{MaxSizeMB: 8, MaxBackups: 2} }
++
++func (c bridgeLogConfig) Validate() error {
++	if c.MaxSizeMB < 0 || c.MaxSizeMB > 256 || c.MaxBackups < 1 || c.MaxBackups > 5 {
++		return errors.New("invalid bridge_log: require max_size_mb 0..256 (0 disables rotation), max_backups 1..5")
++	}
++	return nil
++}
++
++type bridgeLog struct {
++	mu       sync.Mutex
++	file     *os.File
++	path     string
++	limit    int64
++	size     int64
++	backups  int
++	rotating bool
++	retry    time.Time
++	wg       sync.WaitGroup
++}
++
++func (l *bridgeLog) Write(b []byte) (int, error) {
++	l.mu.Lock()
++	defer l.mu.Unlock()
++	n, err := l.file.Write(b)
++	l.size += int64(n)
++	if l.limit > 0 && l.size >= l.limit && !l.rotating && (l.size >= 2*l.limit || !time.Now().Before(l.retry)) {
++		l.rotating = true
++		l.wg.Go(l.rotate)
++	}
++	return n, err
++}
++
++func (l *bridgeLog) Limit(c bridgeLogConfig) {
++	path, _ := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", l.file.Fd()))
++	l.limitAt(path, int64(c.MaxSizeMB)<<20, c.MaxBackups)
++}
++
++func (l *bridgeLog) limitAt(path string, limit int64, backups int) {
++	info, err := l.file.Stat()
++	if limit <= 0 || err != nil || !info.Mode().IsRegular() {
++		return
++	}
++	fd := l.file.Fd()
++	flags, _, errno := syscall.Syscall(syscall.SYS_FCNTL, fd, syscall.F_GETFL, 0)
++	if errno == 0 && flags&syscall.O_APPEND == 0 {
++		_, _, errno = syscall.Syscall(syscall.SYS_FCNTL, fd, syscall.F_SETFL, flags|syscall.O_APPEND)
++	}
++	if errno != 0 {
++		slog.Warn("bridge_log_rotation_unavailable")
++		return
++	}
++	l.mu.Lock()
++	defer l.mu.Unlock()
++	l.path, l.limit, l.backups, l.size = path, limit, backups, info.Size()
++}
++
++func (l *bridgeLog) rotate() {
++	size, saved := l.turn()
++	if saved {
++		slog.Info("bridge_log_rotated", "bytes", size)
++		return
++	}
++	slog.Warn("bridge_log_rotation_failed", "bytes", size)
++}
++
++func (l *bridgeLog) turn() (size int64, saved bool) {
++	tmp := l.path + ".rotating"
++	src, dst, err := l.openCopy(tmp)
++	if err == nil {
++		defer src.Close()
++		defer os.Remove(tmp)
++		size, err = io.Copy(dst, src)
++	}
++	l.mu.Lock()
++	defer l.mu.Unlock()
++	l.rotating = false
++	if err == nil {
++		var rest int64
++		rest, err = io.Copy(dst, src)
++		size += rest
++	}
++	if dst != nil {
++		err = errors.Join(err, dst.Close())
++	}
++	if err == nil {
++		for i := l.backups - 1; i > 0; i-- {
++			if e := os.Rename(fmt.Sprintf("%s.%d", l.path, i), fmt.Sprintf("%s.%d", l.path, i+1)); e != nil && !errors.Is(e, os.ErrNotExist) {
++				err = e
++			}
++		}
++	}
++	if err == nil {
++		err = os.Rename(tmp, l.path+".1")
++	}
++	if err == nil {
++		err = l.file.Truncate(0)
++	}
++	if err == nil {
++		l.size, l.retry = 0, time.Time{}
++		return size, true
++	}
++	if info, e := l.file.Stat(); e == nil {
++		l.size, size = info.Size(), info.Size()
++	}
++	l.retry = time.Now().Add(bridgeLogRetry)
++	if l.size >= 2*l.limit && l.file.Truncate(0) == nil {
++		l.size, l.retry = 0, time.Time{}
++	}
++	return size, false
++}
++
++func (l *bridgeLog) openCopy(tmp string) (src, dst *os.File, err error) {
++	src, err = os.OpenFile(l.path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
++	if err != nil {
++		return nil, nil, err
++	}
++	a, e1 := src.Stat()
++	b, e2 := l.file.Stat()
++	if e1 != nil || e2 != nil || !os.SameFile(a, b) {
++		src.Close()
++		return nil, nil, errors.New("log file was replaced")
++	}
++	if err = os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
++		src.Close()
++		return nil, nil, err
++	}
++	dst, err = os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY|syscall.O_NOFOLLOW, 0600)
++	if err != nil {
++		src.Close()
++		return nil, nil, err
++	}
++	return src, dst, nil
++}
++
++type systemLog struct{}
++
++func (systemLog) Write(b []byte) (int, error) {
++	text, class := string(b), "other"
++	for _, known := range [][2]string{{"panic", "panic"}, {"TLS handshake", "tls_handshake"}, {"timeout", "timeout"}, {"Accept error", "accept"}, {"superfluous", "http_header"}} {
++		if strings.Contains(text, known[0]) {
++			class = known[1]
++			break
++		}
++	}
++	slog.Warn("system_log", "reason", class, "bytes", len(b))
++	return len(b), nil
++}
+diff --git a/cmd/quasar-bridge/bridge_log_test.go b/cmd/quasar-bridge/bridge_log_test.go
+new file mode 100644
+index 0000000..de758f1
+--- /dev/null
++++ b/cmd/quasar-bridge/bridge_log_test.go
+@@ -0,0 +1,147 @@
++package main
++
++import (
++	"bytes"
++	"fmt"
++	"os"
++	"path/filepath"
++	"strings"
++	"sync"
++	"testing"
++)
++
++func openTestLog(t *testing.T, flags int) (*bridgeLog, string) {
++	t.Helper()
++	path := filepath.Join(t.TempDir(), "bridge.log")
++	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|flags, 0600)
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { f.Close() })
++	return &bridgeLog{file: f}, path
++}
++
++func TestBridgeLogRotationKeepsEveryLine(t *testing.T) {
++	for _, flags := range []int{os.O_APPEND, 0} {
++		captureProductionLog(t)
++		l, path := openTestLog(t, flags)
++		const limit, writers, lines = 64 << 10, 8, 400
++		l.limitAt(path, limit, 5)
++		var wg sync.WaitGroup
++		for w := range writers {
++			wg.Go(func() {
++				for i := range lines {
++					line := fmt.Sprintf("{\"w\":%d,\"i\":%d,\"pad\":\"%s\"}\n", w, i, strings.Repeat("x", 60))
++					if n, err := l.Write([]byte(line)); err != nil || n != len(line) {
++						t.Error("write", n, err)
++					}
++				}
++			})
++		}
++		wg.Wait()
++		l.wg.Wait()
++		seen, files := map[string]int{}, 0
++		for i := 0; i <= 6; i++ {
++			name := path
++			if i > 0 {
++				name = fmt.Sprintf("%s.%d", path, i)
++			}
++			b, err := os.ReadFile(name)
++			if err != nil {
++				continue
++			}
++			files++
++			info, _ := os.Stat(name)
++			if info.Mode().Perm() != 0600 || bytes.IndexByte(b, 0) >= 0 {
++				t.Fatal("unsafe mode or sparse data", name)
++			}
++			for line := range strings.Lines(string(b)) {
++				seen[line]++
++			}
++		}
++		if len(seen) != writers*lines || files < 2 {
++			t.Fatalf("kept %d of %d lines in %d files", len(seen), writers*lines, files)
++		}
++		for line, n := range seen {
++			if n != 1 || !strings.HasSuffix(line, "\"}\n") {
++				t.Fatal("torn or repeated line", n)
++			}
++		}
++		if _, err := os.Stat(path + ".rotating"); !os.IsNotExist(err) {
++			t.Fatal("temporary copy left behind")
++		}
++	}
++}
++
++func TestBridgeLogSizeIsBounded(t *testing.T) {
++	captureProductionLog(t)
++	l, path := openTestLog(t, os.O_APPEND)
++	const limit = 4096
++	l.limitAt(path, limit, 2)
++	line := []byte(strings.Repeat("y", 127) + "\n")
++	for range 2000 {
++		_, _ = l.Write(line)
++		l.wg.Wait()
++	}
++	names, _ := filepath.Glob(path + "*")
++	if len(names) != 3 {
++		t.Fatal(names)
++	}
++	for _, name := range names {
++		if info, _ := os.Stat(name); info.Size() > limit+int64(len(line)) {
++			t.Fatal(name, info.Size())
++		}
++	}
++}
++
++func TestBridgeLogStaysBoundedWhenCopyIsImpossible(t *testing.T) {
++	b := captureProductionLog(t)
++	for _, broken := range []string{"replaced", "unknown_path"} {
++		l, path := openTestLog(t, os.O_APPEND)
++		const limit = 4096
++		switch broken {
++		case "replaced":
++			if os.Rename(path, path+".moved") != nil || os.WriteFile(path, []byte("other file\n"), 0600) != nil {
++				t.Fatal("fixture")
++			}
++			l.limitAt(path, limit, 2)
++		case "unknown_path":
++			l.limitAt("", limit, 2)
++		}
++		line := []byte(strings.Repeat("z", 127) + "\n")
++		for range 400 {
++			if n, err := l.Write(line); n != len(line) || err != nil {
++				t.Fatal("line lost")
++			}
++			l.wg.Wait()
++			if info, _ := l.file.Stat(); info.Size() > 2*limit+int64(len(line)) {
++				t.Fatal(broken, "grew to", info.Size())
++			}
++		}
++		if other, err := os.ReadFile(path); broken == "replaced" && (err != nil || string(other) != "other file\n") {
++			t.Fatal("foreign file was touched")
++		}
++	}
++	if !strings.Contains(b.String(), "bridge_log_rotation_failed") {
++		t.Fatal("failure is not reported")
++	}
++}
++
++func TestBridgeLogRotationCanBeDisabled(t *testing.T) {
++	l, path := openTestLog(t, os.O_APPEND)
++	l.limitAt(path, 0, 2)
++	for range 100 {
++		_, _ = l.Write(make([]byte, 1024))
++	}
++	if info, _ := os.Stat(path); info.Size() != 100<<10 {
++		t.Fatal("rotated while disabled")
++	}
++	for _, c := range []bridgeLogConfig{{-1, 2}, {257, 2}, {8, 0}, {8, 6}} {
++		if c.Validate() == nil {
++			t.Fatal("limits accepted", c)
++		}
++	}
++	if (bridgeLogConfig{0, 2}).Validate() != nil || defaultBridgeLogConfig().Validate() != nil {
++		t.Fatal("valid limits rejected")
++	}
++}
+diff --git a/cmd/quasar-bridge/config.go b/cmd/quasar-bridge/config.go
+index a415a0c..ebbd050 100644
+--- a/cmd/quasar-bridge/config.go
++++ b/cmd/quasar-bridge/config.go
+@@ -36,6 +36,7 @@ type config struct {
+ 	LocalProgress      progressConfig       `json:"local_progress"`
+ 	AssistantTools     assistant.Config     `json:"assistant_tools"`
+ 	ConversationLog    journal.Config       `json:"conversation_log"`
++	BridgeLog          bridgeLogConfig      `json:"bridge_log"`
+ 	Listen             string               `json:"listen"`
+ 	Upstream           string               `json:"upstream"`
+ 	TLSCert            string               `json:"tls_cert"`
+@@ -117,7 +118,7 @@ func parseConfig(raw []byte, modelOptional bool) (config, error) {
+ }
+ 
+ func parseConfigWithDir(raw []byte, dir string, modelOptional bool) (config, error) {
+-	cfg := config{DialogueContext: dialogue.DefaultConfig(), Routing: bridge.DefaultRoutingConfig(), ConversationLog: journal.DefaultConfig(), AssistantTools: assistant.DefaultConfig(), LocalProgress: progressConfig{AfterMS: 2000, IntervalMS: 4000}, LLMAPI: "chat_completions", LLMMaxOutputTokens: 4096, ListenAfterReply: true}
++	cfg := config{DialogueContext: dialogue.DefaultConfig(), Routing: bridge.DefaultRoutingConfig(), ConversationLog: journal.DefaultConfig(), BridgeLog: defaultBridgeLogConfig(), AssistantTools: assistant.DefaultConfig(), LocalProgress: progressConfig{AfterMS: 2000, IntervalMS: 4000}, LLMAPI: "chat_completions", LLMMaxOutputTokens: 4096, ListenAfterReply: true}
+ 	cfg.ExternalTTS = bridge.DefaultExternalTTSConfig()
+ 	if json.Unmarshal(raw, &cfg, json.RejectUnknownMembers(true)) != nil {
+ 		return cfg, errors.New("invalid configuration JSON")
+@@ -376,6 +377,9 @@ func parseConfigWithDir(raw []byte, dir string, modelOptional bool) (config, err
+ 	if err := cfg.ConversationLog.Validate(); err != nil {
+ 		return cfg, err
+ 	}
++	if err := cfg.BridgeLog.Validate(); err != nil {
++		return cfg, err
++	}
+ 	cfg.AirPlay.defaults()
+ 	cfg.SmartTube.defaults()
+ 	cfg.FkCensor.Defaults()
+diff --git a/cmd/quasar-bridge/log_privacy_test.go b/cmd/quasar-bridge/log_privacy_test.go
+new file mode 100644
+index 0000000..244163b
+--- /dev/null
++++ b/cmd/quasar-bridge/log_privacy_test.go
+@@ -0,0 +1,294 @@
++package main
++
++import (
++	"bytes"
++	"context"
++	"encoding/json"
++	"errors"
++	"go/ast"
++	"go/parser"
++	"go/printer"
++	"go/token"
++	"io"
++	"io/fs"
++	"log"
++	"log/slog"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strconv"
++	"strings"
++	"sync"
++	"testing"
++	"time"
++	"unicode"
++
++	"github.com/coder/websocket"
++	common "github.com/freequasar/quasar-go-genproto/proto/alice/megamind/protos/common"
++	request "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/events/alice_request"
++	response "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/events/alice_response"
++	header "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/events/common/event_header"
++	client "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/protocol/client"
++	server "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/protocol/server"
++
++	"quasarbridge/internal/bridge"
++	"quasarbridge/internal/wire"
++)
++
++func TestLogCallsCarryOnlyFiniteLabels(t *testing.T) {
++	finite := map[string]string{
++		"action": "action|cmd|streamControlAction(sc)", "direction": "cmd|direction", "event": "name",
++		"format": "e.GetTtsSpeak().GetFormat()|format", "mode": "cfg.Mode", "reason": "cause|reason|class",
++		"revision": "state.Revision", "route": "decision.Route|r.Route|result.Route|route", "rule": "decision.Rule|rule",
++		"source": "decision.Source", "tts": "voice", "tts_phase": "m.phase", "end": "d.end", "origin": "",
++	}
++	set, calls := token.NewFileSet(), 0
++	show := func(n ast.Node) string {
++		var b bytes.Buffer
++		_ = printer.Fprint(&b, set, n)
++		return b.String()
++	}
++	literal := func(e ast.Expr) (string, bool) {
++		v, ok := e.(*ast.BasicLit)
++		if !ok || v.Kind != token.STRING {
++			return "", false
++		}
++		s, err := strconv.Unquote(v.Value)
++		return s, err == nil
++	}
++	pairs := func(args []ast.Expr) {
++		for i := 0; i+1 < len(args); i += 2 {
++			key, ok := literal(args[i])
++			if !ok {
++				t.Errorf("%s: log key is not a literal: %s", set.Position(args[i].Pos()), show(args[i]))
++				continue
++			}
++			value := show(args[i+1])
++			if key == "msg" || key == "time" || key == "level" {
++				t.Errorf("%s: reserved log key %q", set.Position(args[i].Pos()), key)
++			}
++			if key == "request" && !strings.HasPrefix(value, "requestTag(") {
++				t.Errorf("%s: request must be a tag, got %s", set.Position(args[i].Pos()), value)
++			}
++			if allowed, guarded := finite[key]; guarded {
++				if _, fixed := literal(args[i+1]); !fixed && !strings.Contains("|"+allowed+"|", "|"+value+"|") {
++					t.Errorf("%s: %s=%s is not a reviewed finite label", set.Position(args[i].Pos()), key, value)
++				}
++			}
++		}
++	}
++	for _, root := range []string{".", "../../internal"} {
++		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
++			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
++				return err
++			}
++			file, err := parser.ParseFile(set, path, nil, 0)
++			if err != nil {
++				return err
++			}
++			logsHere := false
++			for _, im := range file.Imports {
++				logsHere = logsHere || im.Path.Value == `"log/slog"`
++			}
++			ast.Inspect(file, func(n ast.Node) bool {
++				if list, ok := n.(*ast.CompositeLit); ok && logsHere && show(list.Type) == "[]any" && len(list.Elts) > 1 {
++					if _, ok := literal(list.Elts[0]); ok {
++						pairs(list.Elts)
++					}
++				}
++				call, ok := n.(*ast.CallExpr)
++				if !ok {
++					return true
++				}
++				fn, ok := call.Fun.(*ast.SelectorExpr)
++				if !ok {
++					return true
++				}
++				pkg, _ := fn.X.(*ast.Ident)
++				if pkg == nil {
++					return true
++				}
++				if pkg.Name == "log" && (strings.HasPrefix(fn.Sel.Name, "Print") || strings.HasPrefix(fn.Sel.Name, "Fatal") || strings.HasPrefix(fn.Sel.Name, "Panic")) {
++					t.Errorf("%s: free-form log call", set.Position(call.Pos()))
++				}
++				if pkg.Name != "slog" {
++					return true
++				}
++				switch fn.Sel.Name {
++				case "Debug", "Info", "Warn", "Error":
++				case "DebugContext", "InfoContext", "WarnContext", "ErrorContext", "Log", "LogAttrs", "With", "Group":
++					t.Errorf("%s: unreviewed slog form %s", set.Position(call.Pos()), fn.Sel.Name)
++					return true
++				default:
++					return true
++				}
++				calls++
++				if s, ok := literal(call.Args[0]); !ok || strings.ContainsFunc(s, func(r rune) bool { return r > unicode.MaxASCII }) {
++					t.Errorf("%s: log message is not a plain literal: %s", set.Position(call.Pos()), show(call.Args[0]))
++				}
++				if !call.Ellipsis.IsValid() {
++					pairs(call.Args[1:])
++				}
++				return true
++			})
++			return nil
++		})
++		if err != nil {
++			t.Fatal(err)
++		}
++	}
++	if calls < 100 {
++		t.Fatal("log calls were not found:", calls)
++	}
++}
++
++type privacyResolver struct {
++	answer string
++	err    error
++	rule   string
++}
++
++func (r privacyResolver) Resolve(ctx context.Context, s string) (bridge.Resolution, error) {
++	return r.ResolveDecision(ctx, s, r.Decide(ctx, s))
++}
++func (r privacyResolver) Decide(context.Context, string) bridge.RouteDecision {
++	route := "llm"
++	if r.rule == "yandex" {
++		route = "yandex"
++	}
++	return bridge.RouteDecision{Route: route, Rule: "jarvis_default", Source: "rule"}
++}
++func (r privacyResolver) ResolveDecision(context.Context, string, bridge.RouteDecision) (bridge.Resolution, error) {
++	return bridge.Resolution{Route: "llm", Rule: "jarvis_default", Answer: r.answer}, r.err
++}
++
++func captureProductionLog(t *testing.T) *guardedBuffer {
++	t.Helper()
++	b, old, flags, out := new(guardedBuffer), slog.Default(), log.Flags(), log.Writer()
++	setLogger(b)
++	t.Cleanup(func() { slog.SetDefault(old); log.SetFlags(flags); log.SetOutput(out) })
++	return b
++}
++
++type guardedBuffer struct {
++	mu sync.Mutex
++	b  bytes.Buffer
++}
++
++func (g *guardedBuffer) Write(b []byte) (int, error) {
++	g.mu.Lock()
++	defer g.mu.Unlock()
++	return g.b.Write(b)
++}
++func (g *guardedBuffer) String() string {
++	g.mu.Lock()
++	defer g.mu.Unlock()
++	return g.b.String()
++}
++
++func TestNoUserOrAnswerTextInLog(t *testing.T) {
++	const asked, answered = "Скажи Zebra42 про тайный ужин", "Отвечаю Giraffe77 подробно и спокойно. Затем продолжаю Giraffe77 ещё одной фразой."
++	b := captureProductionLog(t)
++	tts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		body, _ := io.ReadAll(r.Body)
++		w.WriteHeader(500)
++		_, _ = w.Write(body)
++	}))
++	defer tts.Close()
++	speech := bridge.DefaultExternalTTSConfig()
++	speech.Enabled, speech.URL = true, tts.URL+"/v1/tts"
++	speech.TokenFile = filepath.Join(t.TempDir(), "token")
++	if os.WriteFile(speech.TokenFile, []byte(strings.Repeat("ab", 32)+"\n"), 0600) != nil {
++		t.Fatal("fixture token")
++	}
++	run, spoken := 0, 0
++	for _, streamed := range []bool{false, true} {
++		for _, resolver := range []privacyResolver{{answer: answered}, {err: errors.New("upstream said " + answered + " for " + asked)}, {rule: "yandex"}} {
++			run++
++			id := "turn-" + strconv.Itoa(run)
++			n := bridge.NewNative(t.Context(), func(context.Context, websocket.MessageType, []byte) error { return nil },
++				func(context.Context, websocket.MessageType, []byte) error { return nil }, resolver)
++			n.ExternalTTS = bridge.NewExternalTTS()
++			c := speech
++			c.SentenceStream, c.FirstSegmentChars, c.SegmentChars = streamed, 40, 80
++			if err := n.ExternalTTS.Configure(c); err != nil {
++				t.Fatal(err)
++			}
++			input := &client.TClientMessage{Message: &client.TClientMessage_Event{Event: &client.TClientMessage_TEvent{
++				Header: &header.TEventHeader{MessageId: id},
++				Event: &client.TClientMessage_TEvent_TextInput{TextInput: &request.TAliceRequestProto{
++					Header:  &request.TAliceRequestProto_THeader{RequestId: new(id)},
++					Request: &request.TAliceRequestProto_TRequest{Event: &common.TEvent{Type: common.EEventType_text_input.Enum(), Text: new(asked)}},
++				}},
++			}}}
++			raw, err := (wire.Frame{Client: input, Prefix: []byte("AAPI")}).Marshal()
++			if err != nil || n.Client(t.Context(), websocket.MessageBinary, raw) != nil {
++				t.Fatal("input")
++			}
++			if resolver.answer != "" {
++				spoken++
++				for end := time.Now().Add(3 * time.Second); strings.Count(b.String(), `"external_tts"`) < spoken && time.Now().Before(end); {
++					time.Sleep(2 * time.Millisecond)
++				}
++			}
++			cloud := &server.TServerMessage{Message: &server.TServerMessage_Event{Event: &server.TServerMessage_TEvent{
++				Header: &header.TEventHeader{MessageId: "cloud-" + id, RefMessageId: id},
++				Event: &server.TServerMessage_TEvent_AliceResponse{AliceResponse: &response.TAliceResponseProto{
++					VoiceResponse: &response.TAliceResponseProto_TVoiceResponse{HasVoiceResponse: true, OutputSpeech: &response.TAliceResponseProto_TVoiceResponse_TOutputSpeech{Text: new(answered)}},
++					Response:      &response.TAliceResponseProto_TResponse{},
++				}},
++			}}}
++			raw, err = (wire.Frame{Server: cloud, Prefix: []byte("AAPI")}).Marshal()
++			if err != nil || n.Server(t.Context(), websocket.MessageBinary, raw) != nil {
++				t.Fatal("cloud answer")
++			}
++			time.Sleep(60 * time.Millisecond)
++			n.Close()
++		}
++	}
++	crash := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(asked + answered) }))
++	crash.Start()
++	if r, err := http.Get(crash.URL); err == nil {
++		r.Body.Close()
++	}
++	crash.Close()
++	log.Printf("free form %s", asked)
++	slog.Info("external_tts", "reason", asked, "event", answered, "source", "две части", "answer", answered, "error", errors.New(answered), "nested", slog.GroupValue(slog.String("text", asked)))
++	slog.Info("тайный ужин")
++	text := b.String()
++	for _, secret := range []string{"Zebra42", "Giraffe77", "тайный", "спокойно", "части"} {
++		if strings.Contains(text, secret) {
++			t.Fatalf("log contains %q", secret)
++		}
++	}
++	events, class := map[string]int{}, map[string]int{}
++	for line := range strings.Lines(text) {
++		var v map[string]any
++		if json.Unmarshal([]byte(line), &v) != nil {
++			t.Fatal("log line is not JSON")
++		}
++		events[v["msg"].(string)]++
++		if v["msg"] == "system_log" {
++			class[v["reason"].(string)]++
++		}
++	}
++	if events["external_tts"] != spoken+1 || events["native_request_shape"] != run || class["panic"] != 1 || class["other"] != 1 {
++		t.Fatal("scenarios did not reach the log", events, class)
++	}
++}
++
++func TestLogKeepsSpeechFields(t *testing.T) {
++	b := captureProductionLog(t)
++	slog.Info("external_tts", "tts", "piper", "reason", "ok", "streamed", true, "segments", 3, "first_audio_ms", nil, "underruns", 1, "played_ms", 4200, "expected_ms", nil, "end", "cut", "error", nil)
++	var v map[string]any
++	if json.Unmarshal([]byte(b.String()), &v) != nil {
++		t.Fatal("line")
++	}
++	if first, ok := v["first_audio_ms"]; !ok || first != nil || v["end"] != "cut" || v["streamed"] != true || v["segments"] != 3.0 || v["underruns"] != 1.0 || v["played_ms"] != 4200.0 {
++		t.Fatal(v)
++	}
++	if _, ok := v["error"]; ok {
++		t.Fatal("unknown null kept")
++	}
++}
+diff --git a/cmd/quasar-bridge/main.go b/cmd/quasar-bridge/main.go
+index e668dee..2263b60 100644
+--- a/cmd/quasar-bridge/main.go
++++ b/cmd/quasar-bridge/main.go
+@@ -55,8 +55,8 @@ func main() {
+ 		return
+ 	}
+ 	diagnosticLogs := newDiagnosticLog(1 << 20)
+-	logger := slog.New(slog.NewJSONHandler(io.MultiWriter(os.Stderr, diagnosticLogs), &slog.HandlerOptions{ReplaceAttr: metadataOnly}))
+-	slog.SetDefault(logger)
++	stderrLog := &bridgeLog{file: os.Stderr}
++	setLogger(io.MultiWriter(stderrLog, diagnosticLogs))
+ 	cfg, err := readConfigForCommand(*path, *listModels || *chatGPTAuth != "")
+ 	if err != nil {
+ 		slog.Error("configuration rejected", "error", err)
+@@ -302,6 +302,7 @@ func main() {
+ 		os.Exit(1)
+ 	}
+ 	defer logs.Close()
++	stderrLog.Limit(cfg.BridgeLog)
+ 	proxy.Journal = logs
+ 	fkCensor := bridge.NewFkCensorCatalog(cfg.FkCensor)
+ 	fkCensor.Start(ctx)
+diff --git a/cmd/quasar-bridge/metadata.go b/cmd/quasar-bridge/metadata.go
+index 16e62b5..33eb939 100644
+--- a/cmd/quasar-bridge/metadata.go
++++ b/cmd/quasar-bridge/metadata.go
+@@ -1,18 +1,45 @@
+ package main
+ 
+-import "log/slog"
++import (
++	"io"
++	"log"
++	"log/slog"
++	"strings"
++	"unicode"
++)
++
++func setLogger(out io.Writer) {
++	slog.SetDefault(slog.New(slog.NewJSONHandler(out, &slog.HandlerOptions{ReplaceAttr: metadataOnly})))
++	log.SetFlags(0)
++	log.SetOutput(systemLog{})
++}
+ 
+ // Keep operational counters and finite labels, not arbitrary event bodies,
+ // errors, diagnostic command lines, media titles, upstream URLs or queries.
+ // The same filter runs before both stderr and the in-memory diagnostics buffer.
+ func metadataOnly(_ []string, a slog.Attr) slog.Attr {
+ 	switch a.Key {
+-	case slog.TimeKey, slog.LevelKey, slog.MessageKey:
++	case slog.TimeKey, slog.LevelKey:
+ 		return a
+-	case "tts", "tts_phase", "reason", "route", "rule", "source", "request", "event", "direction", "mode", "format", "action", "revision", "origin":
++	case slog.MessageKey:
++		return slog.String(a.Key, strings.Map(func(r rune) rune {
++			if r > unicode.MaxASCII {
++				return '?'
++			}
++			return r
++		}, a.Value.String()))
++	case "first_audio_ms", "played_ms", "expected_ms":
++		if a.Value.Kind() == slog.KindAny && a.Value.Any() == nil {
++			return a
++		}
++	case "rule":
+ 		if a.Value.Kind() == slog.KindString && len(a.Value.String()) <= 100 {
+ 			return a
+ 		}
++	case "tts", "tts_phase", "reason", "route", "source", "request", "event", "direction", "mode", "format", "action", "revision", "origin", "end":
++		if a.Value.Kind() == slog.KindString && finiteLabel(a.Value.String()) {
++			return a
++		}
+ 	}
+ 	switch a.Value.Kind() {
+ 	case slog.KindInt64, slog.KindUint64, slog.KindFloat64, slog.KindBool, slog.KindDuration:
+@@ -20,3 +47,12 @@ func metadataOnly(_ []string, a slog.Attr) slog.Attr {
+ 	}
+ 	return slog.Attr{}
+ }
++
++func finiteLabel(s string) bool {
++	if s == "ChatGPT authentication rejected" || s == "ChatGPT usage limit reached" {
++		return true
++	}
++	return len(s) <= 100 && !strings.ContainsFunc(s, func(r rune) bool {
++		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_-.:/+;=", r))
++	})
++}
+diff --git a/internal/bridge/native.go b/internal/bridge/native.go
+index 8ba6176..c955208 100644
+--- a/internal/bridge/native.go
++++ b/internal/bridge/native.go
+@@ -174,7 +174,7 @@ func (n *Native) Client(ctx context.Context, k websocket.MessageType, data []byt
+ 	f := wire.Decode(data, wire.ClientToServer)
+ 	if f.Client != nil {
+ 		if sc := f.Client.GetStreamControl(); sc != nil {
+-			slog.Info("native_stream_control", "origin", "station", "stream", sc.GetStreamId(), "msg", requestTag(sc.GetMessageId()), "action", streamControlAction(sc))
++			slog.Info("native_stream_control", "origin", "station", "stream", sc.GetStreamId(), "request", requestTag(sc.GetMessageId()), "action", streamControlAction(sc))
+ 		}
+ 	}
+ 	if f.Client == nil || f.Client.GetEvent() == nil {
+@@ -440,7 +440,7 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
+ 		return n.down(ctx, k, data)
+ 	}
+ 	if sc := f.Server.GetStreamControl(); sc != nil {
+-		slog.Info("native_stream_control", "origin", "cloud", "stream", sc.GetStreamId(), "msg", requestTag(sc.GetMessageId()), "action", streamControlAction(sc))
++		slog.Info("native_stream_control", "origin", "cloud", "stream", sc.GetStreamId(), "request", requestTag(sc.GetMessageId()), "action", streamControlAction(sc))
+ 		n.mu.Lock()
+ 		if n.blocked[uint32(sc.GetStreamId())] != nil {
+ 			delete(n.blocked, uint32(sc.GetStreamId()))

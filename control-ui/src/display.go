@@ -7,6 +7,7 @@ import (
 	"jarviscontrol/panel"
 	"math"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -323,12 +324,34 @@ func frameJSON(f panel.Frame) object {
 		"screen": object{"width": panel.Width, "height": panel.Height, "format": "rgb888", "encoding": "base64", "data": enc.EncodeToString(f.Screen[:]), "scene": f.Scene, "data_status": f.Data, "brightness_pct": f.ScreenPct},
 		"ring":   object{"segments": panel.Segments, "format": "rgb888", "encoding": "base64", "data": enc.EncodeToString(f.Ring[:]), "pattern": f.Pattern, "brightness_pct": f.RingPct}}
 }
+
+type screenMemory struct {
+	at, start  time.Time
+	state      string
+	config     panel.Config
+	last, from panel.Frame
+}
+
+func (m *screenMemory) next(c panel.Config, f panel.Frame, state string, now time.Time) panel.Frame {
+	gap := now.Sub(m.at)
+	switch {
+	case m.at.IsZero() || gap < 0 || gap > 2500*time.Millisecond:
+		m.start = time.Time{}
+	case state != m.state || f.Night != m.last.Night || f.Scene != m.last.Scene || !reflect.DeepEqual(c, m.config):
+		m.start, m.from = now, m.last
+	}
+	if !m.start.IsZero() {
+		f = panel.Blend(c, m.from, f, now.Sub(m.start))
+	}
+	m.at, m.state, m.config, m.last = now, state, c, f
+	return f
+}
 func (n *Node) liveFrame() Reply {
 	m, v, now := n.loadPanel(), n.view(), n.store.now()
 	state, origin := v.current(now)
 	in := v.input(state, now)
 	in.Phase = time.Duration(now.UnixMilli()%3_600_000) * time.Millisecond
-	out := frameJSON(panel.Render(m.config, in))
+	out := frameJSON(n.shown.next(m.config, panel.Render(m.config, in), state, now))
 	out["ts_ms"], out["state"], out["state_source"] = now.UnixMilli(), state, origin
 	out["output_mode"], out["config_source"], out["config_rev"] = m.config.Display.Mode, m.source, m.rev
 	out["hardware"], out["hardware_active"] = v.hardware(), false
@@ -395,7 +418,7 @@ func (n *Node) panelInputs(x object) {
 		x["weather"] = w
 	}
 	var last *voiceMark
-	tailLines(qbDir+"/bridge-test.log", 16<<10, func(b []byte) {
+	tailBridge(16<<10, func(b []byte) {
 		if m, ok := voiceLine(b); ok {
 			last = &voiceMark{m.Time, m.TTS}
 		}

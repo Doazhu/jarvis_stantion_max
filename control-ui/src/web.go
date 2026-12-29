@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -43,6 +44,20 @@ type web struct {
 	slots     chan struct{}
 }
 
+var getOps = map[string]string{"/api/nodes": "nodes", "/api/display/config": "display", "/api/display/frame": "frame", "/api/metrics": "metrics", "/api/tools": "tools"}
+var assetKinds = map[string]string{".css": "text/css; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".svg": "image/svg+xml"}
+
+func asset(path string) (string, string) {
+	if path == "/" {
+		return "index.html", "text/html; charset=utf-8"
+	}
+	name := strings.TrimPrefix(path, "/")
+	kind := assetKinds[filepath.Ext(name)]
+	if kind == "" || strings.Contains(name, "/") {
+		return "", ""
+	}
+	return name, kind
+}
 func newWeb(d, addr string, fn Invoke) *web {
 	return &web{dir: d, addr: addr, call: fn, sessions: map[string]*session{}, hashing: make(chan struct{}, 1), slots: make(chan struct{}, 5)}
 }
@@ -127,7 +142,7 @@ func headers(h http.Header) {
 }
 func (a *web) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	headers(w.Header())
-	if r.Host != a.addr || r.URL.Host != "" || r.URL.RawQuery != "" || r.URL.ForceQuery || r.URL.RawPath != "" || r.URL.EscapedPath() != r.URL.Path || r.URL.IsAbs() {
+	if r.Host != a.addr || r.URL.Host != "" || r.URL.RawQuery != "" && r.URL.Path != "/api/metrics" || r.URL.ForceQuery || r.URL.RawPath != "" || r.URL.EscapedPath() != r.URL.Path || r.URL.IsAbs() {
 		reject(w, 403, "Недопустимый адрес")
 		return
 	}
@@ -137,22 +152,8 @@ func (a *web) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	path := r.URL.Path
 	if r.Method == http.MethodGet {
-		var kind, key string
-		switch path {
-		case "/":
-			key = "index.html"
-			kind = "text/html; charset=utf-8"
-		case "/app.css":
-			key = "app.css"
-			kind = "text/css; charset=utf-8"
-		case "/app.js":
-			key = "app.js"
-			kind = "application/javascript; charset=utf-8"
-		case "/icon.svg", "/speaker.svg", "/server.svg", "/orb.svg":
-			key = path[1:]
-			kind = "image/svg+xml"
-		case "/api/session", "/api/nodes", "/api/display/config", "/api/display/frame":
-		default:
+		key, kind := asset(path)
+		if key == "" && getOps[path] == "" && path != "/api/session" {
 			reject(w, 404, "Нет страницы")
 			return
 		}
@@ -209,7 +210,19 @@ func (a *web) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		s.until = now.Add(30 * time.Minute)
 		a.mu.Unlock()
-		a.answer(w, r, Request{Op: map[string]string{"/api/nodes": "nodes", "/api/display/config": "display", "/api/display/frame": "frame"}[path]})
+		q := Request{Op: getOps[path]}
+		if q.Op == "metrics" {
+			switch r.URL.RawQuery {
+			case "", "range=1h":
+				q.Item = "1h"
+			case "range=24h":
+				q.Item = "24h"
+			default:
+				reject(w, 400, "range: допустимо 1h или 24h")
+				return
+			}
+		}
+		a.answer(w, r, q)
 		return
 	}
 	if len(r.Header.Values("X-Jarvis-CSRF")) != 1 || !equal(s.csrf, r.Header.Get("X-Jarvis-CSRF")) {

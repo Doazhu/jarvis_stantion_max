@@ -1,0 +1,2145 @@
+diff --git a/internal/bridge/external_answer_test.go b/internal/bridge/external_answer_test.go
+new file mode 100644
+index 0000000..29f21c6
+--- /dev/null
++++ b/internal/bridge/external_answer_test.go
+@@ -0,0 +1,603 @@
++package bridge
++
++import (
++	"bytes"
++	"context"
++	"encoding/binary"
++	"encoding/json"
++	"errors"
++	"log/slog"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"runtime"
++	"strings"
++	"sync"
++	"sync/atomic"
++	"testing"
++	"time"
++	"unicode/utf8"
++
++	"github.com/coder/websocket"
++	cancellation "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/events/cancel_request"
++	header "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/events/common/event_header"
++	stat "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/events/request_stat"
++	client "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/protocol/client"
++	"google.golang.org/protobuf/proto"
++	"quasarbridge/internal/wire"
++)
++
++const threeSentences = "Сначала расскажу о погоде на завтра, она будет спокойной. Потом перейдём к дороге, там ожидаются небольшие пробки утром. В конце назову время выхода, чтобы ничего не пропустить."
++
++type timedFrame struct {
++	at    time.Time
++	frame wire.Frame
++}
++
++type speakerMock struct {
++	mu     sync.Mutex
++	frames []timedFrame
++	first  chan struct{}
++	once   sync.Once
++}
++
++func watchSpeaker(n *Native) *speakerMock {
++	s := &speakerMock{first: make(chan struct{})}
++	old := n.down
++	n.down = func(ctx context.Context, k websocket.MessageType, b []byte) error {
++		if err := old(ctx, k, b); err != nil {
++			return err
++		}
++		f := wire.Decode(bytes.Clone(b), wire.ServerToClient)
++		s.mu.Lock()
++		s.frames = append(s.frames, timedFrame{time.Now(), f})
++		s.mu.Unlock()
++		if f.Kind() == "opaque" {
++			s.once.Do(func() { close(s.first) })
++		}
++		return nil
++	}
++	return s
++}
++
++func (s *speakerMock) count() int {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	return len(s.frames)
++}
++
++func (s *speakerMock) audio() (out []byte, first time.Time) {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	for _, f := range s.frames {
++		if f.frame.Kind() == "opaque" {
++			if first.IsZero() {
++				first = f.at
++			}
++			out = append(out, f.frame.Raw[4:]...)
++		}
++	}
++	return out, first
++}
++
++type lockedLog struct {
++	mu sync.Mutex
++	b  bytes.Buffer
++}
++
++func (l *lockedLog) Write(b []byte) (int, error) {
++	l.mu.Lock()
++	defer l.mu.Unlock()
++	return l.b.Write(b)
++}
++
++func captureLog(t *testing.T) *lockedLog {
++	t.Helper()
++	l, old := new(lockedLog), slog.Default()
++	slog.SetDefault(slog.New(slog.NewJSONHandler(l, nil)))
++	t.Cleanup(func() { slog.SetDefault(old) })
++	return l
++}
++
++func (l *lockedLog) lines(name string) []map[string]any {
++	l.mu.Lock()
++	defer l.mu.Unlock()
++	var out []map[string]any
++	for _, line := range bytes.Split(l.b.Bytes(), []byte{'\n'}) {
++		var v map[string]any
++		if json.Unmarshal(line, &v) == nil && v["msg"] == name {
++			out = append(out, v)
++		}
++	}
++	return out
++}
++
++func (l *lockedLog) speech(t *testing.T, end, voice, reason string) map[string]any {
++	t.Helper()
++	got := l.lines("external_tts")
++	if len(got) != 1 || got[0]["end"] != end || got[0]["tts"] != voice || got[0]["reason"] != reason || got[0]["streamed"] != true {
++		t.Fatalf("expected one %s/%s/%s line, got %v", end, voice, reason, got)
++	}
++	return got[0]
++}
++
++func streamPolicy(t *testing.T, url string) ExternalTTSConfig {
++	c := testPolicy(t, url)
++	c.SentenceStream, c.MaxChars, c.BufferedReplyMS = true, 480, 14000
++	c.FirstSegmentChars, c.SegmentChars = 60, 80
++	return c
++}
++
++func answering(text string) Resolver {
++	return bufferedRouted{resolverFunc(func(context.Context, string) (Resolution, error) {
++		return Resolution{Route: "llm", Rule: "jarvis_default", Answer: text}, nil
++	}), "jarvis_default"}
++}
++
++func cancelInput(id string) []byte {
++	return aa(&client.TClientMessage{Message: &client.TClientMessage_Event{Event: &client.TClientMessage_TEvent{Header: &header.TEventHeader{MessageId: "control-" + id}, Event: &client.TClientMessage_TEvent_CancelRequest{CancelRequest: &cancellation.TCancelRequest{RequestMessageId: id}}}}})
++}
++
++func voiceInput(t *testing.T, id string) []byte {
++	t.Helper()
++	m := new(client.TClientMessage)
++	f := wire.Decode(soundInput(id), wire.ClientToServer)
++	proto.Merge(m, f.Client)
++	m.GetEvent().Event = &client.TClientMessage_TEvent_VoiceInput{VoiceInput: m.GetEvent().GetTextInput()}
++	return aa(m)
++}
++
++func settle(t *testing.T, before int) {
++	t.Helper()
++	deadline := time.Now().Add(3 * time.Second)
++	for runtime.NumGoroutine() > before {
++		if time.Now().After(deadline) {
++			b := make([]byte, 1<<16)
++			t.Fatalf("goroutines %d > %d\n%s", runtime.NumGoroutine(), before, b[:runtime.Stack(b, true)])
++		}
++		time.Sleep(5 * time.Millisecond)
++	}
++}
++
++func TestSentenceStreamPlaysOneTrack(t *testing.T) {
++	log := captureLog(t)
++	var texts []string
++	var times []time.Time
++	var mu sync.Mutex
++	m := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		text := readMockText(t, r)
++		mu.Lock()
++		texts, times = append(texts, text), append(times, time.Now())
++		mu.Unlock()
++		mockAudio(w, "audio/wav", toneWAV(500, 250))
++	}))
++	defer m.Close()
++	n, w := testNative(t, streamPolicy(t, m.URL), answering(threeSentences))
++	speaker := watchSpeaker(n)
++	if n.Client(t.Context(), websocket.MessageBinary, soundInput("stream")) != nil {
++		t.Fatal("input")
++	}
++	awaitExternal(t, w.closed)
++	n.wg.Wait()
++	track := parseSpeech(t, w.check(t, "stream", 0))
++	if track.heads != 1 || track.eos != 1 {
++		t.Fatalf("heads=%d eos=%d", track.heads, track.eos)
++	}
++	mu.Lock()
++	defer mu.Unlock()
++	if joinedSpeech(strings.Join(texts, " ")) != threeSentences || len(texts) != 3 {
++		t.Fatalf("synthesized %q", texts)
++	}
++	_, first := speaker.audio()
++	if ahead := times[1].Sub(first); ahead > 250*time.Millisecond {
++		t.Fatalf("second sentence was not prepared during the first one: %v", ahead)
++	}
++	if wait := times[2].Sub(first); wait < 400*time.Millisecond {
++		t.Fatalf("third sentence ignored prefetch=1: %v", wait)
++	}
++	line := log.speech(t, "complete", "piper", "ok")
++	if line["segments"] != 3.0 || line["underruns"] != 0.0 || line["played_ms"] != line["expected_ms"] || line["played_ms"].(float64) < 1500 || line["first_audio_ms"].(float64) <= 0 {
++		t.Fatal("log fields", line)
++	}
++	if n.ExternalTTS.busy.Load() || n.speaking != nil || len(n.streams) != 0 {
++		t.Fatal("stream left state behind")
++	}
++}
++
++func TestSentenceStreamFailures(t *testing.T) {
++	wav := toneWAV(260, 250)
++	native, err := externalWAVToOpus(t.Context(), toneWAV(120, 300), 0)
++	if err != nil {
++		t.Fatal(err)
++	}
++	bad := map[string]func(http.ResponseWriter, *http.Request){
++		"http_500": func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(500) },
++		"incomplete": func(w http.ResponseWriter, _ *http.Request) {
++			w.Header().Set("Content-Type", "audio/wav")
++			w.Header().Set("Content-Length", "9000")
++			_, _ = w.Write(wav[:4000])
++		},
++		"timeout":              func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() },
++		"invalid_wav_or_codec": func(w http.ResponseWriter, _ *http.Request) { mockAudio(w, "audio/wav", make([]byte, 4000)) },
++		"content_type":         func(w http.ResponseWriter, _ *http.Request) { mockAudio(w, "audio/L16", wav) },
++	}
++	for failAt := 1; failAt <= 3; failAt++ {
++		for reason, fail := range bad {
++			t.Run(reason+"/"+string(rune('0'+failAt)), func(t *testing.T) {
++				log := captureLog(t)
++				var calls atomic.Int32
++				m := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++					readMockText(t, r)
++					if int(calls.Add(1)) == failAt {
++						fail(w, r)
++						return
++					}
++					mockAudio(w, "audio/wav", wav)
++				}))
++				defer m.Close()
++				c := streamPolicy(t, m.URL)
++				c.TimeoutMS = 400
++				n, w := testNative(t, c, answering(threeSentences))
++				if n.Client(t.Context(), websocket.MessageBinary, soundInput("fail")) != nil {
++					t.Fatal("input")
++				}
++				if failAt == 1 {
++					emitMockYandex(t, n, awaitExternal(t, w.msg), native, 77)
++				}
++				awaitExternal(t, w.closed)
++				n.wg.Wait()
++				if int(calls.Load()) != failAt {
++					t.Fatalf("calls %d, failed at %d", calls.Load(), failAt)
++				}
++				if failAt == 1 {
++					if !bytes.Equal(w.check(t, "fail", 1), native) {
++						t.Fatal("fallback voice changed")
++					}
++					line := log.speech(t, "fallback", "yandex_fallback", reason)
++					if line["first_audio_ms"] != nil || line["segments"] != 0.0 || line["played_ms"] != 0.0 {
++						t.Fatal("fallback fields", line)
++					}
++					return
++				}
++				track := parseSpeech(t, w.check(t, "fail", 0))
++				line := log.speech(t, "cut", "piper", reason)
++				if track.heads != 1 || track.eos != 1 || line["segments"] != float64(failAt-1) || line["played_ms"].(float64) >= line["expected_ms"].(float64) {
++					t.Fatal("cut fields", line)
++				}
++				if n.ExternalTTS.busy.Load() {
++					t.Fatal("slot leaked")
++				}
++			})
++		}
++	}
++}
++
++func TestSentenceStreamCancel(t *testing.T) {
++	for _, mode := range []string{"first", "prefetch", "playing", "phrase"} {
++		t.Run(mode, func(t *testing.T) {
++			before := runtime.NumGoroutine()
++			log := captureLog(t)
++			entered, exited := make(chan struct{}, 4), make(chan struct{}, 4)
++			var calls atomic.Int32
++			m := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++				readMockText(t, r)
++				hold := calls.Add(1) == 2
++				if mode == "first" {
++					hold = true
++				}
++				if hold && mode != "playing" {
++					entered <- struct{}{}
++					<-r.Context().Done()
++					exited <- struct{}{}
++					return
++				}
++				mockAudio(w, "audio/wav", toneWAV(900, 250))
++			}))
++			var asked atomic.Int32
++			n, w := testNative(t, streamPolicy(t, m.URL), bufferedRouted{resolverFunc(func(ctx context.Context, _ string) (Resolution, error) {
++				if asked.Add(1) > 1 {
++					<-ctx.Done()
++					return Resolution{}, ctx.Err()
++				}
++				return Resolution{Route: "llm", Rule: "jarvis_default", Answer: threeSentences}, nil
++			}), "jarvis_default"})
++			speaker := watchSpeaker(n)
++			if n.Client(t.Context(), websocket.MessageBinary, soundInput("stop")) != nil {
++				t.Fatal("input")
++			}
++			if mode == "playing" {
++				awaitExternal(t, speaker.first)
++				time.Sleep(150 * time.Millisecond)
++			} else {
++				awaitExternal(t, entered)
++			}
++			if mode == "phrase" {
++				awaitExternal(t, speaker.first)
++				if n.Client(t.Context(), websocket.MessageBinary, voiceInput(t, "next")) != nil {
++					t.Fatal("next phrase")
++				}
++			} else if n.Client(t.Context(), websocket.MessageBinary, cancelInput("stop")) != nil {
++				t.Fatal("cancel")
++			}
++			stopped := time.Now()
++			if mode != "playing" {
++				awaitExternal(t, exited)
++			}
++			deadline := time.Now().Add(2 * time.Second)
++			for len(log.lines("external_tts")) == 0 && time.Now().Before(deadline) {
++				time.Sleep(time.Millisecond)
++			}
++			took := time.Since(stopped)
++			count := speaker.count()
++			made := calls.Load()
++			time.Sleep(200 * time.Millisecond)
++			if speaker.count() != count || calls.Load() != made {
++				t.Fatalf("after cancellation: frames %d > %d, requests %d > %d", speaker.count(), count, calls.Load(), made)
++			}
++			voice := "piper"
++			if mode == "first" {
++				voice = "none"
++			}
++			log.speech(t, "cancelled", voice, "canceled")
++			g, s, closed := w.counts()
++			wantSpeak, wantClose := 1, 0
++			if mode == "first" {
++				wantSpeak = 0
++			}
++			if mode == "phrase" {
++				wantClose = 1
++			}
++			if g != 0 || s != wantSpeak || closed != wantClose || n.ExternalTTS.busy.Load() {
++				t.Fatalf("generate=%d speak=%d close=%d busy=%v", g, s, closed, n.ExternalTTS.busy.Load())
++			}
++			n.mu.Lock()
++			left := len(n.streams)
++			n.mu.Unlock()
++			if left != 0 {
++				t.Fatal("stream binding leaked")
++			}
++			n.Close()
++			m.Close()
++			settle(t, before)
++			t.Logf("cancel=%s stopped_after=%v requests=%d", mode, took, made)
++		})
++	}
++}
++
++func TestSentenceStreamSlowSynthesis(t *testing.T) {
++	log := captureLog(t)
++	var calls atomic.Int32
++	m := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		readMockText(t, r)
++		if calls.Add(1) > 1 {
++			time.Sleep(450 * time.Millisecond)
++		}
++		mockAudio(w, "audio/wav", toneWAV(200, 250))
++	}))
++	defer m.Close()
++	n, w := testNative(t, streamPolicy(t, m.URL), answering(threeSentences))
++	speaker := watchSpeaker(n)
++	if n.Client(t.Context(), websocket.MessageBinary, soundInput("slow")) != nil {
++		t.Fatal("input")
++	}
++	awaitExternal(t, w.closed)
++	n.wg.Wait()
++	track := parseSpeech(t, w.check(t, "slow", 0))
++	line := log.speech(t, "complete", "piper", "ok")
++	if line["underruns"] != 2.0 || track.heads != 1 || track.eos != 1 {
++		t.Fatal("underruns", line)
++	}
++	speaker.mu.Lock()
++	defer speaker.mu.Unlock()
++	var began, playEnd time.Time
++	for _, f := range speaker.frames {
++		if f.frame.Kind() != "opaque" {
++			continue
++		}
++		if began.IsZero() {
++			began, playEnd = f.at, f.at
++		}
++		if dry := f.at.Sub(playEnd); dry > 150*time.Millisecond {
++			t.Fatalf("speaker starved for %v", dry)
++		}
++		data := f.frame.Raw[4:]
++		if at := bytes.LastIndex(data, []byte("OggS")); at >= 0 && len(data) >= at+14 {
++			playEnd = began.Add(time.Duration(binary.LittleEndian.Uint64(data[at+6:])) * time.Second / 48000)
++		}
++	}
++	silent := 0
++	for _, p := range track.packets {
++		if bytes.Equal(p, opusSilence) {
++			silent++
++		}
++	}
++	if silent < silenceFrames || float64(len(track.packets)-silent)*20 < line["played_ms"].(float64) {
++		t.Fatalf("silence=%d packets=%d played=%v", silent, len(track.packets), line["played_ms"])
++	}
++}
++
++func TestSentenceStreamDeferred(t *testing.T) {
++	log := captureLog(t)
++	m := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		readMockText(t, r)
++		time.Sleep(100 * time.Millisecond)
++		mockAudio(w, "audio/wav", toneWAV(300, 250))
++	}))
++	defer m.Close()
++	release := make(chan struct{})
++	n, w := testNative(t, streamPolicy(t, m.URL), slowAnswer{release, threeSentences})
++	n.ProgressAfter = 2 * time.Millisecond
++	n.ProgressInterval = 2 * time.Second
++	if n.Client(t.Context(), websocket.MessageBinary, soundInput("deferred")) != nil {
++		t.Fatal("input")
++	}
++	awaitExternal(t, w.header)
++	close(release)
++	awaitExternal(t, w.closed)
++	n.wg.Wait()
++	track := parseSpeech(t, w.check(t, "deferred", 0))
++	if line := log.speech(t, "complete", "piper", "ok"); line["segments"] != 3.0 || track.heads != 1 || track.eos != 1 {
++		t.Fatal("deferred stream", line)
++	}
++}
++
++type slowAnswer struct {
++	release chan struct{}
++	text    string
++}
++
++func (d slowAnswer) Decide(context.Context, string) RouteDecision {
++	return RouteDecision{Route: "llm", Rule: "jarvis_default", Source: "rule"}
++}
++func (d slowAnswer) Resolve(ctx context.Context, s string) (Resolution, error) {
++	return d.ResolveDecision(ctx, s, RouteDecision{})
++}
++func (d slowAnswer) ResolveDecision(ctx context.Context, _ string, _ RouteDecision) (Resolution, error) {
++	select {
++	case <-ctx.Done():
++		return Resolution{}, ctx.Err()
++	case <-d.release:
++		return Resolution{Route: "llm", Rule: "jarvis_default", Answer: d.text}, nil
++	}
++}
++
++func TestSentenceStreamBrokenSocketKeepsOneVoice(t *testing.T) {
++	log := captureLog(t)
++	m := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		readMockText(t, r)
++		mockAudio(w, "audio/wav", toneWAV(300, 250))
++	}))
++	defer m.Close()
++	n, w := testNative(t, streamPolicy(t, m.URL), answering(threeSentences))
++	old := n.down
++	n.down = func(ctx context.Context, k websocket.MessageType, b []byte) error {
++		if wire.Decode(b, wire.ServerToClient).Kind() == "opaque" {
++			return errors.New("broken station socket")
++		}
++		return old(ctx, k, b)
++	}
++	if n.Client(t.Context(), websocket.MessageBinary, soundInput("broken")) != nil {
++		t.Fatal("input")
++	}
++	n.wg.Wait()
++	if g, s, _ := w.counts(); g != 0 || s != 1 {
++		t.Fatal("second voice after a broken socket")
++	}
++	if line := log.speech(t, "cut", "piper", "sdk_write"); line["first_audio_ms"] != nil {
++		t.Fatal("silent answer reported as heard", line)
++	}
++}
++
++func TestSentenceStreamIsOffByDefault(t *testing.T) {
++	c := DefaultExternalTTSConfig()
++	if c.SentenceStream || c.FirstSegmentChars != 120 || c.SegmentChars != 240 || c.Prefetch != 1 {
++		t.Fatal("defaults changed")
++	}
++	if c.sentencePlan(threeSentences) != nil {
++		t.Fatal("stream enabled by default")
++	}
++	c.Enabled = true
++	for _, edit := range []func(*ExternalTTSConfig){
++		func(c *ExternalTTSConfig) { c.FirstSegmentChars = 39 }, func(c *ExternalTTSConfig) { c.FirstSegmentChars = 241 },
++		func(c *ExternalTTSConfig) { c.SegmentChars = 79 }, func(c *ExternalTTSConfig) { c.SegmentChars = 321 },
++		func(c *ExternalTTSConfig) { c.Prefetch = 0 }, func(c *ExternalTTSConfig) { c.Prefetch = 3 },
++		func(c *ExternalTTSConfig) { c.SentenceStream, c.Format = true, "audio/opus" },
++	} {
++		x := c
++		edit(&x)
++		if x.Validate() == nil {
++			t.Fatal("limits accepted", x)
++		}
++	}
++	if err := c.Validate(); err != nil {
++		t.Fatal(err)
++	}
++}
++
++func TestSentenceStreamFirstAudio(t *testing.T) {
++	scale := 20.0
++	if os.Getenv("QB_MEASURE") == "1" {
++		scale = 1
++	}
++	const speech, rtf = 71.4, 0.3659
++	answer := strings.TrimSpace(strings.Repeat("Завтра днём будет облачно, но без дождя, ветер слабый. Утром на дорогах ожидаются небольшие пробки, выезжайте чуть раньше обычного. ", 3))
++	run := func(streamed bool) (ms float64, frames int, underruns any) {
++		log := captureLog(t)
++		m := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++			length := float64(utf8.RuneCountInString(readMockText(t, r))) * speech / scale
++			time.Sleep(time.Duration(length * rtf * float64(time.Millisecond)))
++			mockAudio(w, "audio/wav", toneWAV(int(length), 250))
++		}))
++		defer m.Close()
++		c := testPolicy(t, m.URL)
++		c.MaxChars, c.BufferedReplyMS, c.SentenceStream = 480, 14000, streamed
++		n, w := testNative(t, c, answering(answer))
++		if n.Client(t.Context(), websocket.MessageBinary, soundInput("measure")) != nil {
++			t.Fatal("input")
++		}
++		select {
++		case <-w.closed:
++		case <-time.After(60 * time.Second):
++			t.Fatal("deadline")
++		}
++		n.wg.Wait()
++		line := log.lines("external_tts")[0]
++		return line["first_audio_ms"].(float64), len(parseSpeech(t, w.check(t, "measure", 0)).packets), line["underruns"]
++	}
++	before, _, _ := run(false)
++	after, _, underruns := run(true)
++	t.Logf("characters=%d scale=1/%.0f before=%.0fms after=%.0fms underruns=%v", utf8.RuneCountInString(answer), scale, before, after, underruns)
++	if after >= before {
++		t.Fatal("stream did not start earlier")
++	}
++}
++
++func TestStationCancelShortlyAfterSoundStarts(t *testing.T) {
++	for _, streamed := range []bool{false, true} {
++		log := captureLog(t)
++		var calls atomic.Int32
++		m := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++			readMockText(t, r)
++			calls.Add(1)
++			mockAudio(w, "audio/wav", toneWAV(1245, 250))
++		}))
++		c := streamPolicy(t, m.URL)
++		c.SentenceStream = streamed
++		n, w := testNative(t, c, answering(threeSentences))
++		speaker := watchSpeaker(n)
++		if n.Client(t.Context(), websocket.MessageBinary, soundInput("early")) != nil {
++			t.Fatal("input")
++		}
++		awaitExternal(t, speaker.first)
++		time.Sleep(181 * time.Millisecond)
++		sent := speaker.count()
++		if n.Client(t.Context(), websocket.MessageBinary, cancelInput("early")) != nil {
++			t.Fatal("cancel")
++		}
++		if n.Client(t.Context(), websocket.MessageBinary, statusInput("early")) != nil {
++			t.Fatal("status")
++		}
++		deadline := time.Now().Add(2 * time.Second)
++		for len(log.lines("external_tts")) == 0 && time.Now().Before(deadline) {
++			time.Sleep(time.Millisecond)
++		}
++		time.Sleep(100 * time.Millisecond)
++		if g, s, _ := w.counts(); g != 0 || s != 1 || speaker.count() > sent {
++			t.Fatal("early station cancel produced more sound or a second voice")
++		}
++		status := log.lines("native_playback_status")
++		if len(status) != 1 || status[0]["canceled"] != true || status[0]["finished_reported"] != true || status[0]["interruption_spotted"] != true {
++			t.Fatal("early cancel is not visible in the log", status)
++		}
++		if since := status[0]["since_ready_ms"].(float64); since < 150 || since > 1000 || log.lines("external_tts")[0]["request"] != status[0]["request"] {
++			t.Fatal("short playback is not measurable", status)
++		}
++		n.Close()
++		m.Close()
++	}
++}
++
++func statusInput(id string) []byte {
++	stamp := "1"
++	return aa(&client.TClientMessage{Message: &client.TClientMessage_Event{Event: &client.TClientMessage_TEvent{Header: &header.TEventHeader{MessageId: "status-" + id}, Event: &client.TClientMessage_TEvent_RequestStat{RequestStat: &stat.TRequestStat{RequestMessageId: id, Timestamps: &stat.TRequestStat_TTimestamps{OnSoundPlayerBeginTime: &stamp, OnSoundPlayerEndTime: &stamp, OnInterruptionPhraseSpottedTime: &stamp}}}}}})
++}
+diff --git a/internal/bridge/external_buffer.go b/internal/bridge/external_buffer.go
+index c298958..a66de23 100644
+--- a/internal/bridge/external_buffer.go
++++ b/internal/bridge/external_buffer.go
+@@ -3,7 +3,6 @@ package bridge
+ import (
+ 	"context"
+ 	"encoding/binary"
+-	"log/slog"
+ 	"net/http"
+ 	"strconv"
+ 	"strings"
+@@ -28,6 +27,7 @@ type externalTimings struct {
+ 	genMS                         float64
+ 	attempts, measured, wavBytes  int
+ 	phase                         string
++	first, played                 time.Duration
+ }
+ 
+ func (m *externalTimings) worker(h http.Header) {
+@@ -46,6 +46,23 @@ func (m *externalTimings) worker(h http.Header) {
+ 	}
+ }
+ func (m *externalTimings) log(req, rule, route, voice, reason string, textPresent, blocked bool, start time.Time, size int) {
++	d := speechDelivery{played: -1, expected: -1, end: "fallback"}
++	if voice == "piper" {
++		d.segments, d.heard, d.first = 1, m.first > 0, m.first
++		d.played, d.expected, d.end = m.played, m.played, "complete"
++	}
++	switch reason {
++	case "canceled":
++		d.end = "cancelled"
++	case "sdk_write":
++		d.end = "cut"
++	}
++	if d.end != "complete" && voice == "piper" {
++		d.played = -1
++	}
++	m.logDelivery(req, rule, route, voice, reason, textPresent, blocked, start, size, d)
++}
++func (m *externalTimings) attrs(req, rule, route, voice, reason string, textPresent, blocked bool, start time.Time, size int) []any {
+ 	ms := func(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
+ 	g := -1.0
+ 	if m.attempts == 0 {
+@@ -54,13 +71,13 @@ func (m *externalTimings) log(req, rule, route, voice, reason string, textPresen
+ 	if m.attempts > 0 && m.attempts == m.measured {
+ 		g = m.genMS
+ 	}
+-	slog.Info("external_tts", "request", requestTag(req), "tts", voice, "reason", reason,
++	return []any{"request", requestTag(req), "tts", voice, "reason", reason,
+ 		"latency_ms", time.Since(start).Milliseconds(), "bytes", size,
+ 		"rule", rule, "route", route, "text_present", textPresent, "directives_blocked", blocked,
+ 		"chunks", m.attempts, "total_ms", ms(time.Since(start)),
+ 		"http_attempts", m.attempts, "piper_ms", g, "tts_phase", m.phase,
+ 		"tts_headers_ms", ms(m.headers), "tts_body_ms", ms(m.body),
+-		"wav_bytes", m.wavBytes, "opus_encode_ms", ms(m.encode), "opus_verify_ms", ms(m.verify))
++		"wav_bytes", m.wavBytes, "opus_encode_ms", ms(m.encode), "opus_verify_ms", ms(m.verify)}
+ }
+ 
+ // Only combine full replies, including complete replies held for the progress indicator.
+diff --git a/internal/bridge/external_native.go b/internal/bridge/external_native.go
+index f96226e..116d8a3 100644
+--- a/internal/bridge/external_native.go
++++ b/internal/bridge/external_native.go
+@@ -26,24 +26,41 @@ func (n *Native) synthesizeAnswer(p *nativeRequest, text string) error {
+ 	}
+ 	started := time.Now()
+ 	var stats externalTimings
+-	audio, reason := n.ExternalTTS.fetchMeasured(p.ctx, p.external, n.prepareTTSText(text), p.rule, p.streamSentCount != 0, &stats)
++	spoken := n.prepareTTSText(text)
++	if p.streamSentCount == 0 {
++		if parts := p.external.sentencePlan(spoken); parts != nil {
++			return n.streamAnswer(p, text, parts)
++		}
++	}
++	audio, reason := n.ExternalTTS.fetchMeasured(p.ctx, p.external, spoken, p.rule, p.streamSentCount != 0, &stats)
+ 	if err := p.ctx.Err(); err != nil {
++		stats.log(p.id, p.rule, "llm", "none", "canceled", text != "", false, started, 0)
+ 		return err
+ 	}
+ 	if len(audio) != 0 {
+ 		frames, err := n.externalFrames(p, audio)
+ 		if err == nil {
+-			stats.log(p.id, p.rule, "llm", "piper", "ok", text != "", false, started, len(audio))
++			stats.played = oggDuration(audio)
+ 			// Commit point. A failed Station socket after this point must NOT
+ 			// trigger another voice. Never enqueue DebugSpeak or replay text.
+-			for _, frame := range frames {
+-				if err := p.ctx.Err(); err != nil {
+-					return err
++			for i, frame := range frames {
++				err := p.ctx.Err()
++				if err == nil {
++					err = n.Server(p.ctx, websocket.MessageBinary, frame)
+ 				}
+-				if err := n.Server(p.ctx, websocket.MessageBinary, frame); err != nil {
++				if err != nil {
++					reason := "sdk_write"
++					if p.ctx.Err() != nil {
++						reason = "canceled"
++					}
++					stats.log(p.id, p.rule, "llm", "piper", reason, text != "", false, started, len(audio))
+ 					return err
+ 				}
++				if i == 1 {
++					stats.first = time.Since(started)
++				}
+ 			}
++			stats.log(p.id, p.rule, "llm", "piper", "ok", text != "", false, started, len(audio))
+ 			return nil
+ 		}
+ 		if err := p.ctx.Err(); err != nil {
+@@ -76,23 +93,39 @@ func (n *Native) synthesizeAnswer(p *nativeRequest, text string) error {
+ // joins segments into a SINGLE Ogg stream and sends the delivery notification.
+ // Nothing is published until the complete body and both envelopes are valid.
+ func (n *Native) externalFrames(p *nativeRequest, audio []byte) ([][]byte, error) {
++	sid, first, last, err := n.speechEnvelope(p)
++	if err != nil {
++		return nil, err
++	}
++	frames := [][]byte{first}
++	for len(audio) > 0 {
++		k := min(len(audio), 8000)
++		b := make([]byte, 4+k)
++		binary.BigEndian.PutUint32(b, sid)
++		copy(b[4:], audio[:k])
++		frames = append(frames, b)
++		audio = audio[k:]
++	}
++	return append(frames, last), nil
++}
++
++func (n *Native) speechEnvelope(p *nativeRequest) (sid uint32, first, last []byte, err error) {
+ 	n.mu.Lock()
+ 	if p.canceled || p.ctx.Err() != nil {
+ 		n.mu.Unlock()
+-		return nil, context.Canceled
++		return 0, nil, nil, context.Canceled
+ 	}
+ 	// If a previous cloud segment chose a different channel map, stay
+ 	// with that provider instead of committing incompatible mono packets.
+ 	if h := p.audio.head; p.streaming && len(h) > 0 && (len(h) != 19 || h[9] != 1 || h[18] != 0) {
+ 		n.mu.Unlock()
+-		return nil, errExternalAudio
++		return 0, nil, nil, errExternalAudio
+ 	}
+ 	id := p.ttsID
+ 	if id == "" || n.tts[id] != p {
+ 		n.mu.Unlock()
+-		return nil, errors.New("missing external TTS binding")
++		return 0, nil, nil, errors.New("missing external TTS binding")
+ 	}
+-	var sid uint32
+ 	for range 40000 {
+ 		n.externalSerial = (n.externalSerial + 1) % 40000
+ 		test := 20000 + n.externalSerial
+@@ -103,7 +136,7 @@ func (n *Native) externalFrames(p *nativeRequest, audio []byte) ([][]byte, error
+ 	}
+ 	n.mu.Unlock()
+ 	if sid == 0 {
+-		return nil, errors.New("no available speech stream")
++		return 0, nil, nil, errors.New("no available speech stream")
+ 	}
+ 	speak := &server.TServerMessage{Message: &server.TServerMessage_Event{Event: &server.TServerMessage_TEvent{
+ 		Header: &header.TEventHeader{MessageId: newID(), RefMessageId: id, StreamId: new(int64(sid))},
+@@ -112,22 +145,11 @@ func (n *Native) externalFrames(p *nativeRequest, audio []byte) ([][]byte, error
+ 	closeStream := &server.TServerMessage{Message: &server.TServerMessage_StreamControl{StreamControl: &stream.TStreamControl{
+ 		MessageId: id, StreamId: int64(sid), Action: &stream.TStreamControl_Close{Close: &stream.TStreamControl_TActionClose{}},
+ 	}}}
+-	first, err := (wire.Frame{Server: speak, Prefix: []byte("AAPI")}).Marshal()
+-	if err != nil {
+-		return nil, err
++	if first, err = (wire.Frame{Server: speak, Prefix: []byte("AAPI")}).Marshal(); err != nil {
++		return 0, nil, nil, err
+ 	}
+-	last, err := (wire.Frame{Server: closeStream, Prefix: []byte("AAPI")}).Marshal()
+-	if err != nil {
+-		return nil, err
++	if last, err = (wire.Frame{Server: closeStream, Prefix: []byte("AAPI")}).Marshal(); err != nil {
++		return 0, nil, nil, err
+ 	}
+-	frames := [][]byte{first}
+-	for len(audio) > 0 {
+-		k := min(len(audio), 8000)
+-		b := make([]byte, 4+k)
+-		binary.BigEndian.PutUint32(b, sid)
+-		copy(b[4:], audio[:k])
+-		frames = append(frames, b)
+-		audio = audio[k:]
+-	}
+-	return append(frames, last), nil
++	return sid, first, last, nil
+ }
+diff --git a/internal/bridge/external_segments.go b/internal/bridge/external_segments.go
+new file mode 100644
+index 0000000..9287be7
+--- /dev/null
++++ b/internal/bridge/external_segments.go
+@@ -0,0 +1,205 @@
++package bridge
++
++import (
++	"context"
++	"encoding/binary"
++	"math"
++	"math/rand/v2"
++	"time"
++
++	"github.com/thesyncim/gopus"
++)
++
++const (
++	segmentFade    = 66
++	silenceFrames  = 5
++	frameDuration  = 20 * time.Millisecond
++	segmentPadding = externalFrame
++)
++
++var opusSilence = []byte{0xf8, 0xff, 0xfe}
++
++type speechPart struct {
++	packets [][]byte
++	trim    uint64
++	chars   int
++	last    bool
++}
++
++func (s speechPart) duration() time.Duration {
++	return time.Duration(len(s.packets)) * frameDuration
++}
++
++type segmentCodec struct {
++	enc    *gopus.Encoder
++	dec    *gopus.Decoder
++	skip   int
++	frames int
++}
++
++func newSegmentCodec() (*segmentCodec, error) {
++	enc, err := gopus.NewEncoder(gopus.EncoderConfig{SampleRate: 48000, Channels: 1, Application: gopus.ApplicationAudio})
++	if err != nil {
++		return nil, err
++	}
++	if err = enc.SetBitrate(32000); err != nil {
++		return nil, err
++	}
++	if err = enc.SetComplexity(4); err != nil {
++		return nil, err
++	}
++	enc.SetVBR(false)
++	skip := enc.Lookahead()
++	if skip < 0 || skip >= externalFrame {
++		return nil, errExternalAudio
++	}
++	dec, err := gopus.NewDecoder(gopus.DefaultDecoderConfig(48000, 1))
++	if err != nil {
++		return nil, err
++	}
++	return &segmentCodec{enc: enc, dec: dec, skip: skip}, nil
++}
++
++func (c *segmentCodec) encode(ctx context.Context, pcm []byte, last bool) (speechPart, error) {
++	samples := len(pcm) / 2
++	content := (samples*320 + 73) / 147
++	total := content + c.skip
++	count := (total + segmentPadding + externalFrame - 1) / externalFrame
++	if last {
++		count = (total + externalFrame - 1) / externalFrame
++	}
++	part := speechPart{packets: make([][]byte, 0, count), last: last}
++	if last {
++		part.trim = uint64(count*externalFrame - total)
++	}
++	filter := externalKernel()
++	var frame [externalFrame]float32
++	var packet [1275]byte
++	for start := 0; start < count*externalFrame; start += externalFrame {
++		if err := ctx.Err(); err != nil {
++			return speechPart{}, err
++		}
++		for j := range frame {
++			at := start + j
++			if at >= content {
++				frame[j] = 0
++				continue
++			}
++			pos := at * 147
++			center := pos / 320
++			var sample float32
++			for i, w := range filter[pos%320] {
++				if k := center + i - 15; k >= 0 && k < samples {
++					sample += float32(int16(binary.LittleEndian.Uint16(pcm[k*2:]))) * w * segmentGain(k, samples)
++				}
++			}
++			frame[j] = min(1.0, max(-1.0, sample))
++		}
++		n, err := c.enc.Encode(frame[:], packet[:])
++		if err != nil || n < 1 || n > len(packet) {
++			return speechPart{}, errExternalAudio
++		}
++		part.packets = append(part.packets, append([]byte(nil), packet[:n]...))
++	}
++	return part, nil
++}
++
++func segmentGain(k, samples int) float32 {
++	return float32(min(k+1, samples-k, segmentFade)) / segmentFade
++}
++
++func (c *segmentCodec) verify(ctx context.Context, part speechPart) bool {
++	var decoded [5760]float32
++	active := 0
++	for _, packet := range part.packets {
++		if ctx.Err() != nil || len(packet) < 2 || packet[0]&4 != 0 {
++			return false
++		}
++		if d, err := opusSamples(packet); err != nil || d != externalFrame {
++			return false
++		}
++		n, err := c.dec.Decode(packet, decoded[:])
++		if err != nil || n != externalFrame {
++			return false
++		}
++		for _, x := range decoded[:n] {
++			if math.IsNaN(float64(x)) || math.IsInf(float64(x), 0) {
++				return false
++			}
++			if x > 0.0005 || x < -0.0005 {
++				active++
++			}
++		}
++	}
++	c.frames += len(part.packets)
++	return active >= 32
++}
++
++type speechPages struct {
++	ogg     oggSpeech
++	skip    int
++	started bool
++}
++
++func newSpeechPages(skip int) *speechPages {
++	return &speechPages{ogg: oggSpeech{serial: rand.Uint32() | 1}, skip: skip}
++}
++
++func (s *speechPages) open() []byte {
++	if s.started {
++		return nil
++	}
++	s.started = true
++	head := make([]byte, 19)
++	copy(head, "OpusHead")
++	head[8], head[9] = 1, 1
++	binary.LittleEndian.PutUint16(head[10:], uint16(s.skip))
++	binary.LittleEndian.PutUint32(head[12:], 48000)
++	tags := make([]byte, 16)
++	copy(tags, "OpusTags")
++	return append(s.ogg.page(head, 2, 0), s.ogg.page(tags, 0, 0)...)
++}
++
++func (s *speechPages) part(p speechPart) []byte {
++	out := s.open()
++	for i, packet := range p.packets {
++		s.ogg.granule += externalFrame
++		var flags byte
++		granule := s.ogg.granule
++		if p.last && i == len(p.packets)-1 {
++			flags = 4
++			granule -= p.trim
++		}
++		out = append(out, s.ogg.page(packet, flags, granule)...)
++	}
++	return out
++}
++
++func (s *speechPages) silence() []byte { return s.ogg.silence() }
++
++func (s *speechPages) cut() []byte { return s.ogg.finishSilence() }
++
++func oggDuration(b []byte) time.Duration {
++	var skip, end uint64
++	for page := 0; len(b) >= 27; page++ {
++		size := 27 + int(b[26])
++		if len(b) < size {
++			break
++		}
++		for _, n := range b[27:size] {
++			size += int(n)
++		}
++		if len(b) < size {
++			break
++		}
++		if page == 0 && size >= 40 {
++			skip = uint64(binary.LittleEndian.Uint16(b[38:]))
++		}
++		end = binary.LittleEndian.Uint64(b[6:])
++		b = b[size:]
++	}
++	if end <= skip {
++		return 0
++	}
++	return time.Duration(end-skip) * time.Second / 48000
++}
+diff --git a/internal/bridge/external_segments_test.go b/internal/bridge/external_segments_test.go
+new file mode 100644
+index 0000000..e6e0120
+--- /dev/null
++++ b/internal/bridge/external_segments_test.go
+@@ -0,0 +1,170 @@
++package bridge
++
++import (
++	"bytes"
++	"encoding/binary"
++	"math"
++	"testing"
++
++	"github.com/thesyncim/gopus"
++)
++
++type speechTrack struct {
++	heads, eos int
++	packets    [][]byte
++	granules   []uint64
++	skip       int
++}
++
++func parseSpeech(t *testing.T, b []byte) speechTrack {
++	t.Helper()
++	var r speechTrack
++	var serial, seq uint32
++	var last uint64
++	for len(b) > 0 {
++		if len(b) < 27 || string(b[:4]) != "OggS" {
++			t.Fatal("broken page")
++		}
++		size := 27 + int(b[26])
++		body := size
++		for _, n := range b[27:size] {
++			size += int(n)
++		}
++		if size > len(b) || binary.LittleEndian.Uint32(b[22:]) != oggChecksum(b[:size]) {
++			t.Fatal("truncated page or checksum")
++		}
++		if seq == 0 {
++			serial = binary.LittleEndian.Uint32(b[14:])
++		}
++		if binary.LittleEndian.Uint32(b[14:]) != serial || binary.LittleEndian.Uint32(b[18:]) != seq {
++			t.Fatal("stream is not continuous")
++		}
++		payload := bytes.Clone(b[body:size])
++		granule := binary.LittleEndian.Uint64(b[6:])
++		switch {
++		case bytes.HasPrefix(payload, []byte("OpusHead")):
++			r.heads++
++			r.skip = int(binary.LittleEndian.Uint16(payload[10:]))
++		case bytes.HasPrefix(payload, []byte("OpusTags")):
++		default:
++			if r.eos != 0 || granule <= last {
++				t.Fatalf("granule %d after %d, eos %d", granule, last, r.eos)
++			}
++			last = granule
++			r.packets = append(r.packets, payload)
++			r.granules = append(r.granules, granule)
++		}
++		if b[5]&4 != 0 {
++			r.eos++
++		}
++		seq++
++		b = b[size:]
++	}
++	return r
++}
++
++func decodeSpeech(t *testing.T, packets [][]byte) []float32 {
++	t.Helper()
++	d, err := gopus.NewDecoder(gopus.DefaultDecoderConfig(48000, 1))
++	if err != nil {
++		t.Fatal(err)
++	}
++	var out []float32
++	var frame [5760]float32
++	for _, p := range packets {
++		n, err := d.Decode(p, frame[:])
++		if err != nil {
++			t.Fatal(err)
++		}
++		out = append(out, frame[:n]...)
++	}
++	return out
++}
++
++func biggestStep(x []float32) float64 {
++	top := 0.0
++	for i := 1; i < len(x); i++ {
++		top = max(top, math.Abs(float64(x[i]-x[i-1])))
++	}
++	return top
++}
++
++func TestSegmentCodecIsOneContinuousTrack(t *testing.T) {
++	codec, err := newSegmentCodec()
++	if err != nil {
++		t.Fatal(err)
++	}
++	pages, stalled := newSpeechPages(codec.skip), newSpeechPages(codec.skip)
++	var out, held []byte
++	tail := 0
++	for i := range 4 {
++		wav := toneWAV(300+i*137, 200)
++		pcm, err := externalPCM(wav, 0)
++		if err != nil {
++			t.Fatal(err)
++		}
++		part, err := codec.encode(t.Context(), pcm, i == 3)
++		if err != nil || !codec.verify(t.Context(), part) {
++			t.Fatal("codec", err)
++		}
++		for _, p := range part.packets {
++			if p[0]>>3 < 16 {
++				t.Fatalf("packet mode %d is not CELT, inserted silence would not be neutral", p[0]>>3)
++			}
++		}
++		tail = len(part.packets)
++		out = append(out, pages.part(part)...)
++		held = append(held, stalled.part(part)...)
++		if i < 3 {
++			held = append(held, stalled.silence()...)
++		}
++	}
++	track, late := parseSpeech(t, out), parseSpeech(t, held)
++	if track.heads != 1 || track.eos != 1 || late.heads != 1 || late.eos != 1 || track.skip != codec.skip {
++		t.Fatalf("heads=%d eos=%d skip=%d", track.heads, track.eos, track.skip)
++	}
++	if len(late.packets) != len(track.packets)+3*silenceFrames {
++		t.Fatal("silence count")
++	}
++	sound := decodeSpeech(t, track.packets)
++	limit := biggestStep(decodeSpeech(t, track.packets[2:10])) * 1.6
++	if step := biggestStep(sound[codec.skip:]); step > limit {
++		t.Fatalf("click between sentences: %.4f > %.4f", step, limit)
++	}
++	stretched := decodeSpeech(t, late.packets)
++	if step := biggestStep(stretched[codec.skip:]); step > limit {
++		t.Fatalf("click around inserted silence: %.4f > %.4f", step, limit)
++	}
++	a, b := sound[len(sound)-tail*960:], stretched[len(stretched)-tail*960:]
++	worst := 0.0
++	for i := range a {
++		worst = max(worst, math.Abs(float64(a[i]-b[i])))
++	}
++	t.Logf("step=%.4f limit=%.4f difference_after_silence=%.5f", biggestStep(sound[codec.skip:]), limit, worst)
++	if worst > 0.02 {
++		t.Fatalf("inserted silence changed the following speech by %.4f", worst)
++	}
++}
++
++func TestSegmentCodecCutEndsCleanly(t *testing.T) {
++	codec, err := newSegmentCodec()
++	if err != nil {
++		t.Fatal(err)
++	}
++	pcm, _ := externalPCM(toneWAV(400, 300), 0)
++	part, err := codec.encode(t.Context(), pcm, false)
++	if err != nil {
++		t.Fatal(err)
++	}
++	pages := newSpeechPages(codec.skip)
++	track := parseSpeech(t, append(pages.part(part), pages.cut()...))
++	sound := decodeSpeech(t, track.packets)
++	for _, x := range sound[len(sound)-960:] {
++		if math.Abs(float64(x)) > 0.001 {
++			t.Fatal("cut left sound at the end")
++		}
++	}
++	if track.eos != 1 || track.heads != 1 {
++		t.Fatal("cut without a proper end")
++	}
++}
+diff --git a/internal/bridge/external_sentences.go b/internal/bridge/external_sentences.go
+new file mode 100644
+index 0000000..2bd8d6b
+--- /dev/null
++++ b/internal/bridge/external_sentences.go
+@@ -0,0 +1,227 @@
++package bridge
++
++import (
++	"slices"
++	"strings"
++	"unicode"
++	"unicode/utf8"
++)
++
++const (
++	segmentHardLimit = 320
++	segmentTail      = 24
++)
++
++var speechAbbreviations = map[string]bool{
++	"г": true, "гг": true, "в": true, "вв": true, "т": true, "д": true, "п": true, "пп": true, "др": true, "пр": true,
++	"ул": true, "стр": true, "рис": true, "табл": true, "гл": true, "см": true, "мм": true, "км": true, "кг": true,
++	"им": true, "руб": true, "коп": true, "тыс": true, "млн": true, "млрд": true, "трлн": true, "проф": true,
++	"акад": true, "доц": true, "напр": true, "ср": true, "кв": true, "корп": true, "обл": true, "пер": true,
++	"пл": true, "просп": true, "мин": true, "сек": true, "ч": true, "ст": true, "св": true, "тел": true, "доб": true,
++	"англ": true, "лат": true, "рус": true, "нем": true, "изд": true, "ред": true, "род": true, "ок": true, "н": true, "э": true,
++	"mr": true, "mrs": true, "ms": true, "dr": true, "st": true, "vs": true, "etc": true, "no": true, "inc": true, "ltd": true,
++}
++
++func closingMark(r rune) bool {
++	return strings.ContainsRune("»”’\"')]", r)
++}
++
++func sentenceEnds(a []rune) []int {
++	var ends []int
++	begin := 0
++	for i := 0; i < len(a); i++ {
++		if a[i] == '\n' {
++			if strings.TrimSpace(string(a[begin:i])) != "" {
++				ends = append(ends, i+1)
++			}
++			begin = i + 1
++			continue
++		}
++		if !strings.ContainsRune(".!?…", a[i]) {
++			continue
++		}
++		mark, hard := i, a[i] == '!' || a[i] == '?'
++		for i+1 < len(a) && strings.ContainsRune(".!?…", a[i+1]) {
++			i++
++			hard = hard || a[i] == '!' || a[i] == '?'
++		}
++		dots := i - mark + 1
++		for i+1 < len(a) && closingMark(a[i+1]) {
++			i++
++		}
++		if i+1 == len(a) {
++			break
++		}
++		if !unicode.IsSpace(a[i+1]) {
++			continue
++		}
++		next := i + 1
++		for next < len(a) && unicode.IsSpace(a[next]) && a[next] != '\n' {
++			next++
++		}
++		if next < len(a) && (unicode.IsLower(a[next]) || strings.ContainsRune("—–-,;:%°", a[next])) {
++			continue
++		}
++		if !hard && dots == 1 && a[mark] == '.' && protectedDot(a, begin, mark, next) {
++			continue
++		}
++		ends = append(ends, i+1)
++		begin = i + 1
++	}
++	if strings.TrimSpace(string(a[begin:])) != "" {
++		ends = append(ends, len(a))
++	}
++	return ends
++}
++
++func protectedDot(a []rune, begin, dot, next int) bool {
++	start := dot
++	for start > begin && (unicode.IsLetter(a[start-1]) || unicode.IsDigit(a[start-1])) {
++		start--
++	}
++	word := a[start:dot]
++	if len(word) == 0 {
++		return false
++	}
++	digits := !slices.ContainsFunc(word, func(r rune) bool { return !unicode.IsDigit(r) })
++	if digits {
++		return next < len(a) && unicode.IsDigit(a[next]) || len(word) <= 3 && strings.TrimSpace(string(a[begin:start])) == ""
++	}
++	if len(word) == 1 && unicode.IsLetter(word[0]) {
++		return true
++	}
++	return speechAbbreviations[strings.ToLower(string(word))]
++}
++
++func clauseCut(a []rune, from, limit int) (clause, space int) {
++	for i := from; i < len(a) && i <= limit; i++ {
++		if !unicode.IsSpace(a[i]) || unicode.IsSpace(a[i-1]) {
++			continue
++		}
++		next := i
++		for next < len(a) && unicode.IsSpace(a[next]) {
++			next++
++		}
++		if next == len(a) {
++			break
++		}
++		before, after := a[i-1], a[next]
++		if unicode.IsDigit(before) && unicode.IsDigit(after) || strings.ContainsRune("%°", after) ||
++			strings.ContainsRune("−№$€₽", before) || unicode.Is(unicode.Mn, after) {
++			continue
++		}
++		if before == '.' && protectedDot(a, 0, i-1, next) {
++			continue
++		}
++		if strings.ContainsRune(",;:—–", before) {
++			clause = i
++		} else if strings.ContainsRune("—–", after) {
++			clause = i
++		} else if !(unicode.IsDigit(before) && unicode.IsLetter(after)) && !strings.ContainsRune("—–", before) {
++			space = i
++		}
++	}
++	return clause, space
++}
++
++func splitLongSentence(a []rune, limit, extended int) (int, bool) {
++	if len(a) <= limit {
++		return len(a), true
++	}
++	low := max(1, limit/3)
++	clause, space := clauseCut(a, low, limit)
++	if clause > 0 {
++		return clause, true
++	}
++	if extended > limit {
++		if len(a) <= extended {
++			return len(a), true
++		}
++		for i := limit + 1; i <= min(extended, len(a)-1); i++ {
++			if later, _ := clauseCut(a, i, i); later > 0 {
++				return later, true
++			}
++		}
++	}
++	if space > 0 {
++		return space, true
++	}
++	for i := limit + 1; i <= min(segmentHardLimit, len(a)-1); i++ {
++		if c, s := clauseCut(a, i, i); c > 0 || s > 0 {
++			return i, true
++		}
++	}
++	return 0, false
++}
++
++func speakable(s string) bool {
++	return strings.ContainsFunc(s, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) })
++}
++
++func speechSegments(text string, first, limit int) []string {
++	if !utf8.ValidString(text) || strings.TrimSpace(text) == "" {
++		return nil
++	}
++	a := []rune(strings.TrimSpace(text))
++	var units [][]rune
++	begin := 0
++	for _, end := range sentenceEnds(a) {
++		if unit := []rune(strings.TrimSpace(string(a[begin:end]))); len(unit) > 0 {
++			units = append(units, unit)
++		}
++		begin = end
++	}
++	var out []string
++	var current []rune
++	bound := first
++	flush := func() {
++		if len(current) > 0 {
++			out = append(out, string(current))
++			bound = min(limit, max(first, 2*len(current)))
++			current = nil
++		}
++	}
++	for _, unit := range units {
++		for len(unit) > 0 {
++			if len(current) > 0 {
++				if len(current)+1+len(unit) <= bound {
++					current = append(append(current, ' '), unit...)
++					break
++				}
++				flush()
++			}
++			extended := 0
++			if len(out) == 0 {
++				extended = min(limit, partLimit)
++			}
++			cut, ok := splitLongSentence(unit, min(limit, max(bound, first)), extended)
++			if !ok {
++				return nil
++			}
++			current = slices.Clone(unit[:cut])
++			unit = []rune(strings.TrimSpace(string(unit[cut:])))
++			if len(unit) > 0 {
++				flush()
++			}
++		}
++	}
++	flush()
++	for i := len(out) - 1; i > 0; i-- {
++		joined := utf8.RuneCountInString(out[i-1]) + 1 + utf8.RuneCountInString(out[i])
++		if !speakable(out[i]) || utf8.RuneCountInString(out[i]) < segmentTail && joined <= limit && i > 1 {
++			if joined > segmentHardLimit {
++				return nil
++			}
++			out[i-1] += " " + out[i]
++			out = slices.Delete(out, i, i+1)
++		}
++	}
++	if len(out) > 1 && !speakable(out[0]) {
++		out[1] = out[0] + " " + out[1]
++		out = out[1:]
++	}
++	if slices.ContainsFunc(out, func(s string) bool { return !speakable(s) || utf8.RuneCountInString(s) > segmentHardLimit }) {
++		return nil
++	}
++	return out
++}
+diff --git a/internal/bridge/external_sentences_test.go b/internal/bridge/external_sentences_test.go
+new file mode 100644
+index 0000000..b86e3e1
+--- /dev/null
++++ b/internal/bridge/external_sentences_test.go
+@@ -0,0 +1,108 @@
++package bridge
++
++import (
++	"strings"
++	"testing"
++	"unicode/utf8"
++)
++
++func joinedSpeech(s string) string { return strings.Join(strings.Fields(s), " ") }
++
++func TestSpeechSentenceEnds(t *testing.T) {
++	ip := "10." + "0.0.1"
++	for _, x := range []struct {
++		name, text string
++		want       []string
++	}{
++		{"plain", "Первое предложение. Второе предложение! Третье?", []string{"Первое предложение.", "Второе предложение!", "Третье?"}},
++		{"abbreviations", "Дом на ул. Ленина, д. 5, построен в 1950 г. Москвой и др. Организациями. Дальше.", []string{"Дом на ул. Ленина, д. 5, построен в 1950 г. Москвой и др. Организациями.", "Дальше."}},
++		{"initials", "Роман написал А. С. Пушкин. Он жил в Петербурге.", []string{"Роман написал А. С. Пушкин.", "Он жил в Петербурге."}},
++		{"decimal", "Курс 92.45 рубля. Рост 1.5 процента.", []string{"Курс 92.45 рубля.", "Рост 1.5 процента."}},
++		{"grouped", "Всего 1. 000 штук. Хватит.", []string{"Всего 1. 000 штук.", "Хватит."}},
++		{"dates", "Встреча 12.05.2026 в 10.30. Не опоздайте.", []string{"Встреча 12.05.2026 в 10.30.", "Не опоздайте."}},
++		{"year", "Это было в 1961 году. Потом в 1969. Дальше пауза.", []string{"Это было в 1961 году.", "Потом в 1969.", "Дальше пауза."}},
++		{"address", "Адрес узла " + ip + ". Порт открыт.", []string{"Адрес узла " + ip + ".", "Порт открыт."}},
++		{"url", "Смотрите https://example.com/a.b?c=1.2 и example.org. Там всё есть.", []string{"Смотрите https://example.com/a.b?c=1.2 и example.org.", "Там всё есть."}},
++		{"ellipsis", "Ну… может быть. Хотя... Нет.", []string{"Ну… может быть.", "Хотя...", "Нет."}},
++		{"quotes", "Он сказал: «Пойдём.» Она ответила: «Да!» — и ушла.", []string{"Он сказал: «Пойдём.»", "Она ответила: «Да!» — и ушла."}},
++		{"list", "1. Первый пункт. 2. Второй пункт.", []string{"1. Первый пункт.", "2. Второй пункт."}},
++		{"lines", "Первая строка\nВторая строка", []string{"Первая строка", "Вторая строка"}},
++		{"such", "Берут соль, перец и т. д. Затем варят.", []string{"Берут соль, перец и т. д. Затем варят."}},
++	} {
++		t.Run(x.name, func(t *testing.T) {
++			a := []rune(x.text)
++			var got []string
++			begin := 0
++			for _, end := range sentenceEnds(a) {
++				got = append(got, strings.TrimSpace(string(a[begin:end])))
++				begin = end
++			}
++			if strings.Join(got, "|") != strings.Join(x.want, "|") {
++				t.Fatalf("got %q", got)
++			}
++		})
++	}
++}
++
++func TestSpeechSegments(t *testing.T) {
++	long := strings.Repeat("слово ", 70)
++	for _, text := range []string{
++		"Короткий ответ.",
++		"Да. " + strings.Repeat("Обычное предложение средней длины для проверки. ", 8),
++		"Длинное предложение без точек, " + strings.Repeat("в котором много частей, ", 16) + "и конец.",
++		long + ". Конец.",
++		"Население 1 000 000 человек, температура минус 5 °C, рост 12 %. " + strings.Repeat("Ещё одно предложение с числом 25 и датой 01.02.2026. ", 6),
++		syntheticTurn(480),
++	} {
++		for _, limits := range [][2]int{{40, 80}, {120, 136}, {136, 136}} {
++			parts := speechSegments(text, limits[0], limits[1])
++			if len(parts) == 0 || joinedSpeech(strings.Join(parts, " ")) != joinedSpeech(text) {
++				t.Fatalf("text changed: %q", parts)
++			}
++			for i, p := range parts {
++				if n := utf8.RuneCountInString(p); n > max(limits[1], partLimit) || !speakable(p) {
++					t.Fatalf("segment %d has %d characters: %q", i, n, p)
++				}
++				fields := strings.Fields(p)
++				if first := fields[0]; first == "%" || first == "°C" || first == "000" {
++					t.Fatalf("number was split: %q", parts)
++				}
++			}
++		}
++	}
++	if parts := speechSegments("Первая часть ответа готова. Вторая часть идёт следом и чуть длиннее.", 40, 136); len(parts) != 2 {
++		t.Fatalf("sentence boundary ignored: %q", parts)
++	}
++	for _, text := range []string{"", "   ", "...", string([]byte{0xff})} {
++		if parts := speechSegments(text, 120, 136); parts != nil {
++			t.Fatalf("invalid text accepted: %q", parts)
++		}
++	}
++	if parts := speechSegments(strings.Repeat("я", 400), 120, 136); parts != nil {
++		t.Fatal("unbounded word accepted")
++	}
++}
++
++func FuzzSpeechSegments(f *testing.F) {
++	f.Add("Первое. Второе! 1 000 рублей, 5 % и т. д.", 40, 80)
++	f.Add("А. С. Пушкин\n\n— Да?", 120, 136)
++	f.Fuzz(func(t *testing.T, text string, first, limit int) {
++		first, limit = 40+int(uint(first)%200), 80+int(uint(limit)%240)
++		if utf8.RuneCountInString(text) > 600 {
++			return
++		}
++		parts := speechSegments(text, first, limit)
++		if parts == nil {
++			return
++		}
++		strip := func(s string) string { return strings.Join(strings.Fields(s), "") }
++		if strip(strings.Join(parts, " ")) != strip(text) {
++			t.Fatalf("text changed: %q -> %q", text, parts)
++		}
++		for _, p := range parts {
++			if utf8.RuneCountInString(p) > segmentHardLimit || !speakable(p) {
++				t.Fatalf("bad segment %q", p)
++			}
++		}
++	})
++}
+diff --git a/internal/bridge/external_stream.go b/internal/bridge/external_stream.go
+new file mode 100644
+index 0000000..923938f
+--- /dev/null
++++ b/internal/bridge/external_stream.go
+@@ -0,0 +1,404 @@
++package bridge
++
++import (
++	"context"
++	"encoding/binary"
++	"log/slog"
++	"time"
++	"unicode/utf8"
++
++	"github.com/coder/websocket"
++	stream "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/events/stream_control"
++	server "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/protocol/server"
++	"quasarbridge/internal/wire"
++)
++
++const (
++	speechLead  = 60 * time.Millisecond
++	slotPoll    = 20 * time.Millisecond
++	speechChunk = 8000
++)
++
++type speechDelivery struct {
++	streamed  bool
++	segments  int
++	first     time.Duration
++	heard     bool
++	underruns int
++	played    time.Duration
++	expected  time.Duration
++	end       string
++}
++
++func (d speechDelivery) attrs() []any {
++	var first, played, expected any
++	if d.heard {
++		first = float64(d.first.Microseconds()) / 1000
++	}
++	if d.played >= 0 {
++		played = d.played.Milliseconds()
++	}
++	if d.expected >= 0 {
++		expected = d.expected.Milliseconds()
++	}
++	return []any{"streamed", d.streamed, "segments", d.segments, "first_audio_ms", first,
++		"underruns", d.underruns, "played_ms", played, "expected_ms", expected, "end", d.end}
++}
++
++func (c *ExternalTTSConfig) sentencePlan(text string) []string {
++	n := utf8.RuneCountInString(text)
++	if !c.SentenceStream || c.Format != "audio/wav" || n > c.MaxChars || n > maxBufferedChars {
++		return nil
++	}
++	parts := speechSegments(text, min(c.FirstSegmentChars, partLimit), min(c.SegmentChars, partLimit))
++	if len(parts) < 2 {
++		return nil
++	}
++	return parts
++}
++
++type segmentRun struct {
++	tts    *ExternalTTS
++	cfg    *ExternalTTSConfig
++	parts  []string
++	stats  *externalTimings
++	codec  *segmentCodec
++	starts chan time.Time
++	ready  chan speechPart
++	reason string
++}
++
++func (r *segmentRun) produce(ctx context.Context) {
++	defer close(r.ready)
++	defer func() {
++		if recover() != nil {
++			r.reason = "codec_error"
++		}
++	}()
++	token, ok := readExternalToken(r.cfg.TokenFile)
++	if !ok {
++		r.reason = "token_file"
++		return
++	}
++	begun := 0
++	for i, text := range r.parts {
++		for begun <= i-r.cfg.Prefetch {
++			select {
++			case <-ctx.Done():
++				r.reason = "canceled"
++				return
++			case at := <-r.starts:
++				begun++
++				if !waitUntil(ctx, at) {
++					r.reason = "canceled"
++					return
++				}
++			}
++		}
++		part, why := r.segment(ctx, text, token, i == 0, i == len(r.parts)-1)
++		if ctx.Err() != nil {
++			r.reason = "canceled"
++			return
++		}
++		if why != "" {
++			r.reason = why
++			return
++		}
++		select {
++		case <-ctx.Done():
++			r.reason = "canceled"
++			return
++		case r.ready <- part:
++		}
++	}
++}
++
++func waitUntil(ctx context.Context, at time.Time) bool {
++	left := time.Until(at)
++	if left <= 0 {
++		return ctx.Err() == nil
++	}
++	timer := time.NewTimer(left)
++	defer timer.Stop()
++	select {
++	case <-ctx.Done():
++		return false
++	case <-timer.C:
++		return true
++	}
++}
++
++func (r *segmentRun) segment(parent context.Context, text, token string, first, last bool) (speechPart, string) {
++	r.stats.phase = "admission"
++	deadline := time.Now().Add(time.Duration(r.cfg.TimeoutMS) * time.Millisecond)
++	if end, ok := parent.Deadline(); ok && first {
++		if latest := end.Add(-yandexReserve); latest.Before(deadline) {
++			deadline = latest
++		}
++	}
++	ctx, cancel := context.WithDeadline(parent, deadline)
++	defer cancel()
++	for !r.tts.busy.CompareAndSwap(false, true) {
++		if first {
++			return speechPart{}, "busy"
++		}
++		if !waitUntil(ctx, time.Now().Add(slotPoll)) {
++			return speechPart{}, "busy"
++		}
++	}
++	raw, why := func() ([]byte, string) {
++		defer r.tts.busy.Store(false)
++		return r.tts.fetchRaw(ctx, r.cfg, text, token, r.stats)
++	}()
++	if ctx.Err() != nil {
++		return speechPart{}, "timeout"
++	}
++	if why != "" {
++		return speechPart{}, why
++	}
++	r.stats.phase = "pcm"
++	pcm, err := externalPCM(raw, r.cfg.TrimLeadingSilenceMS)
++	if err != nil {
++		return speechPart{}, "invalid_wav_or_codec"
++	}
++	if r.codec.frames+len(pcm)/882 > externalMaxFrames {
++		return speechPart{}, "duration_limit"
++	}
++	r.stats.phase = "encode"
++	began := time.Now()
++	part, err := r.codec.encode(ctx, pcm, last)
++	r.stats.encode += time.Since(began)
++	if ctx.Err() != nil {
++		return speechPart{}, "timeout"
++	}
++	if err != nil {
++		return speechPart{}, "invalid_wav_or_codec"
++	}
++	r.stats.phase = "verify"
++	began = time.Now()
++	valid := r.codec.verify(ctx, part)
++	r.stats.verify += time.Since(began)
++	if ctx.Err() != nil {
++		return speechPart{}, "timeout"
++	}
++	if !valid {
++		return speechPart{}, "invalid_opus"
++	}
++	part.chars = utf8.RuneCountInString(text)
++	r.stats.phase = "ready"
++	return part, ""
++}
++
++func (n *Native) sendSpeech(p *nativeRequest, sid uint32, data []byte) error {
++	for len(data) > 0 {
++		if err := p.ctx.Err(); err != nil {
++			return err
++		}
++		k := min(len(data), speechChunk)
++		b := make([]byte, 4+k)
++		binary.BigEndian.PutUint32(b, sid)
++		copy(b[4:], data[:k])
++		if err := n.Server(p.ctx, websocket.MessageBinary, b); err != nil {
++			return err
++		}
++		data = data[k:]
++	}
++	return nil
++}
++
++func (n *Native) stopSpeaking(id string) {
++	n.mu.Lock()
++	defer n.mu.Unlock()
++	if p := n.speaking; p != nil && p.id != id {
++		p.superseded = true
++		p.canceled = true
++		p.cancel()
++	}
++}
++
++func (n *Native) abandonSpeech(p *nativeRequest, sid uint32) {
++	n.mu.Lock()
++	if n.streams[sid] == p {
++		delete(n.streams, sid)
++	}
++	bySDK := p.canceled && !p.superseded
++	down := sid
++	if p.streaming && p.audioStream != 0 {
++		down = p.audioStream
++	}
++	n.mu.Unlock()
++	if bySDK || n.ctx.Err() != nil {
++		return
++	}
++	m := &server.TServerMessage{Message: &server.TServerMessage_StreamControl{StreamControl: &stream.TStreamControl{
++		MessageId: p.id, StreamId: int64(down), Action: &stream.TStreamControl_Close{Close: &stream.TStreamControl_TActionClose{}},
++	}}}
++	if b, err := (wire.Frame{Server: m, Prefix: []byte("AAPI")}).Marshal(); err == nil {
++		_ = n.down(n.ctx, websocket.MessageBinary, b)
++	}
++}
++
++func (n *Native) streamAnswer(p *nativeRequest, text string, parts []string) error {
++	started := time.Now()
++	stats := &externalTimings{}
++	delivery := speechDelivery{streamed: true, expected: -1, end: "fallback"}
++	codec, err := newSegmentCodec()
++	if err != nil {
++		stats.logDelivery(p.id, p.rule, "llm", "yandex_fallback", "codec_error", true, false, started, 0, delivery)
++		return n.synthesize(p, text)
++	}
++	ctx, stop := context.WithCancel(p.ctx)
++	run := &segmentRun{tts: n.ExternalTTS, cfg: p.external, parts: parts, stats: stats, codec: codec,
++		starts: make(chan time.Time, len(parts)), ready: make(chan speechPart)}
++	joined := make(chan struct{})
++	n.mu.Lock()
++	n.speaking = p
++	n.mu.Unlock()
++	n.wg.Go(func() { defer close(joined); run.produce(ctx) })
++	sid, size, framing, sendErr := n.deliverSpeech(ctx, p, run, started, &delivery)
++	stop()
++	<-joined
++	n.mu.Lock()
++	if n.speaking == p {
++		n.speaking = nil
++	}
++	n.mu.Unlock()
++	reason := run.reason
++	switch {
++	case framing != "" && p.ctx.Err() == nil:
++		reason = framing
++	case p.ctx.Err() != nil && delivery.end != "complete":
++		delivery.end, reason = "cancelled", "canceled"
++	case sendErr != nil:
++		delivery.end, reason = "cut", "sdk_write"
++	case delivery.end == "complete":
++		reason = "ok"
++	}
++	if sid != 0 && delivery.end != "complete" && (delivery.end != "cut" || sendErr != nil) {
++		n.abandonSpeech(p, sid)
++	}
++	voice := "piper"
++	if sid == 0 {
++		voice = "yandex_fallback"
++		if delivery.end == "cancelled" {
++			voice = "none"
++		} else {
++			delivery.end = "fallback"
++		}
++	}
++	stats.logDelivery(p.id, p.rule, "llm", voice, reason, true, false, started, size, delivery)
++	if delivery.end == "cancelled" {
++		return p.ctx.Err()
++	}
++	if sid == 0 {
++		return n.synthesize(p, text)
++	}
++	return sendErr
++}
++
++func (n *Native) deliverSpeech(ctx context.Context, p *nativeRequest, run *segmentRun, started time.Time, d *speechDelivery) (sid uint32, size int, framing string, err error) {
++	pages := newSpeechPages(run.codec.skip)
++	var last []byte
++	var playEnd time.Time
++	var chars int
++	starving := false
++	timer := time.NewTimer(time.Hour)
++	defer timer.Stop()
++	estimate := func() time.Duration {
++		if chars == 0 {
++			return -1
++		}
++		total := 0
++		for _, s := range run.parts {
++			total += utf8.RuneCountInString(s)
++		}
++		return time.Duration(float64(d.played) * float64(total) / float64(chars))
++	}
++	for {
++		select {
++		case <-ctx.Done():
++			d.expected = estimate()
++			return sid, size, "", nil
++		case <-timer.C:
++			if !starving {
++				starving = true
++				d.underruns++
++			}
++			b := pages.silence()
++			if err := n.sendSpeech(p, sid, b); err != nil {
++				d.expected = estimate()
++				return sid, size, "", err
++			}
++			size += len(b)
++			now := time.Now()
++			if playEnd.Before(now) {
++				playEnd = now
++			}
++			playEnd = playEnd.Add(silenceFrames * frameDuration)
++			timer.Reset(time.Until(playEnd.Add(-speechLead)))
++		case part, ok := <-run.ready:
++			if !ok {
++				d.expected = estimate()
++				if sid == 0 || ctx.Err() != nil {
++					return sid, size, "", nil
++				}
++				d.end = "cut"
++				b := pages.cut()
++				if err := n.sendSpeech(p, sid, b); err != nil {
++					return sid, size, "", err
++				}
++				return sid, size + len(b), "", n.Server(p.ctx, websocket.MessageBinary, last)
++			}
++			if sid == 0 {
++				id, open, end, err := n.speechEnvelope(p)
++				if err != nil {
++					d.expected = -1
++					return 0, 0, "framing", nil
++				}
++				last = end
++				sid = id
++				if err := n.Server(p.ctx, websocket.MessageBinary, open); err != nil {
++					return sid, size, "", err
++				}
++			}
++			b := pages.part(part)
++			head := min(len(b), speechChunk)
++			if err := n.sendSpeech(p, sid, b[:head]); err != nil {
++				d.expected = estimate()
++				return sid, size, "", err
++			}
++			now := time.Now()
++			if !d.heard {
++				d.heard = true
++				d.first = now.Sub(started)
++			}
++			if err := n.sendSpeech(p, sid, b[head:]); err != nil {
++				d.expected = estimate()
++				return sid, size, "", err
++			}
++			size += len(b)
++			if playEnd.Before(now) {
++				playEnd = now
++			}
++			run.starts <- playEnd
++			playEnd = playEnd.Add(part.duration())
++			d.segments++
++			d.played += part.duration() - time.Duration(part.trim)*time.Second/48000
++			chars += part.chars
++			starving = false
++			if part.last {
++				d.expected = d.played
++				if err := n.Server(p.ctx, websocket.MessageBinary, last); err != nil {
++					return sid, size, "", err
++				}
++				d.end = "complete"
++				return sid, size, "", nil
++			}
++			timer.Reset(time.Until(playEnd.Add(-speechLead)))
++		}
++	}
++}
++
++func (m *externalTimings) logDelivery(req, rule, route, voice, reason string, textPresent, blocked bool, start time.Time, size int, d speechDelivery) {
++	slog.Info("external_tts", append(m.attrs(req, rule, route, voice, reason, textPresent, blocked, start, size), d.attrs()...)...)
++}
+diff --git a/internal/bridge/external_tts.go b/internal/bridge/external_tts.go
+index 3a2a32d..89cb777 100644
+--- a/internal/bridge/external_tts.go
++++ b/internal/bridge/external_tts.go
+@@ -35,12 +35,17 @@ type ExternalTTSConfig struct {
+ 	SkipRules            []string `json:"skip_rules"`
+ 	TrimLeadingSilenceMS int      `json:"trim_leading_silence_ms"`
+ 	Format               string   `json:"format"`
++	SentenceStream       bool     `json:"sentence_stream"`
++	FirstSegmentChars    int      `json:"first_segment_chars"`
++	SegmentChars         int      `json:"segment_chars"`
++	Prefetch             int      `json:"prefetch"`
+ }
+ 
+ func DefaultExternalTTSConfig() ExternalTTSConfig {
+ 	return ExternalTTSConfig{
+ 		URL: "http://127.0.0.1:18095/v1/tts", TokenFile: "/data/local/jarvis-tts/puriso.token",
+ 		TimeoutMS: 5200, MaxChars: 320, Routes: []string{"llm"}, Format: "audio/wav",
++		FirstSegmentChars: 120, SegmentChars: 240, Prefetch: 1,
+ 		SkipRules: []string{"jarvis_spotify_tv_aliases", "jarvis_local_playback", "jarvis_local_playback_bare"},
+ 	}
+ }
+@@ -65,6 +70,12 @@ func (c ExternalTTSConfig) Validate() error {
+ 	if c.ReplaceYandexTTS && c.Format != "audio/wav" {
+ 		return errors.New("replace_yandex_tts requires WAV")
+ 	}
++	if c.SentenceStream && c.Format != "audio/wav" {
++		return errors.New("sentence_stream requires WAV")
++	}
++	if c.FirstSegmentChars < 40 || c.FirstSegmentChars > 240 || c.SegmentChars < 80 || c.SegmentChars > 320 || c.Prefetch < 1 || c.Prefetch > 2 {
++		return errors.New("invalid external_tts sentence limits")
++	}
+ 	if len(c.SkipRules) > 64 {
+ 		return errors.New("too many external_tts exclusions")
+ 	}
+diff --git a/internal/bridge/native.go b/internal/bridge/native.go
+index 4514361..8ba6176 100644
+--- a/internal/bridge/native.go
++++ b/internal/bridge/native.go
+@@ -97,8 +97,16 @@ type nativeRequest struct {
+ 	streamSentDone                  bool
+ 	scChecking                      bool
+ 	scDeferred                      [][]byte
++	superseded                      bool
++}
++type voicedReply struct {
++	id       string
++	at       time.Time
++	canceled bool
+ }
+ type Native struct {
++	speaking           *nativeRequest
++	voiced             voicedReply
+ 	yVoice             ySpeechGate
+ 	ExternalTTS        *ExternalTTS
+ 	externalSerial     uint32
+@@ -205,7 +213,15 @@ func (n *Native) Client(ctx context.Context, k websocket.MessageType, data []byt
+ 		timestamps := stat.GetTimestamps()
+ 		reported := func(value string) bool { return value != "" && value != "0" }
+ 		finished := reported(timestamps.GetOnSoundPlayerEndTime()) || reported(timestamps.GetOnPlayerEnd())
+-		slog.Info("native_playback_status", "request", requestTag(stat.GetRequestMessageId()), "error_class", kind, "playback_reported", reported(timestamps.GetOnSoundPlayerBeginTime()) || reported(timestamps.GetOnPlayerBegin()), "finished_reported", finished)
++		status := []any{"request", requestTag(stat.GetRequestMessageId()), "error_class", kind, "playback_reported", reported(timestamps.GetOnSoundPlayerBeginTime()) || reported(timestamps.GetOnPlayerBegin()), "finished_reported", finished, "interruption_spotted", reported(timestamps.GetOnInterruptionPhraseSpottedTime())}
++		status = append(status, playerClock(timestamps)...)
++		n.mu.Lock()
++		voiced := n.voiced
++		n.mu.Unlock()
++		if voiced.id != "" && voiced.id == stat.GetRequestMessageId() {
++			status = append(status, "canceled", voiced.canceled, "since_ready_ms", float64(time.Since(voiced.at).Microseconds())/1000)
++		}
++		slog.Info("native_playback_status", status...)
+ 	}
+ 	var req *request.TAliceRequestProto
+ 	switch f.Kind() {
+@@ -229,6 +245,9 @@ func (n *Native) Client(ctx context.Context, k websocket.MessageType, data []byt
+ 		if id == "" {
+ 			return n.up(ctx, k, data)
+ 		}
++		if f.Kind() != "TextInput" {
++			n.stopSpeaking(id)
++		}
+ 		scope := "connection:" + n.connectionScope
+ 		if id := req.GetApplication().GetDeviceId(); id != "" {
+ 			scope = "device:" + id
+@@ -334,6 +353,9 @@ func (n *Native) Client(ctx context.Context, k websocket.MessageType, data []byt
+ 	if c := e.GetCancelRequest(); c != nil {
+ 		n.mu.Lock()
+ 		p := n.requests[c.GetRequestMessageId()]
++		if n.voiced.id != "" && n.voiced.id == c.GetRequestMessageId() {
++			n.voiced.canceled = true
++		}
+ 		ttsID := ""
+ 		if p != nil {
+ 			p.canceled = true
+@@ -589,6 +611,7 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
+ 				p.audioStream = uint32(e.Header.GetStreamId())
+ 				p.audioStarted = true
+ 			}
++			n.voiced = voicedReply{id: p.id, at: time.Now()}
+ 			slog.Info("native_tts_ready", "request", requestTag(p.id), "format", e.GetTtsSpeak().GetFormat(), "stream", e.Header.GetStreamId())
+ 		}
+ 		n.mu.Unlock()
+diff --git a/internal/bridge/playback_clock.go b/internal/bridge/playback_clock.go
+new file mode 100644
+index 0000000..ebacfd7
+--- /dev/null
++++ b/internal/bridge/playback_clock.go
+@@ -0,0 +1,32 @@
++package bridge
++
++import (
++	"strconv"
++
++	stat "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/events/request_stat"
++)
++
++func playerClock(t *stat.TRequestStat_TTimestamps) []any {
++	stamp := func(values ...string) int64 {
++		for _, s := range values {
++			if n, err := strconv.ParseInt(s, 10, 64); err == nil && n > 0 {
++				return n
++			}
++		}
++		return 0
++	}
++	first, last := stamp(t.GetOnFirstSynthesisChunkTime()), stamp(t.GetOnLastSynthesisChunkTime())
++	begin := stamp(t.GetOnSoundPlayerBeginTime(), t.GetOnPlayerBegin())
++	end := stamp(t.GetOnSoundPlayerEndTime(), t.GetOnPlayerEnd())
++	var out []any
++	if first > 0 && begin > 0 {
++		out = append(out, "player_start_after_first_chunk", begin-first)
++	}
++	if last > 0 && begin > 0 {
++		out = append(out, "player_start_after_last_chunk", begin-last)
++	}
++	if begin > 0 && end > 0 {
++		out = append(out, "player_length", end-begin)
++	}
++	return out
++}
+diff --git a/internal/bridge/playback_clock_test.go b/internal/bridge/playback_clock_test.go
+new file mode 100644
+index 0000000..4693dc0
+--- /dev/null
++++ b/internal/bridge/playback_clock_test.go
+@@ -0,0 +1,23 @@
++package bridge
++
++import (
++	"reflect"
++	"testing"
++
++	stat "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/events/request_stat"
++)
++
++func TestPlayerClockShowsStartBeforeLastChunk(t *testing.T) {
++	s := func(v string) *string { return &v }
++	got := playerClock(&stat.TRequestStat_TTimestamps{OnFirstSynthesisChunkTime: s("1000"), OnLastSynthesisChunkTime: s("9000"),
++		OnSoundPlayerBeginTime: s("1150"), OnSoundPlayerEndTime: s("12150")})
++	want := []any{"player_start_after_first_chunk", int64(150), "player_start_after_last_chunk", int64(-7850), "player_length", int64(11000)}
++	if !reflect.DeepEqual(got, want) {
++		t.Fatal(got)
++	}
++	for _, v := range []*stat.TRequestStat_TTimestamps{nil, {}, {OnSoundPlayerBeginTime: s("0"), OnSoundPlayerEndTime: s("soon")}} {
++		if got := playerClock(v); len(got) != 0 {
++			t.Fatal(got)
++		}
++	}
++}
+diff --git a/internal/bridge/yandex_speech.go b/internal/bridge/yandex_speech.go
+index 3c5459e..04a330f 100644
+--- a/internal/bridge/yandex_speech.go
++++ b/internal/bridge/yandex_speech.go
+@@ -259,17 +259,25 @@ func (n *Native) finishYLocked(h *yHold, reason string) error {
+ 	}
+ 	// Commit before the first send; a partial downstream write can never
+ 	// trigger playback of the other voice. The SDK owns cancellation.
+-	for _, v := range frames {
++	if usePiper {
++		h.metrics.played = oggDuration(h.opus)
++	}
++	for i, v := range frames {
+ 		if p.ctx.Err() != nil {
++			h.plan.report(&h.metrics, p, voice, "canceled", 0)
+ 			return nil
+ 		}
+ 		if err := n.down(p.ctx, websocket.MessageBinary, v); err != nil {
+ 			if p.ctx.Err() != nil {
++				h.plan.report(&h.metrics, p, voice, "canceled", 0)
+ 				return nil
+ 			}
+ 			h.plan.report(&h.metrics, p, voice, "sdk_write", 0)
+ 			return err
+ 		}
++		if i == 1 {
++			h.metrics.first = time.Since(h.plan.start)
++		}
+ 	}
+ 	h.plan.report(&h.metrics, p, voice, reason, size)
+ 	return nil

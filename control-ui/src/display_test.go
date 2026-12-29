@@ -461,7 +461,7 @@ func TestNodesDocument(t *testing.T) {
 	}
 	mustOK(t, json.Unmarshal(r.Data, &v))
 	expect(t, len(v.Value.Nodes) == 2 && v.Value.Nodes[1].ID == "edge-01")
-	v.Value.Nodes = append(v.Value.Nodes, nodeSpec{"edge-02", "edge-02", "Доп. сервер 02", nodeAux, []string{"tts"}, "edge-02.local", nodeProbe{"http", "http://127.0.0.1:1/healthz", 300}})
+	v.Value.Nodes = append(v.Value.Nodes, nodeSpec{"edge-02", "edge-02", "Доп. сервер 02", nodeAux, []string{"tts"}, "edge-02.local", nodeProbe{Type: "http", URL: "http://127.0.0.1:1/healthz", TimeoutMS: 300}})
 	r = h.handle(Request{Op: "save", Item: "nodes", Rev: v.Rev, Data: packedCompact(v.Value), Confirm: "save"})
 	expect(t, r.OK)
 	cfg, e := h.store.read("nodes")
@@ -549,7 +549,7 @@ func TestSlowNodeDoesNotBlock(t *testing.T) {
 	}))
 	defer s.Close()
 	c := defaultNodes()
-	c.Nodes = append(c.Nodes, nodeSpec{"edge-02", "edge-02", "Доп. сервер 02", nodeAux, []string{}, "edge-02.local", nodeProbe{"http", s.URL + "/healthz", 3000}})
+	c.Nodes = append(c.Nodes, nodeSpec{"edge-02", "edge-02", "Доп. сервер 02", nodeAux, []string{}, "edge-02.local", nodeProbe{Type: "http", URL: s.URL + "/healthz", TimeoutMS: 3000}})
 	var p prober
 	at := time.Now()
 	v := p.latest(c, 50*time.Millisecond)

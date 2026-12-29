@@ -9,8 +9,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"jarvis-router/internal/options"
 	"jarvis-router/internal/providers"
 	"jarvis-router/internal/routing"
+	"jarvis-router/internal/tools"
 )
 
 const (
@@ -64,6 +66,31 @@ func (a *App) answer(ctx context.Context, question string, probe bool) voiceResu
 			out.reply.Text = line
 			out.valid = true
 			out.skipMemory = true
+			return out
+		}
+	}
+	if !explicit && !probe && a.tools != nil && a.tools.Active() {
+		if res, handled := a.tools.HandleVoice(ctx, q, tools.VoiceContext{
+			Guest: profile.Guest.Enabled,
+			Summarize: func(sctx context.Context, system, user string) tools.SummaryResult {
+				return a.summarizeForTool(sctx, cfg, profile, system, user)
+			},
+		}); handled {
+			out.route = res.Route
+			out.provider = res.Provider
+			out.model = res.Model
+			out.status = res.HTTPStatus
+			out.firstStatus = res.HTTPStatus
+			out.calls = res.Calls
+			out.reply.promptTokens = res.PromptTokens
+			out.reply.outputTokens = res.OutputTokens
+			out.valid = res.Valid
+			out.skipMemory = true
+			out.reply.Text = spokenText(profile, sanitizeVoice(res.Text))
+			if out.reply.Text == "" {
+				out.reply.Text = unavailable
+				out.valid = false
+			}
 			return out
 		}
 	}
@@ -161,6 +188,41 @@ func (a *App) answer(ctx context.Context, question string, probe bool) voiceResu
 	default:
 		out.reply.Text = unavailable
 	}
+	return out
+}
+func (a *App) summarizeForTool(ctx context.Context, cfg Config, profile options.Config, system, user string) tools.SummaryResult {
+	out := tools.SummaryResult{Provider: providers.Primary, Model: cfg.PrimaryModel}
+	if a.client == nil || ctx.Err() != nil {
+		return out
+	}
+	req := providers.Request{
+		Provider:    providers.Primary,
+		Model:       cfg.PrimaryModel,
+		System:      system,
+		Question:    user,
+		Temperature: cfg.PrimaryTemperature,
+		MaxTokens:   cfg.PrimaryMaxTokens,
+	}
+	sub, done := context.WithTimeout(ctx, time.Duration(cfg.PrimaryTimeoutS)*time.Second)
+	defer done()
+	out.Calls = 1
+	v := a.client.Complete(sub, req)
+	out.HTTPStatus = v.HTTP
+	out.PromptTokens = v.Input
+	out.OutputTokens = v.Output
+	if sub.Err() != nil || v.Issue != "" || v.Moderated {
+		return out
+	}
+	text := sanitizeVoice(v.Text)
+	if text == "" || refusalTemplate(text) {
+		return out
+	}
+	if profile.Guest.Enabled && containsProfanity(text) {
+		out.Text = "Для гостевого режима этот ответ не подходит."
+		return out
+	}
+	out.Text = text
+	out.Valid = true
 	return out
 }
 func (a *App) chatRoute(w http.ResponseWriter, r *http.Request, messages []any, stream bool) {
