@@ -1,0 +1,478 @@
+id	expected_class	expected_route	actual_class	actual_route	actual_rule	assessment	note
+245caea7f4	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+6f7d124b6e	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+b17c5f08b5	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Управление уведомлениями или наушниками не обязательно равно управлению выводом Станции.
+e7e46db427	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+afaf8f759a	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+7094f29960	assistant	llm	local_playback	llm	jarvis_spotify_tv_aliases	label-error	Явный псевдоним или команда Spotify ошибочно размечены как обычный разговор.
+68449f8eb8	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+03154897c8	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+83183ecc7e	yandex_services	yandex	assistant	llm	jarvis_think	ambiguous	Явный способ обращения или размышления конфликтует с исполнительным интентом.
+5a58b3cbbe	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+726a858dd7	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+40bad686b7	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+a1cc82d178	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+e4b0314391	assistant	llm	yandex_services	yandex	yandex_services	rule-gap	Общий триггер служб срабатывает на цитату, пересказ, нештатную длительность или постороннее понятие.
+0012a29874	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+b298496da0	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+19535bdaa3	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+3824d86d5d	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+e3b1e0458c	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+8208650e64	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+2560fe0e40	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+3ab949352d	tv_video	llm	assistant	llm	jarvis_default	rule-gap	Уточнение, слово-паразит или порядок слов скрывает ясный интент остановки, громкости, Bluetooth или видео.
+7ec3fb51b8	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Определить, чей предыдущий ответ повторять, без истории нельзя.
+6d1bf3cf28	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+6f79135543	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+872e1ade70	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Несколько совместимых штатных запросов не обслуживаются одним маршрутом.
+453a336cc0	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+cad76f25c3	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+cf14275d88	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+c8ffe3b9e6	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+27ac50371e	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+c74c03627f	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+5462a2f886	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+5fc9202f5e	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+387dcc455f	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+b667c41fe3	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+c8042fbd16	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+9b1cb88278	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+2d808ace70	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Короткая остановка, пауза или перечисление зависят от активного обработчика.
+5fa76270bb	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+d0d2b8fed0	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Нужен контекст: наружная или комнатная величина, вопрос или сообщение, либо календарное задание.
+695377ae0c	smart_home	yandex	assistant	llm	jarvis_default	rule-gap	Распознаваемая команда бытовому прибору или запрос показаний не направляется в умный дом.
+2fc2fa07c6	assistant	llm	yandex_services	yandex	yandex_services	rule-gap	Общий триггер служб срабатывает на цитату, пересказ, нештатную длительность или постороннее понятие.
+55801c5ecb	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+8f268449ec	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+7f8acba63e	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+1adff6e23a	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Определить, чей предыдущий ответ повторять, без истории нельзя.
+3aafa4ac7c	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+a6f52c08db	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+7c795d6014	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+757de2aadc	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+b36f6f883b	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+83bab38c86	smart_home	yandex	assistant	llm	jarvis_default	rule-gap	Распознаваемая команда бытовому прибору или запрос показаний не направляется в умный дом.
+7b8f692ff4	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+f20ca907ef	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+cd54d350af	yandex_services	yandex	smart_home	yandex	yandex_smart_home	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+41622c06af	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+ff920ecf4d	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+430fe79ace	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+c58fe0c6d4	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+16b7a53f94	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+ca2473f1d8	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+ea82ed8148	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Определить, чей предыдущий ответ повторять, без истории нельзя.
+a1b9b0b12e	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+c9133f269e	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+6b0b82cd4f	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+ef3506a0a9	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+2b8247afa9	smart_home	yandex	assistant	llm	jarvis_default	rule-gap	Распознаваемая команда бытовому прибору или запрос показаний не направляется в умный дом.
+09b75a44fd	yandex_services	yandex	smart_home	yandex	yandex_smart_home	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+4e01f3c28f	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+38afa6fe86	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Определить, чей предыдущий ответ повторять, без истории нельзя.
+b9e804e9dd	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+2772b40921	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+50350595ed	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+94b9cc0085	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+6a02efc703	bluetooth	yandex	assistant	llm	jarvis_default	ambiguous	Управление уведомлениями или наушниками не обязательно равно управлению выводом Станции.
+a31319de1e	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+b3d481e7cf	assistant	llm	yandex_services	yandex	yandex_services	rule-gap	Общий триггер служб срабатывает на цитату, пересказ, нештатную длительность или постороннее понятие.
+bba8e99217	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Несколько совместимых штатных запросов не обслуживаются одним маршрутом.
+ffc4634602	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Нужен контекст: наружная или комнатная величина, вопрос или сообщение, либо календарное задание.
+84ade974aa	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+9105e315be	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+e49621d4ee	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+3a76309dca	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Неполный ASR-фрагмент не доказывает, что нужно выполнять действие.
+6d150fce9f	bluetooth	yandex	assistant	llm	jarvis_default	rule-gap	Уточнение, слово-паразит или порядок слов скрывает ясный интент остановки, громкости, Bluetooth или видео.
+c43ed8caf8	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+04e5d3668f	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+265ab10bd1	assistant	llm	tv_video	llm	smarttube_voice	ambiguous	Статус может относиться к воспроизведению на Станции или к доступности сервиса.
+4026f84036	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+d93c7d53c7	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+63f095c176	local_playback	llm	assistant	llm	jarvis_default	ambiguous	Для адресного воспроизведения нужен известный выход или источник.
+f34742eb1d	yandex_services	yandex	assistant	llm	ask_llm_slysh	ambiguous	Явный способ обращения или размышления конфликтует с исполнительным интентом.
+c55cdc5ad3	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+07ed050e95	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+d02ab21d14	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+86e7797466	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+fc8a5156e5	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+670d831841	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+8f5030efb5	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+994346983d	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+c62a182b7f	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+1efa0bf932	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+1e87efcf59	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+1bf4ee3fce	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Пропущен естественный запрос запустить отсчёт или разбудить в заданное время.
+d2665c51dd	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+91bc439d8c	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+2995a199ed	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Определить, чей предыдущий ответ повторять, без истории нельзя.
+4c595c5996	assistant	llm	yandex_services	yandex	yandex_services	rule-gap	Объяснение или диагностику ошибочно перехватывает слово о штатной службе.
+12ab6e4789	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+e6e18db508	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+d865209d07	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+3ea1f915a3	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+1e0868a0a9	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+518c26070f	local_playback	llm	assistant	llm	jarvis_default	ambiguous	Для адресного воспроизведения нужен известный выход или источник.
+e817172dde	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+effb1929fa	local_playback	llm	assistant	llm	jarvis_default	ambiguous	Для адресного воспроизведения нужен известный выход или источник.
+6c0f6405b3	smart_home	yandex	assistant	llm	jarvis_default	rule-gap	Распознаваемая команда бытовому прибору или запрос показаний не направляется в умный дом.
+4515306713	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+f91af32277	assistant	llm	yandex_services	yandex	yandex_services	rule-gap	Объяснение или диагностику ошибочно перехватывает слово о штатной службе.
+eddd5baf3a	yandex_services	yandex	smart_home	yandex	yandex_smart_home	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+5080af0411	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+08d9ec3b27	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+9c69bfa2cb	assistant	llm	yandex_services	yandex	yandex_services	rule-gap	Объяснение или диагностику ошибочно перехватывает слово о штатной службе.
+a1fe11ce9d	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+ee6149fa5b	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+05e8480aa4	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+6cb0ee2eb0	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+0a3a8dfc9e	assistant	llm	yandex_services	yandex	yandex_services	rule-gap	Общий триггер служб срабатывает на цитату, пересказ, нештатную длительность или постороннее понятие.
+fee28c1ee4	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+ffc6f4ee14	local_playback	llm	assistant	llm	jarvis_default	ambiguous	Короткая остановка, пауза или перечисление зависят от активного обработчика.
+65aed089d9	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+13de8bdba4	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+67622c1160	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+b897a2dfb2	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+afc16fc54d	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+494cac5bd7	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Операция публикации или неявная ссылка на список требует контекста и разрешённой функции.
+5d1f22685e	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+4001187f59	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+122bbbbb20	repeat	yandex	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+ae28cf3eef	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+87461f5b50	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+8d230b5e55	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+2c43b41a79	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+8b3afcf45c	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+9e6e6ac65e	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+576b9483b3	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+2413058b4b	local_playback	llm	assistant	llm	jarvis_default	ambiguous	Для адресного воспроизведения нужен известный выход или источник.
+70aaef9ed2	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+9982565037	repeat	yandex	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+b54c754b00	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+a824b4887f	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+20a788cff5	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+292e74b8e9	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Время отсчёта или подъёма не задано либо зависит от предыдущего будильника.
+19d4e340cb	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+f7d425b462	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+878aa4ba20	tv_video	llm	assistant	llm	jarvis_default	ambiguous	Для адресного воспроизведения нужен известный выход или источник.
+b392ecd7ea	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+d1e37f4038	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+16814d6ff1	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+84f4e97fa0	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+a6ac08f445	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+3be8155532	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Нужен контекст: наружная или комнатная величина, вопрос или сообщение, либо календарное задание.
+cd4d186d39	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+68b62292eb	bluetooth	yandex	assistant	llm	jarvis_default	rule-gap	Уточнение, слово-паразит или порядок слов скрывает ясный интент остановки, громкости, Bluetooth или видео.
+7af3363006	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Неполный ASR-фрагмент не доказывает, что нужно выполнять действие.
+fc6d08a9f1	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+3d1fb860e3	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Короткая остановка, пауза или перечисление зависят от активного обработчика.
+717529199e	assistant	llm	local_playback	llm	jarvis_spotify_tv_aliases	label-error	Явный псевдоним или команда Spotify ошибочно размечены как обычный разговор.
+768af630fc	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+173a013707	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Уточнение, слово-паразит или порядок слов скрывает ясный интент остановки, громкости, Bluetooth или видео.
+ead8d91d60	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+f5fcd754ec	yandex_services	yandex	smart_home	yandex	yandex_smart_home	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+5d32f8a8c5	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+21d3c42861	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+8da71eb32e	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+f776eb1f7f	tv_video	llm	assistant	llm	jarvis_default	rule-gap	Уточнение, слово-паразит или порядок слов скрывает ясный интент остановки, громкости, Bluetooth или видео.
+160623aab1	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+fd84fa770d	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+91ec38c156	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+b939386545	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+da82aac73b	tv_video	llm	assistant	llm	jarvis_default	rule-gap	Уточнение, слово-паразит или порядок слов скрывает ясный интент остановки, громкости, Bluetooth или видео.
+eda2d79656	local_playback	llm	assistant	llm	jarvis_default	ambiguous	Короткая остановка, пауза или перечисление зависят от активного обработчика.
+f4df0b6ef5	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+afd5ebe8c1	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+eac14b6847	assistant	llm	yandex_services	yandex	yandex_services	rule-gap	Общий триггер служб срабатывает на цитату, пересказ, нештатную длительность или постороннее понятие.
+3d0a40abdd	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Неполный ASR-фрагмент не доказывает, что нужно выполнять действие.
+a6620a6dab	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+ca9450ac47	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+992dec9ae5	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+347b81dc12	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+2d64514869	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Время отсчёта или подъёма не задано либо зависит от предыдущего будильника.
+a090d820e8	local_playback	llm	assistant	llm	jarvis_default	ambiguous	Для адресного воспроизведения нужен известный выход или источник.
+6a04b4b264	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+ff224f79aa	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Неполный ASR-фрагмент не доказывает, что нужно выполнять действие.
+a1acb3cff4	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+88cee08e3a	tv_video	llm	assistant	llm	jarvis_default	ambiguous	Неполный ASR-фрагмент не доказывает, что нужно выполнять действие.
+4721e3e8a9	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Несколько совместимых штатных запросов не обслуживаются одним маршрутом.
+0192a1dfee	assistant	llm	yandex_services	yandex	yandex_services	rule-gap	Общий триггер служб срабатывает на цитату, пересказ, нештатную длительность или постороннее понятие.
+c8eb41c278	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Нужен контекст: наружная или комнатная величина, вопрос или сообщение, либо календарное задание.
+3a779b11f2	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+4c964b9a94	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+f29c855c83	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Неполный ASR-фрагмент не доказывает, что нужно выполнять действие.
+63941f6c4d	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+0b66ca021e	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+c6624aee7c	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+47babb2c1f	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+d9c3f2ded3	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+8a51119a5c	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+a2944fb871	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Определить, чей предыдущий ответ повторять, без истории нельзя.
+bf1afbcd27	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+5c0996e347	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+56de16e77f	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+0355098e66	bluetooth	yandex	assistant	llm	jarvis_default	rule-gap	Уточнение, слово-паразит или порядок слов скрывает ясный интент остановки, громкости, Bluetooth или видео.
+830c13c6a8	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+e97a576d0e	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+06d488c8f3	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Нужен контекст: наружная или комнатная величина, вопрос или сообщение, либо календарное задание.
+3ae9f65213	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Неполный ASR-фрагмент не доказывает, что нужно выполнять действие.
+5e71a67eae	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+5cc58c43b6	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+d0917ced1d	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+cd5750bb0d	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Определить, чей предыдущий ответ повторять, без истории нельзя.
+1a75f5c6d8	local_playback	llm	assistant	llm	jarvis_default	ambiguous	Для адресного воспроизведения нужен известный выход или источник.
+814b086a34	local_playback	llm	assistant	llm	jarvis_default	ambiguous	Неполный ASR-фрагмент не доказывает, что нужно выполнять действие.
+09de06a845	smart_home	yandex	assistant	llm	jarvis_default	rule-gap	Распознаваемая команда бытовому прибору или запрос показаний не направляется в умный дом.
+7680470786	local_playback	llm	assistant	llm	jarvis_default	ambiguous	Неполный ASR-фрагмент не доказывает, что нужно выполнять действие.
+e30dfe9d36	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Время отсчёта или подъёма не задано либо зависит от предыдущего будильника.
+3f89d4d4e9	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+55bd1b4260	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+3671cf52b2	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Операция публикации или неявная ссылка на список требует контекста и разрешённой функции.
+3adb0ac710	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Определить, чей предыдущий ответ повторять, без истории нельзя.
+74cc878659	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+f42e3a7b63	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Пропущен естественный запрос запустить отсчёт или разбудить в заданное время.
+e8595cec75	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+b34c42911b	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+7e285b53ea	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+735fb0af4b	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+54fa0de925	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+6d06b2dcf6	yandex_services	yandex	smart_home	yandex	yandex_smart_home	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+56f5f499ea	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+48c94ede00	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+99864901b4	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+083dcde8d0	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Уточнение, слово-паразит или порядок слов скрывает ясный интент остановки, громкости, Bluetooth или видео.
+39fb086a6c	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+f935f94c93	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+86814ec878	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+562b8e50f5	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+947873addf	smart_home	yandex	assistant	llm	jarvis_default	rule-gap	Распознаваемая команда бытовому прибору или запрос показаний не направляется в умный дом.
+83435222c0	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+1f84f87ff5	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+685f9d4533	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+9be46d42dd	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+d72ae92e47	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+cab8935381	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+b3d4ee505b	assistant	llm	yandex_services	yandex	yandex_services	rule-gap	Объяснение или диагностику ошибочно перехватывает слово о штатной службе.
+509d2c9c24	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+b1a9442a27	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+528fded10a	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+8be15544a3	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Время отсчёта или подъёма не задано либо зависит от предыдущего будильника.
+5f35dacf52	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+ee05fc6071	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+484cde93a1	assistant	llm	yandex_services	yandex	yandex_services	rule-gap	Объяснение или диагностику ошибочно перехватывает слово о штатной службе.
+5763a6ef75	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Определить, чей предыдущий ответ повторять, без истории нельзя.
+1e6807acf7	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+caa867a6cf	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+58f86a428e	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+37792f2cb3	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Определить, чей предыдущий ответ повторять, без истории нельзя.
+f7399bbe61	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+fa7ffd874d	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+16f97c3730	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+b8f26878a1	bluetooth	yandex	assistant	llm	jarvis_default	ambiguous	Неполный ASR-фрагмент не доказывает, что нужно выполнять действие.
+4bdc852877	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+785cfe80e4	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+bc4e089852	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+79772a7beb	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+f470a7bff9	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+c372dd144b	smart_home	yandex	assistant	llm	jarvis_default	rule-gap	Распознаваемая команда бытовому прибору или запрос показаний не направляется в умный дом.
+07556c8d5a	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+edbf3b9994	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+2c6b289f2d	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+767750c731	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Определить, чей предыдущий ответ повторять, без истории нельзя.
+75b93a42c7	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+c3368c7e8d	local_playback	llm	assistant	llm	ask_llm_slysh	ambiguous	Явный способ обращения или размышления конфликтует с исполнительным интентом.
+43c413fed1	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+b3afa1bf4f	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Уточнение, слово-паразит или порядок слов скрывает ясный интент остановки, громкости, Bluetooth или видео.
+c3d62a6bd1	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+bf47c74a48	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+ba458c32c7	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+b5482378d7	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+a4cdf744a3	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+4c84c02147	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+1b30449cea	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+c1aae6764b	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+f46881e7ce	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+6e58336284	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+585d441fb5	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+582683e3d3	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+8327839229	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Неполный ASR-фрагмент не доказывает, что нужно выполнять действие.
+1fa6e4046d	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Определить, чей предыдущий ответ повторять, без истории нельзя.
+a61b7d0203	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+e1cf9f817b	assistant	llm	local_playback	llm	jarvis_spotify_tv_aliases	label-error	Явный псевдоним или команда Spotify ошибочно размечены как обычный разговор.
+e8f0a42eb2	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+e3d1a42e2f	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+2f8cca2267	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+f427237566	assistant	llm	yandex_services	yandex	yandex_services	rule-gap	Объяснение или диагностику ошибочно перехватывает слово о штатной службе.
+73b7a5d430	local_playback	llm	assistant	llm	jarvis_default	ambiguous	Неполный ASR-фрагмент не доказывает, что нужно выполнять действие.
+384107a395	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Определить, чей предыдущий ответ повторять, без истории нельзя.
+d785f31c84	yandex_services	yandex	smart_home	yandex	yandex_smart_home	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+547f716ebd	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+b330458645	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+b8194ce582	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Несколько совместимых штатных запросов не обслуживаются одним маршрутом.
+0d2d6bdac5	smart_home	yandex	assistant	llm	ask_llm_slysh	ambiguous	Явный способ обращения или размышления конфликтует с исполнительным интентом.
+fca6841a62	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+3f26980a1e	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+0b71ae5efe	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+2f881742bd	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+7aec51e790	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+fc91ffe0b2	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+2eccf9a204	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+8a82bb847b	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+bbdb6a55a1	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+26a2afad95	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+b63cfb5d6b	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+974cb31c0a	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+07d25b5d6a	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+d8d5b33f63	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+b900093ed4	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+0f4ca8c26a	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+11b6b5f8df	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Пропущен естественный запрос запустить отсчёт или разбудить в заданное время.
+e75099f014	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Уточнение, слово-паразит или порядок слов скрывает ясный интент остановки, громкости, Bluetooth или видео.
+7a66e1dd23	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+c9c54b4f79	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Определить, чей предыдущий ответ повторять, без истории нельзя.
+c15f015380	assistant	llm	local_playback	llm	jarvis_spotify_tv_aliases	label-error	Явный псевдоним или команда Spotify ошибочно размечены как обычный разговор.
+d5896cd86a	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+99c7b37054	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+ca001f7769	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+0068f20b0c	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+fe0e081867	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+b9989948e9	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+b909ca5f11	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+68c60b4052	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+f1c300d124	local_playback	llm	assistant	llm	jarvis_default	ambiguous	Для адресного воспроизведения нужен известный выход или источник.
+01d9fe62cb	yandex_services	yandex	smart_home	yandex	yandex_smart_home	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+d7079b909d	assistant	llm	yandex_services	yandex	yandex_services	rule-gap	Объяснение или диагностику ошибочно перехватывает слово о штатной службе.
+a2766b7d2b	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Уточнение, слово-паразит или порядок слов скрывает ясный интент остановки, громкости, Bluetooth или видео.
+f8a3d1516f	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Уточнение, слово-паразит или порядок слов скрывает ясный интент остановки, громкости, Bluetooth или видео.
+9c0f847943	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+669c2e2667	local_playback	llm	assistant	llm	jarvis_default	ambiguous	Для адресного воспроизведения нужен известный выход или источник.
+f412dba278	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+13c9fcf71e	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+148a029415	assistant	llm	yandex_services	yandex	yandex_services	rule-gap	Общий триггер служб срабатывает на цитату, пересказ, нештатную длительность или постороннее понятие.
+e5f9d46e01	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+e98b2e9fbc	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+d43624caaf	smart_home	yandex	assistant	llm	jarvis_default	rule-gap	Распознаваемая команда бытовому прибору или запрос показаний не направляется в умный дом.
+89487838bc	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+94b340e8f5	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+32ff6caf7b	yandex_services	yandex	smart_home	yandex	yandex_smart_home	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+4de96b7148	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+ea32b26a99	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+72491495a2	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Пропущен естественный запрос запустить отсчёт или разбудить в заданное время.
+833e6acaae	assistant	llm	tv_video	llm	smarttube_voice	rule-gap	Явный браузерный запрос ошибочно направлен в телевизионный обработчик.
+37137b18b1	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+e516445888	assistant	llm	yandex_services	yandex	yandex_services	ambiguous	Фраза может задавать параметр сессии, а не создавать штатный таймер.
+10149ed001	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+a4fc065c8e	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+135fec7634	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+097cb07260	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+467caf1b11	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+3c0df7b544	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+377d1f8767	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+4946090a8c	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+f10695568b	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Уточнение, слово-паразит или порядок слов скрывает ясный интент остановки, громкости, Bluetooth или видео.
+a87efb80cb	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+9404de6be0	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+184041224a	yandex_services	yandex	smart_home	yandex	yandex_smart_home	ambiguous	Нужен контекст: наружная или комнатная величина, вопрос или сообщение, либо календарное задание.
+b12156756b	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+c113fdc2e0	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+0b22472549	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+6b5b487f0c	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+cf4c2d5ad2	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Несколько совместимых штатных запросов не обслуживаются одним маршрутом.
+a675b5acbf	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Время отсчёта или подъёма не задано либо зависит от предыдущего будильника.
+1e3b460e20	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+568ff592ae	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+32707ccd8c	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+6c62b3ed21	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+41315d7b6c	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+4cd8b83f6d	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+720849aecf	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+08873e96d6	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+7497efa978	assistant	llm	local_playback	llm	jarvis_spotify_tv_aliases	label-error	Явный псевдоним или команда Spotify ошибочно размечены как обычный разговор.
+47e90da01d	assistant	llm	yandex_services	yandex	yandex_services	rule-gap	Общий триггер служб срабатывает на цитату, пересказ, нештатную длительность или постороннее понятие.
+beef7ea0c3	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+8b5fe2867e	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+e4847d62af	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+aa91b4b9a3	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+7bc44f524c	assistant	llm	yandex_services	yandex	yandex_services	rule-gap	Объяснение или диагностику ошибочно перехватывает слово о штатной службе.
+702db24a07	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+2e8b9956a6	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+790f0af7c4	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+cc2df3829a	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+e5bf80eb1b	yandex_services	yandex	local_playback	llm	jarvis_spotify_tv_aliases	ambiguous	Короткая остановка, пауза или перечисление зависят от активного обработчика.
+bcf35a1e48	tv_video	llm	assistant	llm	jarvis_default	ambiguous	Неполный ASR-фрагмент не доказывает, что нужно выполнять действие.
+8688c6b61f	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+d343cd85cc	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+7ed7d7b6ae	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+53f0a7a606	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Нужен контекст: наружная или комнатная величина, вопрос или сообщение, либо календарное задание.
+4042a840be	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Операция публикации или неявная ссылка на список требует контекста и разрешённой функции.
+00f733e88e	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Определить, чей предыдущий ответ повторять, без истории нельзя.
+fd4c37ff3b	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+9bb541e3b2	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+9d818bf8d5	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+7d26c2c393	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Операция публикации или неявная ссылка на список требует контекста и разрешённой функции.
+334de8fd9a	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+ea3869a7eb	local_playback	llm	assistant	llm	jarvis_default	ambiguous	Для адресного воспроизведения нужен известный выход или источник.
+88029b1c82	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+c24910ba98	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+54660f916b	smart_home	yandex	assistant	llm	jarvis_default	rule-gap	Распознаваемая команда бытовому прибору или запрос показаний не направляется в умный дом.
+03f52c5c0c	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+0f12539c04	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+f07a2f3ffb	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+79a003d32f	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+e6da6bc6f2	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+606b8df008	yandex_services	yandex	smart_home	yandex	yandex_smart_home	label-error	Явная команда включения света отнесена к штатным справочным службам, а не умному дому.
+3a1842d2f2	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+2a5d3c33e5	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+0263a1e105	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+bb331b58e7	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+61809a35e2	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Неполный ASR-фрагмент не доказывает, что нужно выполнять действие.
+63db7462f6	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Нужен контекст: наружная или комнатная величина, вопрос или сообщение, либо календарное задание.
+9d1582d454	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Операция публикации или неявная ссылка на список требует контекста и разрешённой функции.
+e10c68cb5f	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Уточнение, слово-паразит или порядок слов скрывает ясный интент остановки, громкости, Bluetooth или видео.
+a8b0fc2edc	assistant	llm	yandex_services	yandex	yandex_services	rule-gap	Общий триггер служб срабатывает на цитату, пересказ, нештатную длительность или постороннее понятие.
+8ae86c7401	smart_home	yandex	assistant	llm	ask_llm_podskazhi	ambiguous	Явный способ обращения или размышления конфликтует с исполнительным интентом.
+8b32884291	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+4629aa174b	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Определить, чей предыдущий ответ повторять, без истории нельзя.
+9523e58e08	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+a817699283	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+542d90292b	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+280d1b80f5	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+ea24ca6d7f	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+43cb0d3744	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+64c32d12e5	assistant	llm	yandex_services	yandex	yandex_services	rule-gap	Общий триггер служб срабатывает на цитату, пересказ, нештатную длительность или постороннее понятие.
+3d0336a55c	local_playback	llm	assistant	llm	jarvis_default	ambiguous	Для адресного воспроизведения нужен известный выход или источник.
+e7454b8506	smart_home	yandex	assistant	llm	jarvis_default	rule-gap	Распознаваемая команда бытовому прибору или запрос показаний не направляется в умный дом.
+d6d6c0cf30	local_playback	llm	assistant	llm	jarvis_default	ambiguous	Для адресного воспроизведения нужен известный выход или источник.
+df2bed2f5a	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+b6bf34e89c	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+c8a5f8589e	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Нужен контекст: наружная или комнатная величина, вопрос или сообщение, либо календарное задание.
+660428bf77	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+7662ad7437	local_playback	llm	assistant	llm	jarvis_default	ambiguous	Для адресного воспроизведения нужен известный выход или источник.
+e942581bff	yandex_services	yandex	smart_home	yandex	yandex_smart_home	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+b72dc219c8	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+36845e8a6e	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+5a7804c4ce	assistant	llm	yandex_services	yandex	yandex_services	rule-gap	Общий триггер служб срабатывает на цитату, пересказ, нештатную длительность или постороннее понятие.
+1592f5c565	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+27e7048283	assistant	llm	local_playback	llm	jarvis_spotify_tv_aliases	label-error	Явный псевдоним или команда Spotify ошибочно размечены как обычный разговор.
+19d34de5b1	assistant	llm	yandex_services	yandex	yandex_services	rule-gap	Общий триггер служб срабатывает на цитату, пересказ, нештатную длительность или постороннее понятие.
+8bf801c4da	assistant	llm	yandex_services	yandex	yandex_services	rule-gap	Общий триггер служб срабатывает на цитату, пересказ, нештатную длительность или постороннее понятие.
+a026441863	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Определить, чей предыдущий ответ повторять, без истории нельзя.
+dd814eb313	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Справочный запрос о погоде, валюте, пробках, дате или времени не распознан.
+99b7fe852d	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+09429f6529	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Неполный ASR-фрагмент не доказывает, что нужно выполнять действие.
+0c70b16c33	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+096766e5b1	assistant	llm	yandex_services	yandex	yandex_services	rule-gap	Объяснение или диагностику ошибочно перехватывает слово о штатной службе.
+72208f60b5	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+b4c11184a3	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+7ce26d6103	yandex_services	yandex	assistant	llm	jarvis_default	ambiguous	Операция публикации или неявная ссылка на список требует контекста и разрешённой функции.
+a83e3a6403	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+d407ff74d0	assistant	llm	smart_home	yandex	yandex_smart_home	rule-gap	Разговор о свете, приборе или величине ошибочно принят за команду или запрос состояния дома.
+3f66125180	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+b52566d8b3	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+4ccd178c8d	repeat	yandex	assistant	llm	jarvis_default	policy-ambiguity	Озвучка заданного материала без явного повтора: граница класса неоднозначно задана в исходной политике.
+8bac485669	local_playback	llm	assistant	llm	jarvis_default	ambiguous	Явный способ обращения или размышления конфликтует с исполнительным интентом.
+8abf818a29	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+6460169193	assistant	llm	yandex_services	yandex	yandex_services	rule-gap	Объяснение или диагностику ошибочно перехватывает слово о штатной службе.
+70aa9f461e	local_playback	llm	assistant	llm	jarvis_default	rule-gap	Распознаваемая музыкальная команда или запрос плеера уходит в обычный ответ.
+1893ad5fb1	yandex_services	yandex	assistant	llm	jarvis_default	rule-gap	Естественная форма чтения, добавления или изменения явно названного списка покупок не распознана.
+c9bc5de136	assistant	llm	yandex_services	yandex	yandex_services	rule-gap	Объяснение или диагностику ошибочно перехватывает слово о штатной службе.

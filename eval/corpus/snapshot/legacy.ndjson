@@ -1,0 +1,279 @@
+{"id":"base-0001","group":"phrfalse","text":"который сейчас час","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0002","group":"phrfalse","text":"сколько время","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0003","group":"phrfalse","text":"сколько времени","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0004","group":"phrfalse","text":"какая сегодня дата","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0005","group":"phrfalse","text":"какой день недели","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0006","group":"phrfalse","text":"сколько времени в Токио","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0007","group":"phrfalse","text":"какая дата","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0008","group":"phrfalse","text":"поставь будильник на 7 утра","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0009","group":"phrfalse","text":"разбуди меня в 8","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0010","group":"phrfalse","text":"разбуди через полчаса","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0011","group":"phrfalse","text":"какие у меня будильники","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0012","group":"phrfalse","text":"отмени будильник","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0013","group":"phrfalse","text":"сколько сейчас времени","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0014","group":"phrfalse","text":"удали все будильники","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0015","group":"phrfalse","text":"перенеси будильник на 9","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0016","group":"phrfalse","text":"хватит","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0017","group":"phrfalse","text":"поставь таймер на 5 минут","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0018","group":"phrfalse","text":"засеки 10 минут","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0019","group":"phrfalse","text":"сколько осталось на таймере","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0020","group":"phrfalse","text":"останови таймер","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0021","group":"phrfalse","text":"назови текущее время","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0022","group":"phrfalse","text":"отмени таймер","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0023","group":"phrfalse","text":"удали таймер","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0024","group":"phrfalse","text":"таймер на паузу","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0025","group":"phrfalse","text":"напомни через час выпить воды","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0026","group":"phrfalse","text":"напомни завтра в 10 позвонить маме","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0027","group":"phrfalse","text":"какие у меня напоминания","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0028","group":"phrfalse","text":"удали напоминание","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0029","group":"phrfalse","text":"отмени напоминание","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0030","group":"phrfalse","text":"добавь в список покупок молоко","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0031","group":"phrfalse","text":"что в списке покупок","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0032","group":"phrfalse","text":"какая погода","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0033","group":"phrfalse","text":"что на улице","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0034","group":"phrfalse","text":"будет ли дождь","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0035","group":"phrfalse","text":"прогноз погоды на завтра","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0036","group":"phrfalse","text":"какая температура","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0037","group":"phrfalse","text":"курс доллара","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0038","group":"phrfalse","text":"сколько пробки","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0039","group":"phrfalse","text":"громче","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0040","group":"phrfalse","text":"тише","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0041","group":"phrfalse","text":"погромче","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0042","group":"phrfalse","text":"потише","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0043","group":"phrfalse","text":"громкость на 5","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0044","group":"phrfalse","text":"громкость 40 процентов","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0045","group":"phrfalse","text":"выключи звук","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0046","group":"phrfalse","text":"без звука","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0047","group":"phrfalse","text":"повтори что сказала","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0048","group":"phrfalse","text":"перестань","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0049","group":"phrfalse","text":"подумай, который сейчас час","expect":{"rule":"jarvis_think","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0050","group":"phrfalse","text":"подумай, какая погода","expect":{"rule":"jarvis_think","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0051","group":"phrfalse","text":"не включай музыку","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0052","group":"phrfalse","text":"кто такой диджей","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0053","group":"phrfalse","text":"кто говорит громче","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0054","group":"phrfalse","text":"стоп","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0055","group":"phrfalse","text":"дальше","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0056","group":"phrfalse","text":"назад","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0057","group":"phrfalse","text":"пауза","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0060","group":"phrtrue","text":"Джарвис, который сейчас час!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0064","group":"phrtrue","text":"Джарвис, сколько время!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0068","group":"phrtrue","text":"Джарвис, сколько времени!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0072","group":"phrtrue","text":"Джарвис, какая сегодня дата!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0076","group":"phrtrue","text":"Джарвис, какой день недели!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0080","group":"phrtrue","text":"Джарвис, сколько времени в Токио!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0084","group":"phrtrue","text":"Джарвис, какая дата!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0088","group":"phrtrue","text":"Джарвис, поставь будильник на 7 утра!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0092","group":"phrtrue","text":"Джарвис, разбуди меня в 8!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0096","group":"phrtrue","text":"Джарвис, разбуди через полчаса!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0100","group":"phrtrue","text":"Джарвис, какие у меня будильники!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0104","group":"phrtrue","text":"Джарвис, отмени будильник!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0108","group":"phrtrue","text":"Джарвис, сколько сейчас времени!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0112","group":"phrtrue","text":"Джарвис, удали все будильники!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0116","group":"phrtrue","text":"Джарвис, перенеси будильник на 9!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0120","group":"phrtrue","text":"Джарвис, хватит!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0124","group":"phrtrue","text":"Джарвис, поставь таймер на 5 минут!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0128","group":"phrtrue","text":"Джарвис, засеки 10 минут!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0132","group":"phrtrue","text":"Джарвис, сколько осталось на таймере!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0136","group":"phrtrue","text":"Джарвис, останови таймер!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0140","group":"phrtrue","text":"Джарвис, назови текущее время!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0144","group":"phrtrue","text":"Джарвис, отмени таймер!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0148","group":"phrtrue","text":"Джарвис, удали таймер!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0152","group":"phrtrue","text":"Джарвис, таймер на паузу!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0156","group":"phrtrue","text":"Джарвис, напомни через час выпить воды!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0160","group":"phrtrue","text":"Джарвис, напомни завтра в 10 позвонить маме!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0164","group":"phrtrue","text":"Джарвис, какие у меня напоминания!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0168","group":"phrtrue","text":"Джарвис, удали напоминание!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0172","group":"phrtrue","text":"Джарвис, отмени напоминание!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0176","group":"phrtrue","text":"Джарвис, добавь в список покупок молоко!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0180","group":"phrtrue","text":"Джарвис, что в списке покупок!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0184","group":"phrtrue","text":"Джарвис, какая погода!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0188","group":"phrtrue","text":"Джарвис, что на улице!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0192","group":"phrtrue","text":"Джарвис, будет ли дождь!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0196","group":"phrtrue","text":"Джарвис, прогноз погоды на завтра!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0200","group":"phrtrue","text":"Джарвис, какая температура!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0204","group":"phrtrue","text":"Джарвис, курс доллара!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0208","group":"phrtrue","text":"Джарвис, сколько пробки!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0212","group":"phrtrue","text":"Джарвис, громче!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0216","group":"phrtrue","text":"Джарвис, тише!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0220","group":"phrtrue","text":"Джарвис, погромче!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0224","group":"phrtrue","text":"Джарвис, потише!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0228","group":"phrtrue","text":"Джарвис, громкость на 5!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0232","group":"phrtrue","text":"Джарвис, громкость 40 процентов!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0236","group":"phrtrue","text":"Джарвис, выключи звук!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0240","group":"phrtrue","text":"Джарвис, без звука!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0244","group":"phrtrue","text":"Джарвис, повтори что сказала!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0248","group":"phrtrue","text":"Джарвис, перестань!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0252","group":"phrtrue","text":"Джарвис, подумай, который сейчас час!","expect":{"rule":"jarvis_think","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0256","group":"phrtrue","text":"Джарвис, подумай, какая погода!","expect":{"rule":"jarvis_think","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0260","group":"phrtrue","text":"Джарвис, не включай музыку!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0264","group":"phrtrue","text":"Джарвис, кто такой диджей!","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0268","group":"phrtrue","text":"Джарвис, кто говорит громче!","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0272","group":"phrtrue","text":"Джарвис, стоп!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0276","group":"phrtrue","text":"Джарвис, дальше!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0280","group":"phrtrue","text":"Джарвис, назад!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0284","group":"phrtrue","text":"Джарвис, пауза!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0298","group":"extraAssesstrue","text":"стоп таймер","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0300","group":"extraAssesstrue","text":"Джарвис, стоп таймер!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0302","group":"extraAssesstrue","text":"стоп будильник","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0304","group":"extraAssesstrue","text":"Джарвис, стоп будильник!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0306","group":"extraAssesstrue","text":"поставь таймер на паузу","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0308","group":"extraAssesstrue","text":"Джарвис, поставь таймер на паузу!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0310","group":"extraAssesstrue","text":"отмени все таймеры","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0312","group":"extraAssesstrue","text":"Джарвис, отмени все таймеры!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0314","group":"extraAssesstrue","text":"засеки пять минут","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0316","group":"extraAssesstrue","text":"Джарвис, засеки пять минут!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0318","group":"extraAssesstrue","text":"разбуди меня в восемь","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0320","group":"extraAssesstrue","text":"Джарвис, разбуди меня в восемь!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0326","group":"extraAssesstrue","text":"добавь в список покупок хлеб и молоко","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0328","group":"extraAssesstrue","text":"Джарвис, добавь в список покупок хлеб и молоко!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0334","group":"extraAssesstrue","text":"включи ди-джея","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0336","group":"extraAssesstrue","text":"Джарвис, включи ди-джея!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0338","group":"extraAssesstrue","text":"дневной плейлист","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0340","group":"extraAssesstrue","text":"Джарвис, дневной плейлист!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0342","group":"extraAssesstrue","text":"включи любимые треки","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0344","group":"extraAssesstrue","text":"Джарвис, включи любимые треки!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0346","group":"extraAssesstrue","text":"любимые треки","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0348","group":"extraAssesstrue","text":"Джарвис, любимые треки!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0350","group":"extraAssesstrue","text":"включи избранные песни","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0352","group":"extraAssesstrue","text":"Джарвис, включи избранные песни!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0370","group":"extraAssesstrue","text":"предыдущий трек","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0372","group":"extraAssesstrue","text":"Джарвис, предыдущий трек!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0374","group":"extraAssesstrue","text":"переключи трек","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0376","group":"extraAssesstrue","text":"Джарвис, переключи трек!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0378","group":"extraAssesstrue","text":"выключи музыку","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0380","group":"extraAssesstrue","text":"Джарвис, выключи музыку!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0382","group":"extraAssesstrue","text":"подумай, сколько время","expect":{"rule":"jarvis_think","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0384","group":"extraAssesstrue","text":"Джарвис, подумай, сколько время!","expect":{"rule":"jarvis_think","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0386","group":"extraAssesstrue","text":"поразмышляй, будет ли дождь","expect":{"rule":"jarvis_think","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0388","group":"extraAssesstrue","text":"Джарвис, поразмышляй, будет ли дождь!","expect":{"rule":"jarvis_think","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0390","group":"extraAssesstrue","text":"спроси ии, что на улице","expect":{"rule":"jarvis_think","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0392","group":"extraAssesstrue","text":"Джарвис, спроси ии, что на улице!","expect":{"rule":"jarvis_think","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0394","group":"extraAssesstrue","text":"подумай, поставь будильник на 8","expect":{"rule":"jarvis_think","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0396","group":"extraAssesstrue","text":"Джарвис, подумай, поставь будильник на 8!","expect":{"rule":"jarvis_think","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0402","group":"extraAssesstrue","text":"подумай, дневной плейлист","expect":{"rule":"jarvis_think","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0404","group":"extraAssesstrue","text":"Джарвис, подумай, дневной плейлист!","expect":{"rule":"jarvis_think","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0414","group":"extraAssesstrue","text":"почему сервер тормозит","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0416","group":"extraAssesstrue","text":"Джарвис, почему сервер тормозит!","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0418","group":"extraAssesstrue","text":"объясни, от чего зависит курс доллара","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0420","group":"extraAssesstrue","text":"Джарвис, объясни, от чего зависит курс доллара!","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0422","group":"extraAssesstrue","text":"хватит ли памяти","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0424","group":"extraAssesstrue","text":"Джарвис, хватит ли памяти!","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0426","group":"extraAssesstrue","text":"какая идея лучше","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0428","group":"extraAssesstrue","text":"Джарвис, какая идея лучше!","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0430","group":"extraAssesstrue","text":"перестань шутить","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0432","group":"extraAssesstrue","text":"Джарвис, перестань шутить!","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0434","group":"extraAssesstrue","text":"что значит выключи звук","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0436","group":"extraAssesstrue","text":"Джарвис, что значит выключи звук!","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0438","group":"extraAssesstrue","text":"что значит разбуди меня в 8","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0440","group":"extraAssesstrue","text":"Джарвис, что значит разбуди меня в 8!","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0442","group":"extraAssesstrue","text":"ты знаешь, что на улице?","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0444","group":"extraAssesstrue","text":"Джарвис, ты знаешь, что на улице?!","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0446","group":"extraAssesstrue","text":"какой алгоритм выбрать","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0448","group":"extraAssesstrue","text":"Джарвис, какой алгоритм выбрать!","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0450","group":"extraAssesstrue","text":"как работает список покупок","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0452","group":"extraAssesstrue","text":"Джарвис, как работает список покупок!","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0454","group":"extraAssesstrue","text":"хватит ли двух часов","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0456","group":"extraAssesstrue","text":"Джарвис, хватит ли двух часов!","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0458","group":"extraAssesstrue","text":"назад в будущее","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0460","group":"extraAssesstrue","text":"Джарвис, назад в будущее!","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0462","group":"extraAssesstrue","text":"кто говорит тише","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0464","group":"extraAssesstrue","text":"Джарвис, кто говорит тише!","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0466","group":"extraAssesstrue","text":"как тебе идея перепрошивать колонку ночью","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0468","group":"extraAssesstrue","text":"Джарвис, как тебе идея перепрошивать колонку ночью!","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0470","group":"extraAssesstrue","text":"расскажи о музыке","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0472","group":"extraAssesstrue","text":"Джарвис, расскажи о музыке!","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0474","group":"extraAssesstrue","text":"объясни, почему идёт дождь","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0476","group":"extraAssesstrue","text":"Джарвис, объясни, почему идёт дождь!","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0478","group":"extraAssesstrue","text":"как добавить в список покупок молоко","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0480","group":"extraAssesstrue","text":"Джарвис, как добавить в список покупок молоко!","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0482","group":"extraAssesstrue","text":"ты не мог бы подумать об этом","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0484","group":"extraAssesstrue","text":"Джарвис, ты не мог бы подумать об этом!","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0486","group":"p2checksfalse","text":"какая температура на улице","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0487","group":"p2checksfalse","text":"включи звук","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0488","group":"p2checksfalse","text":"курс евро","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0489","group":"p2checksfalse","text":"пойдёт ли дождь","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0490","group":"p2checksfalse","text":"повтори, что сказал","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0491","group":"p2checksfalse","text":"засеки полминуты","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0493","group":"p2checksfalse","text":"курс юаня","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0494","group":"p2checksfalse","text":"засеки полчаса","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0495","group":"p2checksfalse","text":"какая температура сейчас","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0496","group":"p2checksfalse","text":"какая температура сегодня","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0497","group":"p2checksfalse","text":"какая температура завтра","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0498","group":"p2checksfalse","text":"запиши в список покупок яйца","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0499","group":"p2checksfalse","text":"какие пробки","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0500","group":"p2checksfalse","text":"список покупок","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0501","group":"p2checksfalse","text":"какая температура в спальне","expect":{"rule":"yandex_smart_home","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0502","group":"p2checksfalse","text":"хватит тормозить, блядь","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0507","group":"p2checksfalse","text":"диджея","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0510","group":"p2checksfalse","text":"Включи DJ","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0512","group":"p2checksfalse","text":"ai dj","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0513","group":"p2checksfalse","text":"dj","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0516","group":"p2checksfalse","text":"включи Spotify","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0517","group":"p2checksfalse","text":"включи спотифай","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0520","group":"p2checksfalse","text":"включи мои любимые треки","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0521","group":"p2checksfalse","text":"включи любимые","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0529","group":"p2checksfalse","text":"останови музыку","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0530","group":"p2checksfalse","text":"поставь на паузу","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0531","group":"p2checksfalse","text":"приостанови","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0532","group":"p2checksfalse","text":"стоп музыку","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0533","group":"p2checksfalse","text":"стоп spotify","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0534","group":"p2checksfalse","text":"стоп спотифай","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0535","group":"p2checksfalse","text":"останови spotify","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0536","group":"p2checksfalse","text":"выключи спотифай","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0538","group":"p2checksfalse","text":"следующий","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0541","group":"p2checksfalse","text":"пропусти","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0542","group":"p2checksfalse","text":"пропусти трек","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0543","group":"p2checksfalse","text":"скип","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0545","group":"p2checksfalse","text":"предыдущий","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0547","group":"p2checksfalse","text":"верни трек","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0548","group":"p2checksfalse","text":"spotify, дальше","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0549","group":"p2checksfalse","text":"назад в спотифай","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0550","group":"p2checksfalse","text":"дальше в спотифае","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0553","group":"p2checkstrue","text":"Джарвис, какая температура на улице!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0557","group":"p2checkstrue","text":"Джарвис, включи звук!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0561","group":"p2checkstrue","text":"Джарвис, курс евро!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0565","group":"p2checkstrue","text":"Джарвис, пойдёт ли дождь!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0569","group":"p2checkstrue","text":"Джарвис, повтори, что сказал!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0573","group":"p2checkstrue","text":"Джарвис, засеки полминуты!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0581","group":"p2checkstrue","text":"Джарвис, курс юаня!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0585","group":"p2checkstrue","text":"Джарвис, засеки полчаса!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0589","group":"p2checkstrue","text":"Джарвис, какая температура сейчас!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0593","group":"p2checkstrue","text":"Джарвис, какая температура сегодня!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0597","group":"p2checkstrue","text":"Джарвис, какая температура завтра!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0601","group":"p2checkstrue","text":"Джарвис, запиши в список покупок яйца!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0605","group":"p2checkstrue","text":"Джарвис, какие пробки!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0609","group":"p2checkstrue","text":"Джарвис, список покупок!","expect":{"rule":"yandex_services","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0613","group":"p2checkstrue","text":"Джарвис, какая температура в спальне!","expect":{"rule":"yandex_smart_home","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0617","group":"p2checkstrue","text":"Джарвис, хватит тормозить, блядь!","expect":{"rule":"jarvis_default","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0637","group":"p2checkstrue","text":"Джарвис, диджея!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0649","group":"p2checkstrue","text":"Джарвис, Включи DJ!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0657","group":"p2checkstrue","text":"Джарвис, ai dj!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0661","group":"p2checkstrue","text":"Джарвис, dj!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0673","group":"p2checkstrue","text":"Джарвис, включи Spotify!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0677","group":"p2checkstrue","text":"Джарвис, включи спотифай!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0689","group":"p2checkstrue","text":"Джарвис, включи мои любимые треки!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0693","group":"p2checkstrue","text":"Джарвис, включи любимые!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0725","group":"p2checkstrue","text":"Джарвис, останови музыку!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0729","group":"p2checkstrue","text":"Джарвис, поставь на паузу!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0733","group":"p2checkstrue","text":"Джарвис, приостанови!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0737","group":"p2checkstrue","text":"Джарвис, стоп музыку!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0741","group":"p2checkstrue","text":"Джарвис, стоп spotify!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0745","group":"p2checkstrue","text":"Джарвис, стоп спотифай!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0749","group":"p2checkstrue","text":"Джарвис, останови spotify!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0753","group":"p2checkstrue","text":"Джарвис, выключи спотифай!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0761","group":"p2checkstrue","text":"Джарвис, следующий!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0773","group":"p2checkstrue","text":"Джарвис, пропусти!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0777","group":"p2checkstrue","text":"Джарвис, пропусти трек!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0781","group":"p2checkstrue","text":"Джарвис, скип!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0789","group":"p2checkstrue","text":"Джарвис, предыдущий!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0797","group":"p2checkstrue","text":"Джарвис, верни трек!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0801","group":"p2checkstrue","text":"Джарвис, spotify, дальше!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0805","group":"p2checkstrue","text":"Джарвис, назад в спотифай!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0809","group":"p2checkstrue","text":"Джарвис, дальше в спотифае!","expect":{"rule":"jarvis_spotify_tv_aliases","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0814","group":"all_rules","text":"продолжи в spotify","expect":{"rule":"jarvis_local_playback","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0815","group":"all_rules","text":"продолжи","expect":{"rule":"jarvis_local_playback_bare","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0816","group":"all_rules","text":"слышь, привет","expect":{"rule":"ask_llm_slysh","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0817","group":"all_rules","text":"повтори за мной доброе утро","expect":{"rule":"glagol_say_repeat","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0818","group":"all_rules","text":"включи блютуз","expect":{"rule":"glagol_bluetooth_control","route":"yandex"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0819","group":"all_rules","text":"включи ютуб","expect":{"rule":"smarttube_voice","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
+{"id":"base-0820","group":"all_rules","text":"подскажи, как сварить суп","expect":{"rule":"ask_llm_podskazhi","route":"llm"},"source":"legacy/control-ui/src/corpus.json"}
