@@ -297,6 +297,8 @@ func (n *Node) handle(q Request) Reply {
 				return n.liveFrame()
 			case "preview-state":
 				return n.previewState(q.Data)
+			case "tools":
+				return n.remoteTools()
 			case "catalog":
 				return n.allBackups()
 			case "snap":
