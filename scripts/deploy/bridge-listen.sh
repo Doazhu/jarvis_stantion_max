@@ -92,7 +92,9 @@ if [ "$cmd" = prepare ]; then
   for f in "$@"; do
     check_path "$f"
   done
-  tmp=$(mktemp -d) || die 'cannot create temp dir'
+  td=${D%/*}
+  [ -n "$td" ] || td=/
+  tmp=$(mktemp -d "$td/.listen.XXXXXX") || die 'cannot create temp dir'
   trap 'rm -rf "$tmp"' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
