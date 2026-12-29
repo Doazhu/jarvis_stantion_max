@@ -36,6 +36,7 @@ func (a *App) policyUpdate() bool {
 	prior.ProfanityStickyTurns = c.ProfanityStickyTurns
 	prior.RouteProfanityToThink = c.RouteProfanityToThink
 	prior.ProfanityFallbackToThink = c.ProfanityFallbackToThink
+	prior.FailoverAfterS = c.FailoverAfterS
 	if prior != c {
 		return false
 	}

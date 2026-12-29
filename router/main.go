@@ -39,6 +39,7 @@ type Config struct {
 	ProfanityStickyTurns     int     `json:"profanity_sticky_turns"`
 	RouteProfanityToThink    bool    `json:"route_profanity_to_think"`
 	ProfanityFallbackToThink bool    `json:"profanity_fallback_to_think"`
+	FailoverAfterS           int     `json:"failover_after_s"`
 	MetricsEnabled           bool    `json:"metrics_enabled"`
 	StatusToken              string  `json:"status_token,omitempty"`
 	SpotifyEnabled           bool    `json:"spotify_enabled"`
@@ -62,7 +63,7 @@ func defaults() Config {
 	return Config{Listen: "127.0.0.1:8090", DataDir: stationDir, PersonaDir: stationDir + "/persona",
 		PrimaryModel: providers.GigaLite, ThinkModel: providers.DeepModel,
 		PrimaryTimeoutS: 10, VoiceBudgetMS: 45000, PrimaryTemperature: 0.7, PrimaryMaxTokens: 220,
-		ThinkTemperature: 0.35, ThinkMaxTokens: 500, ThinkReasoningEffort: "none", ProfanityFallbackToThink: true,
+		ThinkTemperature: 0.35, ThinkMaxTokens: 500, ThinkReasoningEffort: "none", ProfanityFallbackToThink: true, FailoverAfterS: 3,
 		MetricsEnabled: true, SpotifyEnabled: true}
 }
 func loadConfig(path string) (Config, error) {
@@ -83,7 +84,7 @@ func loadConfig(path string) (Config, error) {
 		cfg.PrimaryMaxTokens < 1 || cfg.PrimaryMaxTokens > 4096 || cfg.ThinkMaxTokens < 1 || cfg.ThinkMaxTokens > 4096 ||
 		cfg.PrimaryTemperature <= 0 || cfg.PrimaryTemperature > 2 || cfg.ThinkTemperature < 0 || cfg.ThinkTemperature > 2 ||
 		cfg.VoiceBudgetMS < 100 || cfg.VoiceBudgetMS > 45000 || cfg.PrimaryTimeoutS < 1 || cfg.PrimaryTimeoutS > 45 ||
-		cfg.ProfanityStickyTurns < 0 || cfg.ProfanityStickyTurns > 100 {
+		cfg.FailoverAfterS < 0 || cfg.FailoverAfterS > 45 || cfg.ProfanityStickyTurns < 0 || cfg.ProfanityStickyTurns > 100 {
 		return cfg, errors.New("config_invalid")
 	}
 	if d := os.Getenv("JARVIS_PERSONA_DIR"); d != "" {

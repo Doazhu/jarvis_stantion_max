@@ -33,12 +33,33 @@ type voiceResult struct {
 	reply                                               modelResult
 	valid, humor, matched, mirrored, fallback, stripped bool
 	calls, status, firstStatus                          int
+	failover                                            string
 }
 
 func (v voiceResult) metadata(start time.Time) string {
 	s := v.reply.Text
-	return fmt.Sprintf("route=%s provider=%s model=%s http_status=%d first_http_status=%d latency_ms=%d answer_chars=%d prompt_tokens=%d completion_tokens=%d api_calls=%d trigger_stripped=%t profanity_matched=%t mirror_active=%t profanity_fallback=%t answer_profanity=%t refusal_template=%t markdown=%t sensitive=%t valid=%t issue=%s",
-		v.route, v.provider, v.model, v.status, v.firstStatus, time.Since(start).Milliseconds(), utf8.RuneCountInString(s), v.reply.promptTokens, v.reply.outputTokens, v.calls, v.stripped, v.matched, v.mirrored, v.fallback, containsProfanity(s), refusalTemplate(s), strings.ContainsAny(s, "\x60*_#") || mdLink.MatchString(s) || webLink.MatchString(s) || emoji.MatchString(s), sensitiveRE.MatchString(s), v.valid, v.issue)
+	return fmt.Sprintf("route=%s provider=%s model=%s http_status=%d first_http_status=%d latency_ms=%d answer_chars=%d prompt_tokens=%d completion_tokens=%d api_calls=%d trigger_stripped=%t profanity_matched=%t mirror_active=%t profanity_fallback=%t answer_profanity=%t refusal_template=%t markdown=%t sensitive=%t valid=%t issue=%s failover=%s",
+		v.route, v.provider, v.model, v.status, v.firstStatus, time.Since(start).Milliseconds(), utf8.RuneCountInString(s), v.reply.promptTokens, v.reply.outputTokens, v.calls, v.stripped, v.matched, v.mirrored, v.fallback, containsProfanity(s), refusalTemplate(s), strings.ContainsAny(s, "\x60*_#") || mdLink.MatchString(s) || webLink.MatchString(s) || emoji.MatchString(s), sensitiveRE.MatchString(s), v.valid, v.issue, v.failover)
+}
+
+func (c Config) primaryLimit(failover bool) time.Duration {
+	s := c.PrimaryTimeoutS
+	if failover && c.FailoverAfterS > 0 {
+		s = min(s, c.FailoverAfterS)
+	}
+	return time.Duration(s) * time.Second
+}
+
+func failure(r providers.Result) string {
+	switch {
+	case r.Moderated:
+		return "none"
+	case r.Issue != "":
+		return r.Issue
+	case sanitizeVoice(r.Text) == "":
+		return "no_speech"
+	}
+	return "none"
 }
 
 func (a *App) answer(ctx context.Context, question string, probe bool) voiceResult {
@@ -46,7 +67,7 @@ func (a *App) answer(ctx context.Context, question string, probe bool) voiceResu
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(cfg.VoiceBudgetMS)*time.Millisecond)
 	defer cancel()
 	q, explicit := routing.StripThink(question)
-	out := voiceResult{route: "local_reply", provider: "none", model: "local", stripped: explicit, issue: "none"}
+	out := voiceResult{route: "local_reply", provider: "none", model: "local", stripped: explicit, issue: "none", failover: "none"}
 	if q == "" || sensitiveRE.MatchString(q) {
 		out.reply.Text = "Уточните, пожалуйста, вопрос."
 		if explicit {
@@ -113,11 +134,11 @@ func (a *App) answer(ctx context.Context, question string, probe bool) voiceResu
 	}
 	out.matched = turn.matched
 	out.mirrored = turn.mirror
-	call := func(think bool) providers.Result {
+	call := func(think, backup bool) providers.Result {
 		out.route = "primary"
 		out.provider = providers.Primary
 		out.model = cfg.PrimaryModel
-		deadline := time.Duration(cfg.PrimaryTimeoutS) * time.Second
+		deadline := cfg.primaryLimit(!probe && !backup)
 		req := providers.Request{Question: q, Temperature: cfg.PrimaryTemperature, MaxTokens: cfg.PrimaryMaxTokens}
 		if think {
 			out.route = "think"
@@ -127,6 +148,11 @@ func (a *App) answer(ctx context.Context, question string, probe bool) voiceResu
 			req.Temperature = cfg.ThinkTemperature
 			req.MaxTokens = cfg.ThinkMaxTokens
 			req.ReasoningEffort = cfg.ThinkReasoningEffort
+		}
+		if backup {
+			out.provider = providers.Think
+			out.model = cfg.ThinkModel
+			req.ReasoningEffort = "none"
 		}
 		if a.client == nil {
 			return providers.Result{Meta: providers.Meta{Issue: "unconfigured"}}
@@ -160,12 +186,14 @@ func (a *App) answer(ctx context.Context, question string, probe bool) voiceResu
 		return v
 	}
 	direct := explicit || (out.matched && cfg.RouteProfanityToThink)
-	res := call(direct)
-	// An outage, timeout, 429, empty answer or an old [ADV] control string
-	// must never spend a paid request. Sticky alters style, not billing.
+	res := call(direct, false)
 	if !direct && out.matched && cfg.ProfanityFallbackToThink && res.Moderated && ctx.Err() == nil {
 		out.fallback = true
-		res = call(true)
+		res = call(true, false)
+	} else if !direct && !probe && cfg.FailoverAfterS > 0 && a.client != nil && ctx.Err() == nil {
+		if out.failover = failure(res); out.failover != "none" {
+			res = call(false, true)
+		}
 	}
 	if res.Issue == "" && !res.Moderated && ctx.Err() == nil {
 		if text := sanitizeVoice(res.Text); text != "" {
@@ -212,14 +240,26 @@ func (a *App) summarizeForTool(ctx context.Context, cfg Config, profile options.
 		Temperature: cfg.PrimaryTemperature,
 		MaxTokens:   cfg.PrimaryMaxTokens,
 	}
-	sub, done := context.WithTimeout(ctx, time.Duration(cfg.PrimaryTimeoutS)*time.Second)
-	defer done()
-	out.Calls = 1
-	v := a.client.Complete(sub, req)
-	out.HTTPStatus = v.HTTP
-	out.PromptTokens = v.Input
-	out.OutputTokens = v.Output
-	if sub.Err() != nil || v.Issue != "" || v.Moderated {
+	ask := func(limit time.Duration) providers.Result {
+		sub, done := context.WithTimeout(ctx, limit)
+		defer done()
+		out.Calls++
+		v := a.client.Complete(sub, req)
+		if sub.Err() != nil {
+			v = providers.Result{Meta: providers.Meta{HTTP: v.HTTP, Issue: "timeout"}, Input: v.Input, Output: v.Output}
+		}
+		out.HTTPStatus = v.HTTP
+		out.PromptTokens += v.Input
+		out.OutputTokens += v.Output
+		return v
+	}
+	v := ask(cfg.primaryLimit(true))
+	if cfg.FailoverAfterS > 0 && failure(v) != "none" && ctx.Err() == nil {
+		req.Provider, req.Model, req.ReasoningEffort = providers.Think, cfg.ThinkModel, "none"
+		out.Provider, out.Model = req.Provider, req.Model
+		v = ask(cfg.primaryLimit(false))
+	}
+	if v.Issue != "" || v.Moderated {
 		return out
 	}
 	text := sanitizeVoice(v.Text)
