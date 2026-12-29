@@ -58,8 +58,12 @@ for entry in "${modules[@]}"; do
         note 'go toolchain not found'
         continue
       fi
+      btargets="./..."
+      if [ -d "$dir/cmd" ]; then
+        btargets=". ./cmd/..."
+      fi
       (cd "$dir" && GOEXPERIMENT=jsonv2 "$GO" test ./... \
-        && GOEXPERIMENT=jsonv2 "$GO" vet ./... && GOEXPERIMENT=jsonv2 "$GO" build ./...) \
+        && GOEXPERIMENT=jsonv2 "$GO" vet ./... && GOEXPERIMENT=jsonv2 "$GO" build $btargets) \
         || fail "$dir tests"
       ;;
     cargo)
@@ -71,7 +75,7 @@ for entry in "${modules[@]}"; do
         note 'cargo not found'
         continue
       fi
-      (cd "$dir" && "$CARGO" test --quiet) || fail "$dir tests"
+      (cd "$dir" && CARGO_TARGET_DIR="$work/ct/$dir" "$CARGO" test --quiet -- --test-threads=1) || fail "$dir tests"
       ;;
     py)
       (cd "$dir" && python3 -B test_control.py) || fail "$dir tests"
@@ -89,8 +93,8 @@ for entry in "${modules[@]}"; do
       if [ -n "$GO" ]; then
         PATH="$(dirname "$GO"):$PATH"
       fi
-      (cd "$dir" && ./build.sh build-cc-stock >/dev/null) || fail "$dir build (stock)"
-      (cd "$dir" && QB_NEXT=1 ./build.sh build-cc-next >/dev/null) || fail "$dir build (QB_NEXT=1)"
+      (cd "$dir" && GOTOOLCHAIN=go1.27.4 ./build.sh build-cc-stock >/dev/null) || fail "$dir build (stock)"
+      (cd "$dir" && GOTOOLCHAIN=go1.27.4 QB_NEXT=1 ./build.sh build-cc-next >/dev/null) || fail "$dir build (QB_NEXT=1)"
       rm -rf "$dir/build-cc-stock" "$dir/build-cc-next"
       ;;
   esac
