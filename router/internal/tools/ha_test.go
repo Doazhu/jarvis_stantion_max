@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestHomeAssistantFastPathAndAmbiguity(t *testing.T) {
@@ -152,18 +153,14 @@ func TestHADomainAndProbe(t *testing.T) {
 		t.Fatalf("before probe expected ok=false latency_ms=nil, got %+v", beforeSt)
 	}
 	ha.TriggerHealthCheck(context.Background())
-	deadline := make(chan struct{})
-	go func() {
-		for i := 0; i < 50; i++ {
-			if st := ha.Status(); st.OK && st.LatencyMS != nil {
-				close(deadline)
-				return
-			}
-			for j := 0; j < 100000; j++ {
-			}
+	for limit := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if st := ha.Status(); st.OK && st.LatencyMS != nil {
+			break
 		}
-	}()
-	<-deadline
+		if time.Now().After(limit) {
+			t.Fatal("health check did not finish")
+		}
+	}
 
 	ctx := context.Background()
 	table := []struct {
