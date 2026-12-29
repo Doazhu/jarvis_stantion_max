@@ -53,7 +53,7 @@
     "url": "http://127.0.0.1:18095/v1/tts"
   },
   "home_warm_area": "",
-  "listen": "0.0.0.0:8443",
+  "listen": "127.0.0.1:8443",
   "listen_after_reply": true,
   "llm_config_file": "/data/quasar-bridge/llm.json",
   "local_progress": {
