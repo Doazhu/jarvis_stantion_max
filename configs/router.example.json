@@ -14,6 +14,7 @@
   "profanity_sticky_turns": 0,
   "route_profanity_to_think": false,
   "profanity_fallback_to_think": true,
+  "failover_after_s": 3,
   "metrics_enabled": true,
   "spotify_enabled": true
 }

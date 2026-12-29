@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"jarvis-router/internal/options"
 	"jarvis-router/internal/providers"
 	"jarvis-router/internal/routing"
 )
@@ -130,19 +131,73 @@ func TestRoutingBudgetAndContent(t *testing.T) {
 		t.Fatal("empty trigger")
 	}
 }
-func TestForbiddenFallbacks(t *testing.T) {
+func TestFailover(t *testing.T) {
+	good := scripted{answer: "Запасной ответ."}
 	for _, step := range []scripted{
 		{status: 429, issue: "rate_limited"}, {status: 500, issue: "http_error"}, {issue: "timeout"}, {issue: "unauthorized"}, {answer: "[ADV] secret-routing"}, {answer: "😄"}, {answer: ""},
 	} {
-		for _, text := range []string{"вопрос", "вопрос, блядь", "подумай, вопрос"} {
-			a, seen := makeApp(t, step)
-			p := payload("old", text, true)
-			p["model"] = "claude-haiku-4-5"
-			_, b, l := runHandler(t, a, p)
-			if strings.Contains(b+l, "secret-routing") || len(*seen) != 1 || !strings.Contains(l, "valid=false") || !strings.Contains(l, "profanity_fallback=false") {
-				t.Fatal("fallback")
+		reason := step.issue
+		if reason == "" {
+			reason = "no_speech"
+		}
+		for _, text := range []string{"вопрос", "вопрос, блядь"} {
+			a, seen := makeApp(t, step, good)
+			_, b, l := runHandler(t, a, payload("old", text, true))
+			if len(*seen) != 2 || !strings.Contains(b, "Запасной ответ.") || strings.Contains(b+l, "secret-routing") {
+				t.Fatal("no failover")
+			}
+			for _, want := range []string{"route=primary provider=polza", "api_calls=2", "valid=true", "profanity_fallback=false", "failover=" + reason} {
+				if !strings.Contains(l, want) {
+					t.Fatal(want, l)
+				}
+			}
+			p, q := (*seen)[0], (*seen)[1]
+			if p.Provider != providers.Primary || q.Provider != providers.Think || q.Model != a.cfg.ThinkModel || q.ReasoningEffort != "none" || p.System != q.System || p.Question != q.Question || p.MaxTokens != q.MaxTokens {
+				t.Fatal("request changed")
+			}
+			a, seen = makeApp(t, step)
+			a.cfg.FailoverAfterS = 0
+			if _, _, l = runHandler(t, a, payload("", text, true)); len(*seen) != 1 || !strings.Contains(l, "valid=false") || !strings.Contains(l, "failover=none") {
+				t.Fatal("disabled")
 			}
 		}
+		a, seen := makeApp(t, step, step)
+		if _, b, l := runHandler(t, a, payload("", "вопрос", true)); len(*seen) != 2 || !strings.Contains(l, "valid=false") || strings.Contains(b, "глубокий") {
+			t.Fatal("both down")
+		}
+		a, seen = makeApp(t, step)
+		if _, _, l := runHandler(t, a, payload("", "подумай, вопрос", true)); len(*seen) != 1 || !strings.Contains(l, "valid=false") {
+			t.Fatal("think")
+		}
+		a, seen = makeApp(t, step)
+		if a.answer(context.Background(), "вопрос", true).failover != "none" || len(*seen) != 1 {
+			t.Fatal("probe")
+		}
+		a, seen = makeApp(t, step, good)
+		if v := a.summarizeForTool(context.Background(), a.cfg, options.Config{}, "роль", "текст"); !v.Valid || v.Calls != 2 || v.Provider != providers.Think || len(*seen) != 2 {
+			t.Fatal("tool")
+		}
+	}
+}
+func TestFailoverSilentPrimary(t *testing.T) {
+	a, _ := makeApp(t)
+	a.cfg.FailoverAfterS = 1
+	a.client = mockProvider(func(ctx context.Context, r providers.Request) providers.Result {
+		if r.Provider == providers.Primary {
+			<-ctx.Done()
+			return providers.Result{}
+		}
+		return providers.Result{Text: "Запасной ответ."}
+	})
+	start := time.Now()
+	v := a.answer(context.Background(), "вопрос", false)
+	if d := time.Since(start); !v.valid || v.failover != "timeout" || v.calls != 2 || d < time.Second || d > 2*time.Second {
+		t.Fatal(v.failover, v.calls, d)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(50*time.Millisecond, cancel)
+	if v = a.answer(ctx, "вопрос", false); v.calls != 1 || v.valid {
+		t.Fatal("paid after cancel")
 	}
 }
 func TestCancelledAndShortDeadline(t *testing.T) {
