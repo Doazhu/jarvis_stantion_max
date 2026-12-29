@@ -7,7 +7,7 @@ use socket2::{Domain, Socket, Type};
 use std::{
     fs::{self, File},
     io::{self, Read, Write},
-    net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream},
+    net::{Ipv4Addr, Shutdown, SocketAddrV4, TcpListener, TcpStream},
     os::fd::AsFd,
     process::{Child, Command, Stdio},
     sync::{
@@ -22,6 +22,25 @@ use subtle::ConstantTimeEq;
 
 type Http<T> = std::result::Result<T, u16>;
 const STREAM: &str = "audio/x-pcm;format=s16le;rate=22050;channels=1";
+const STALL: Duration = Duration::from_secs(2);
+const REQUEST: Duration = Duration::from_secs(3);
+const HEAD_LIMIT: usize = 8192;
+const MIN_SYNTH: Duration = Duration::from_secs(1);
+#[cfg(test)]
+const PROC: &str = "proc";
+#[cfg(not(test))]
+const PROC: &str = "/proc";
+fn available() -> Result<usize> {
+    cfg::metric(&format!("{PROC}/meminfo"), "MemAvailable:")
+}
+
+pub fn log_event(model: &str, start: Instant, reason: &str, size: usize, rtf: f64) {
+    let ms = start.elapsed().as_secs_f64() * 1000.;
+    let _ = writeln!(
+        io::stdout().lock(),
+        r#"{{"tts":"piper","model":"{model}","latency_ms":{ms:.1},"bytes":{size},"rtf":{rtf:.5},"reason":"{reason}"}}"#
+    );
+}
 const PREFIX: &str = "Connection: close\r\nCache-Control: no-store\r\n";
 fn status(code: u16) -> &'static str {
     match code {
@@ -45,29 +64,86 @@ fn reply(s: &mut impl Write, code: u16, body: &[u8], meta: Option<&str>) -> io::
     } else {
         "application/json"
     };
-    write!(
-        s,
+    let mut out = format!(
         "HTTP/1.1 {code} {}\r\n{PREFIX}Content-Length: {}\r\nContent-Type: {content}\r\n{}\r\n",
         status(code),
         body.len(),
         meta.unwrap_or("")
-    )?;
-    s.write_all(body)
+    )
+    .into_bytes();
+    out.extend(body);
+    s.write_all(&out)
+}
+fn refuse(mut s: &TcpStream, code: u16, linger: Duration) {
+    if reply(&mut s, code, &[], None).is_err() || s.shutdown(Shutdown::Write).is_err() {
+        return;
+    }
+    let mut rest = Incoming {
+        socket: s,
+        deadline: Instant::now() + linger,
+    };
+    let mut buf = [0; 4096];
+    for _ in 0..32 {
+        if !matches!(rest.read(&mut buf), Ok(1..)) {
+            break;
+        }
+    }
+}
+fn gone(s: &TcpStream) -> bool {
+    match s.peek(&mut [0]) {
+        Ok(n) => n == 0,
+        Err(e) => !matches!(
+            e.kind(),
+            io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+        ),
+    }
+}
+struct Incoming<'a> {
+    socket: &'a TcpStream,
+    deadline: Instant,
+}
+impl Read for Incoming<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        loop {
+            let left = self.deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            self.socket.set_read_timeout(Some(left))?;
+            match self.socket.read(buf) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                _ if Instant::now() >= self.deadline => return Err(io::ErrorKind::TimedOut.into()),
+                result => return result,
+            }
+        }
+    }
 }
 struct Client<'a> {
-    socket: &'a mut TcpStream,
-    remaining: Duration,
+    socket: &'a TcpStream,
+    deadline: Instant,
 }
 impl Write for Client<'_> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        if self.remaining.is_zero() {
-            return Err(io::ErrorKind::TimedOut.into());
+        let limit = self.deadline.min(Instant::now() + STALL);
+        loop {
+            let remaining = limit.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            match self.socket.write(buf) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    let mut fds = [PollFd::new(self.socket.as_fd(), PollFlags::POLLOUT)];
+                    let millis = remaining.as_nanos().div_ceil(1_000_000) as u16;
+                    match poll(&mut fds, millis) {
+                        Ok(0) => return Err(io::ErrorKind::TimedOut.into()),
+                        Ok(_) | Err(nix::errno::Errno::EINTR) => continue,
+                        Err(e) => return Err(e.into()),
+                    }
+                }
+                result => return result,
+            }
         }
-        self.socket.set_write_timeout(Some(self.remaining))?;
-        let start = Instant::now();
-        let written = self.socket.write(buf);
-        self.remaining = self.remaining.saturating_sub(start.elapsed());
-        written
     }
     fn flush(&mut self) -> io::Result<()> {
         self.socket.flush()
@@ -84,16 +160,17 @@ fn deliver(s: &mut impl Write, stream: bool, rx: Receiver<Event>) -> io::Result<
         match event {
             Event::Frame(buf) if stream => {
                 if !started {
-                    write!(
-                        s,
-                        "HTTP/1.1 200 OK\r\n{PREFIX}Content-Type: {STREAM}\r\nTransfer-Encoding: chunked\r\n\r\n"
+                    s.write_all(
+                        format!("HTTP/1.1 200 OK\r\n{PREFIX}Content-Type: {STREAM}\r\nTransfer-Encoding: chunked\r\n\r\n")
+                            .as_bytes(),
                     )?;
                     started = true;
                 }
                 for part in buf.chunks(16384) {
-                    write!(s, "{:x}\r\n", part.len())?;
-                    s.write_all(part)?;
-                    s.write_all(b"\r\n")?;
+                    let mut chunk = format!("{:x}\r\n", part.len()).into_bytes();
+                    chunk.extend(part);
+                    chunk.extend(b"\r\n");
+                    s.write_all(&chunk)?;
                 }
             }
             Event::Frame(buf) => pcm.extend(buf),
@@ -121,11 +198,24 @@ enum Request {
     Health,
     Post(String, bool, Instant),
 }
+fn read_request(socket: &TcpStream, max: usize) -> Http<Request> {
+    parse(
+        &mut Incoming {
+            socket,
+            deadline: Instant::now() + REQUEST,
+        },
+        max,
+    )
+}
 fn parse(s: &mut impl Read, max: usize) -> Http<Request> {
     let mut bytes = Vec::new();
     let mut buf = [0; 4096];
     let end = loop {
-        let n = s.read(&mut buf).map_err(|_| 400u16)?;
+        let left = (HEAD_LIMIT - bytes.len()).min(buf.len());
+        if left == 0 {
+            return Err(400);
+        }
+        let n = s.read(&mut buf[..left]).map_err(|_| 400u16)?;
         if n == 0 {
             return Err(400);
         }
@@ -133,9 +223,6 @@ fn parse(s: &mut impl Read, max: usize) -> Http<Request> {
         bytes.extend(&buf[..n]);
         if let Some(i) = bytes[start..].windows(4).position(|x| x == b"\r\n\r\n") {
             break start + i + 4;
-        }
-        if bytes.len() > 65536 {
-            return Err(400);
         }
     };
     let start = Instant::now();
@@ -236,6 +323,12 @@ impl Drop for Ticket<'_> {
     }
 }
 struct Worker(Child);
+struct Audio {
+    headers: String,
+    pcm_bytes: usize,
+    rtf: f64,
+}
+type Synthesis = std::result::Result<Audio, (u16, &'static str)>;
 impl Drop for Worker {
     fn drop(&mut self) {
         let _ = self.0.kill();
@@ -245,7 +338,7 @@ impl Drop for Worker {
 struct State {
     c: Config,
     worker: Mutex<Worker>,
-    pid: u32,
+    status_path: String,
     synths: AtomicUsize,
     sockets: AtomicUsize,
     stop: Arc<AtomicBool>,
@@ -259,10 +352,12 @@ impl State {
                 .is_none_or(|mut w| matches!(w.0.try_wait(), Ok(None)))
     }
     fn pressure(&self) -> Http<()> {
-        if self.stop.load(SeqCst)
-            || cfg::available().unwrap_or(0) <= self.c.min_available_mib * 1024
-            || cfg::metric(&format!("/proc/{}/status", self.pid), "VmHWM:").unwrap_or(usize::MAX)
-                > self.c.worker_max_rss_mib * 1024
+        if self.stop.load(SeqCst) {
+            return Err(503);
+        }
+        let peak = cfg::metric(&self.status_path, "VmHWM:").map_err(|_| 502u16)?;
+        if available().unwrap_or(0) <= self.c.min_available_mib * 1024
+            || peak > self.c.worker_max_rss_mib * 1024
         {
             return Err(503);
         }
@@ -277,13 +372,16 @@ impl State {
             }
             self.pressure()?;
             let mut fds = [PollFd::new(pipe.as_fd(), PollFlags::POLLIN)];
-            if poll(&mut fds, left.as_millis().clamp(1, 70) as u16).map_err(|_| 502u16)? == 0 {
-                continue;
+            match poll(&mut fds, left.as_millis().clamp(1, 70) as u16) {
+                Ok(0) | Err(nix::errno::Errno::EINTR) => continue,
+                Err(_) => return Err(502),
+                Ok(_) => {}
             }
-            let n = pipe.read(buf).map_err(|_| 502u16)?;
-            if n == 0 {
-                return Err(502);
-            }
+            let n = match pipe.read(buf) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Ok(0) | Err(_) => return Err(502),
+                Ok(n) => n,
+            };
             buf = &mut buf[n..];
         }
         Ok(())
@@ -296,8 +394,8 @@ impl State {
             u32::from_be_bytes(b[4..].try_into().unwrap()),
         ))
     }
-    fn run(&self, w: &mut Worker, deadline: Instant, q: &str, tx: &Sender<Event>) -> Http<String> {
-        if cfg::available().unwrap_or(0) <= self.c.soft_stop_mib * 1024 {
+    fn run(&self, w: &mut Worker, deadline: Instant, q: &str, tx: &Sender<Event>) -> Http<Audio> {
+        if available().unwrap_or(0) <= self.c.soft_stop_mib * 1024 {
             return Err(503);
         }
         self.pressure()?;
@@ -337,63 +435,116 @@ impl State {
             return Err(502);
         }
         let trim = trim as f64 / 22.05;
-        Ok(format!(
+        let headers = format!(
             "X-Piper-RTF: {rtf:.5}\r\nX-Piper-Gen-Ms: {ms:.2}\r\nX-Piper-Duration-Ms: {duration:.2}\r\nX-Piper-Trim-Ms: {trim:.2}\r\n"
-        ))
+        );
+        Ok(Audio {
+            headers,
+            pcm_bytes: n,
+            rtf,
+        })
     }
-    fn handle(&self, s: &mut TcpStream) -> Http<()> {
-        let req = parse(s, self.c.max_chars)?;
+    fn handle(&self, mut s: &TcpStream) -> Http<()> {
+        let req = read_request(s, self.c.max_chars)?;
         let Request::Post(q, stream, start) = req else {
             if self.healthy() {
-                let _ = reply(s, 200, br#"{"ok":true}"#, None);
+                let _ = reply(&mut s, 200, br#"{"ok":true}"#, None);
             } else {
-                let _ = reply(s, 503, br#"{"ok":false}"#, None);
+                let _ = reply(&mut s, 503, br#"{"ok":false}"#, None);
             }
             return Ok(());
         };
+        s.set_nonblocking(true).map_err(|_| 503u16)?;
         let (tx, rx) = mpsc::channel();
         thread::scope(|scope| {
             scope.spawn(move || {
-                let result = self.synth(&q, start, &tx);
-                let _ = tx.send(Event::End(result));
+                let result = self.synth(&q, start, &tx, || gone(s));
+                let end = match result {
+                    Ok(audio) => {
+                        let bytes = audio.pcm_bytes + if stream { 0 } else { 44 };
+                        log_event(&self.c.voice, start, "ok", bytes, audio.rtf);
+                        Ok(audio.headers)
+                    }
+                    Err((code, reason)) => {
+                        log_event(&self.c.voice, start, reason, 0, 0.);
+                        Err(code)
+                    }
+                };
+                let _ = tx.send(Event::End(end));
             });
+            let playback = if stream { self.c.max_audio_s } else { 0 };
             let mut client = Client {
                 socket: s,
-                remaining: Duration::from_secs(2),
+                deadline: start
+                    + Duration::from_secs_f64(self.c.timeout_s)
+                    + Duration::from_secs(playback as u64)
+                    + STALL,
             };
             let _ = deliver(&mut client, stream, rx);
         });
         Ok(())
     }
-    fn synth(&self, q: &str, start: Instant, tx: &Sender<Event>) -> Http<String> {
+    fn synth(
+        &self,
+        q: &str,
+        start: Instant,
+        tx: &Sender<Event>,
+        gone: impl Fn() -> bool,
+    ) -> Synthesis {
         if !self.healthy() {
-            return Err(503);
+            return Err((503, "unavailable"));
         }
-        let _ticket = Ticket::get(&self.synths, 2)?;
+        let _ticket = Ticket::get(&self.synths, 2).map_err(|code| (code, "busy"))?;
         let deadline = start + Duration::from_secs_f64(self.c.timeout_s);
-        let mut w = self.worker.try_lock_until(deadline).ok_or(504u16)?;
-        if self.stop.load(SeqCst) {
-            return Err(503);
+        let latest = deadline - MIN_SYNTH;
+        let mut w = loop {
+            if gone() || self.stop.load(SeqCst) {
+                return Err((503, "unavailable"));
+            }
+            let step = Instant::now() + Duration::from_millis(20);
+            if let Some(w) = self.worker.try_lock_until(step.min(latest)) {
+                break w;
+            }
+            if Instant::now() >= latest {
+                return Err((504, "queue_timeout"));
+            }
+        };
+        if gone() || self.stop.load(SeqCst) {
+            return Err((503, "unavailable"));
         }
-        if deadline.saturating_duration_since(Instant::now()) < Duration::from_millis(100) {
-            return Err(504);
+        if Instant::now() >= latest {
+            return Err((504, "queue_timeout"));
         }
         let result = self.run(&mut w, deadline, q, tx);
         if result.is_err() {
             self.stop.store(true, SeqCst);
             let _ = w.0.kill();
         }
-        result
+        result.map_err(|code| {
+            (
+                code,
+                match code {
+                    504 => "timeout",
+                    503 => "memory",
+                    _ => "worker",
+                },
+            )
+        })
     }
 }
 pub fn serve(c: Config) -> Result<()> {
+    let mut worker = Command::new(std::env::current_exe()?);
+    worker.arg("--worker");
+    listen(c, 18095, worker, |pid| format!("{PROC}/{pid}/status"))
+}
+fn listen(c: Config, port: u16, mut worker: Command, status: fn(u32) -> String) -> Result<()> {
     let lock = File::options()
         .create(true)
         .append(true)
         .open("run/session.lock")?;
     lock.try_lock()?;
     ensure!(
-        cfg::digest(&auth()?) && cfg::available()? >= c.min_start_mib * 1024,
+        cfg::digest(&auth()?) && available()? >= c.min_start_mib * 1024,
         "запуск"
     );
     let stop = Arc::new(AtomicBool::new(false));
@@ -402,11 +553,12 @@ pub fn serve(c: Config) -> Result<()> {
     }
     let socket = Socket::new(Domain::IPV4, Type::STREAM, None)?;
     socket.set_reuse_address(true)?;
-    socket.bind(&SocketAddrV4::new(Ipv4Addr::LOCALHOST, 18095).into())?;
+    socket.bind(&SocketAddrV4::new(Ipv4Addr::LOCALHOST, port).into())?;
     socket.listen(8)?;
     let server: TcpListener = socket.into();
-    let child = Command::new(std::env::current_exe()?)
-        .arg("--worker")
+    server.set_nonblocking(true)?;
+    let start = Instant::now();
+    let child = worker
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -419,7 +571,7 @@ pub fn serve(c: Config) -> Result<()> {
     let pid = child.id();
     let st = Arc::new(State {
         c,
-        pid,
+        status_path: status(pid),
         worker: Mutex::new(Worker(child)),
         stop,
         synths: 0.into(),
@@ -432,6 +584,7 @@ pub fn serve(c: Config) -> Result<()> {
         ) == Ok((0, pid)),
         "запуск воркера"
     );
+    let _ = fs::remove_file("run/ids.json.tmp");
     let mut ids = File::create_new("run/ids.json.tmp")?;
     writeln!(
         ids,
@@ -440,44 +593,99 @@ pub fn serve(c: Config) -> Result<()> {
     )?;
     ids.sync_all()?;
     fs::rename("run/ids.json.tmp", "run/ids.json")?;
+    log_event(&st.c.voice, start, "ready", 0, 0.);
     let mut threads: Vec<thread::JoinHandle<()>> = vec![];
-    while st.healthy() && cfg::available().unwrap_or(0) > st.c.min_available_mib * 1024 {
+    while st.healthy() && available().unwrap_or(0) > st.c.min_available_mib * 1024 {
         threads.retain(|h| !h.is_finished());
         let mut fds = [PollFd::new(server.as_fd(), PollFlags::POLLIN)];
-        if !matches!(poll(&mut fds, 350u16), Ok(1)) {
+        match poll(&mut fds, 350u16) {
+            Ok(0) | Err(nix::errno::Errno::EINTR) => continue,
+            Ok(_) => {}
+            Err(_) => {
+                thread::sleep(Duration::from_millis(50));
+                continue;
+            }
+        }
+        let s = match server.accept() {
+            Ok((s, _)) => s,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                ) =>
+            {
+                continue;
+            }
+            Err(_) => {
+                thread::sleep(Duration::from_millis(50));
+                continue;
+            }
+        };
+        if s.set_nonblocking(false).is_err() {
             continue;
         }
-        let Ok((mut s, _)) = server.accept() else {
-            break;
-        };
         let _ = socket2::SockRef::from(&s).set_send_buffer_size(65536);
-        let _ = s.set_write_timeout(Some(Duration::from_secs(2)));
-        let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+        let _ = s.set_write_timeout(Some(STALL));
         if st.sockets.fetch_add(1, SeqCst) >= 8 {
             st.sockets.fetch_sub(1, SeqCst);
-            let _ = reply(&mut s, 429, &[], None);
+            refuse(&s, 429, Duration::from_millis(20));
             continue;
         }
         let st = st.clone();
         threads.push(thread::spawn(move || {
             let _slot = Ticket(&st.sockets);
-            if let Err(code) = st.handle(&mut s) {
-                let _ = reply(&mut s, code, &[], None);
+            if let Err(code) = st.handle(&s) {
+                refuse(&s, code, Duration::from_millis(200));
             }
         }));
     }
     st.stop.store(true, SeqCst);
-    let _ = st.worker.lock().0.kill();
+    drop(server);
+    {
+        let mut worker = st.worker.lock();
+        let _ = worker.0.kill();
+        let _ = worker.0.wait();
+    }
     let _ = fs::remove_file("run/ids.json");
-    for t in threads {
-        let _ = t.join();
+    let deadline = Instant::now() + STALL;
+    while threads.iter().any(|t| !t.is_finished()) && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
     }
     Ok(())
 }
 
 #[cfg(test)]
+mod lifecycle;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sec_slow_header_is_cut_off() {
+        let server = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let mut client = TcpStream::connect(server.local_addr().unwrap()).unwrap();
+        let (socket, _) = server.accept().unwrap();
+        let (tx, rx) = mpsc::channel();
+        let task = thread::spawn(move || tx.send(read_request(&socket, 360).err()).unwrap());
+        let start = Instant::now();
+        loop {
+            let _ = client.write_all(b"a");
+            if let Ok(error) = rx.recv_timeout(Duration::from_millis(500)) {
+                assert_eq!(error, Some(400));
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(4));
+        }
+        task.join().unwrap();
+    }
+    #[test]
+    fn header_size_limit() {
+        let prefix = "GET /healthz HTTP/1.1\r\nX-Pad: ";
+        for size in [HEAD_LIMIT, HEAD_LIMIT + 1] {
+            let head = format!("{prefix}{}\r\n\r\n", "x".repeat(size - prefix.len() - 4));
+            assert_eq!(parse(&mut head.as_bytes(), 360).is_ok(), size <= HEAD_LIMIT);
+        }
+    }
     #[test]
     fn after_headers_never_finish_on_error() {
         for code in [502, 503, 504] {

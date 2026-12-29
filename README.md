@@ -32,11 +32,15 @@
 | [router/](router/) | маршрутизатор, Spotify, лексика, шесть флагов, закрытый сокет |
 | [control-ui/](control-ui/) | веб-панель и агент Станции |
 | [tts-piper/](tts-piper/) | HTTP-сервер Piper и управление |
+| [edge-probe-rs/](edge-probe-rs/) | пробник доп. серверов на Rust для `nodes[]` |
+| [audio-rd/](audio-rd/) | стендовые замеры Silero VAD и WeSpeaker, план эксперимента |
+| [eval/](eval/) | расширенная матрица проверки маршрутизации |
+| [tts-rs/](tts-rs/) | нативный TTS-демон на sherpa-onnx |
 | [configs/](configs/) | образцы настроек |
-| [docs/](docs/) | аудит автозагрузки, отчёты, замеры |
-| [scripts/](scripts/) | сборка, проверка, развёртывание, откат |
+| [docs/](docs/) | аудит автозагрузки, холодный старт, лицензии, реестр откатов, отчёты |
+| [scripts/](scripts/) | сборка, проверка, развёртывание, откат, чистый клон |
 
-Восстановление на новом компьютере: [RECOVERY.md](RECOVERY.md). Секреты: [SECRETS_CHECKLIST.md](SECRETS_CHECKLIST.md).
+Восстановление на новом компьютере: [RECOVERY.md](RECOVERY.md). Секреты: [SECRETS_CHECKLIST.md](SECRETS_CHECKLIST.md). Закрытие порта моста для сети: [SECURITY.md](SECURITY.md).
 
 ## Быстрая проверка исходников
 
@@ -65,10 +69,10 @@ python3 scripts/scan.py .
 
 ## Известные ограничения
 
-- После перезагрузки Станции голос Piper нужно включать вручную. После перезагрузки Redmi нужен ввод PIN. Подробности в [аудите](docs/autostart-audit.md).
+- После перезагрузки Станции голос Piper нужно включать вручную. После перезагрузки Redmi нужен ввод PIN. План закрепления: [docs/cold-start.md](docs/cold-start.md), подробности в [аудите](docs/autostart-audit.md).
 - Нужна Станция с уже полученным root и SSH. Способ получения root здесь не описан.
 - Wakeword и его образцы голоса в репозиторий не входят.
 
 ## Лицензии
 
-Код проекта распространяется под [MIT](LICENSE). Патчи моста относятся к quasar-bridge под [Apache-2.0](bridge/LICENSE), часть доработок взята из station-max под [MIT](bridge/licenses/station-max-MIT). Модели голоса имеют свои лицензии, для Puriso разрешено только некоммерческое использование: см. [tts-piper](tts-piper/README.md).
+Код проекта распространяется под [MIT](LICENSE). Патчи моста относятся к quasar-bridge под [Apache-2.0](bridge/LICENSE), часть доработок взята из station-max под [MIT](bridge/licenses/station-max-MIT). Модели голоса имеют свои лицензии, для Puriso разрешено только некоммерческое использование: см. [tts-piper](tts-piper/README.md). Полный реестр с первоисточниками: [docs/licenses.md](docs/licenses.md).

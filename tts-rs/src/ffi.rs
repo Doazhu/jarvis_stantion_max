@@ -23,7 +23,9 @@ impl Espeak {
                 init(2, 0, path.as_ref().map_or(ptr::null(), |p| p.as_ptr()), 0) > 0,
                 "eSpeak"
             );
-            Ok(Self(lib))
+            let mut speech = Self(lib);
+            speech.clauses("да")?;
+            Ok(speech)
         }
     }
     pub fn clauses(&mut self, input: &str) -> Result<Vec<(String, i32)>> {
