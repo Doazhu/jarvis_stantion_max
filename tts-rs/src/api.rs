@@ -557,6 +557,8 @@ fn listen(c: Config, port: u16, mut worker: Command, status: fn(u32) -> String) 
     socket.listen(8)?;
     let server: TcpListener = socket.into();
     server.set_nonblocking(true)?;
+    #[cfg(test)]
+    lifecycle::publish_port(&server)?;
     let start = Instant::now();
     let child = worker
         .stdin(Stdio::piped())

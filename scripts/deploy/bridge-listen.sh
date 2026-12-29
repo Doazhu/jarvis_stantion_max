@@ -98,6 +98,7 @@ if [ "$cmd" = prepare ]; then
   trap 'rm -rf "$tmp"' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
+  trap 'exit 129' HUP
   : >"$tmp/MAP"
   : >"$tmp/SHA256SUMS"
   idx=0

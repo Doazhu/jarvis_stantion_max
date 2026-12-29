@@ -69,6 +69,25 @@ esac
 [ -f "$B/SHA256SUMS" ] && [ -f "$B/METADATA" ] || die 'backup dir has no SHA256SUMS or METADATA'
 (cd "$B" && sha256sum -c SHA256SUMS >/dev/null) || die 'backup sums check failed'
 
+take_lock() {
+  if ! mkdir "$B/.lock" 2>/dev/null; then
+    lp=$(cat "$B/.lock/pid" 2>/dev/null || :)
+    case $lp in *[!0-9]*|'') lp=0 ;; esac
+    if [ "$lp" -gt 0 ] && kill -0 "$lp" 2>/dev/null; then
+      die "another deploy or rollback is running: pid $lp" 3
+    fi
+    rm -rf "$B/.lock"
+    mkdir "$B/.lock" 2>/dev/null || die 'cannot lock backup dir'
+  fi
+  printf '%s\n' $$ >"$B/.lock/pid"
+}
+take_lock
+cleanup() {
+  if [ "$(cat "$B/.lock/pid" 2>/dev/null || :)" = "$$" ]; then rm -rf "$B/.lock"; fi
+  if [ -n "${tmp:-}" ]; then rm -f "$tmp" "${tmp_filter:-}"; fi
+}
+trap cleanup EXIT
+
 if [ -f "$B/PENDING" ]; then
   while IFS=' ' read -r ps pt; do
     if [ "$pt" = "$TARGET" ]; then
@@ -139,10 +158,10 @@ case $avail in ''|*[!0-9]*) die 'cannot check free space' ;; esac
 
 dev1=$(stat -c %d "$dir")
 tmp=$(mktemp "$dir/.deploy.XXXXXX") || die 'cannot create temp file'
-tmp_filter=$(mktemp "$dir/.deploy.XXXXXX") || { rm -f "$tmp"; die 'cannot create temp file'; }
-trap 'rm -f "$tmp" "$tmp_filter"' EXIT
+tmp_filter=$(mktemp "$dir/.deploy.XXXXXX") || die 'cannot create temp file'
 trap 'exit 130' INT
 trap 'exit 143' TERM
+trap 'exit 129' HUP
 cp "$CAND" "$tmp" || die 'copy to temp failed'
 chmod "$mode" "$tmp"
 if [ "$(id -u)" = 0 ]; then
@@ -180,13 +199,11 @@ if [ "$NEW" = 1 ] && [ -f "$B/NEW" ]; then
 fi
 
 printf '%s  %s\n' "$want" "$TARGET" >>"$B/PENDING"
+if [ "$NEW" = 1 ]; then printf '%s|%s|%s %s %s|%s\n' "$(name_of "$TARGET")" "$TARGET" "$uid" "$gid" "$mode" "$CTX2" >>"$B/NEW"; fi
 mv -f "$tmp" "$TARGET" || die 'rename failed'
 sync
 [ "$(sha256sum "$TARGET" | cut -c1-64)" = "$want" ] || die 'post-deploy sum mismatch'
 [ "$(stat -c %a "$TARGET")" = "$mode" ] || die 'post-deploy mode mismatch'
-if [ "$NEW" = 1 ]; then
-  printf '%s|%s|%s %s %s|%s\n' "$(name_of "$TARGET")" "$TARGET" "$uid" "$gid" "$mode" "$CTX2" >>"$B/NEW"
-fi
 printf '%s  %s\n' "$want" "$TARGET" >>"$B/DEPLOYED"
 if [ -f "$B/PENDING" ]; then
   : >"$tmp_filter"

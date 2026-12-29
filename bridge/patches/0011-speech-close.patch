@@ -1,0 +1,1120 @@
+diff --git a/cmd/quasar-bridge/review_access_policy_test.go b/cmd/quasar-bridge/review_access_policy_test.go
+new file mode 100644
+index 0000000..8e0557c
+--- /dev/null
++++ b/cmd/quasar-bridge/review_access_policy_test.go
+@@ -0,0 +1,34 @@
++package main
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"net/netip"
++	"testing"
++)
++
++func TestRound2LoopbackPolicy(t *testing.T) {
++	captureProductionLog(t)
++	addr := netip.IPv6Loopback()
++	handler := newAccessGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) }), nil)
++	for _, version := range []int{1, 2} {
++		for _, a := range []netip.Addr{addr, addr.WithZone("local")} {
++			for range 3 {
++				req := httptest.NewRequest("GET", "/healthz", nil)
++				req.ProtoMajor = version
++				req.RemoteAddr = netip.AddrPortFrom(a, 50000).String()
++				w := httptest.NewRecorder()
++				handler.ServeHTTP(w, req)
++				if w.Code != http.StatusNoContent {
++					t.Error("expected local request to be served")
++				}
++				req.RemoteAddr = a.String()
++				w = httptest.NewRecorder()
++				handler.ServeHTTP(w, req)
++				if w.Code != http.StatusForbidden {
++					t.Error("expected rejection of malformed peer")
++				}
++			}
++		}
++	}
++}
+diff --git a/internal/bridge/external_native.go b/internal/bridge/external_native.go
+index 235b2fc..9d10593 100644
+--- a/internal/bridge/external_native.go
++++ b/internal/bridge/external_native.go
+@@ -18,18 +18,21 @@ import (
+ // already buffered local reply. Do not start the next sentence before the
+ // native close for this one has actually been consumed.
+ func (n *Native) synthesizeAnswer(p *nativeRequest, text string) error {
++	external := p.external != nil && p.route == "llm"
++	started, owner := time.Now(), false
++	if external {
++		owner = n.takeSpeech(p)
++		defer n.releaseSpeech(p)
++	}
+ 	if n.retire(p) {
+ 		return context.Canceled
+ 	}
+-	if p.external == nil || p.route != "llm" {
++	if !external {
+ 		return n.synthesize(p, text)
+ 	}
+ 	if err := p.ctx.Err(); err != nil {
+ 		return err
+ 	}
+-	started := time.Now()
+-	owner := n.takeSpeech(p)
+-	defer n.releaseSpeech(p)
+ 	var stats externalTimings
+ 	spoken := n.prepareTTSText(text)
+ 	if owner && p.streamSentCount == 0 {
+@@ -40,7 +43,6 @@ func (n *Native) synthesizeAnswer(p *nativeRequest, text string) error {
+ 	audio, reason := n.ExternalTTS.fetchMeasured(p.ctx, p.external, spoken, p.rule, p.streamSentCount != 0, &stats)
+ 	if err := p.ctx.Err(); err != nil {
+ 		stats.log(p.id, p.rule, "llm", "none", "canceled", text != "", false, started, 0)
+-		n.abandonSpeech(p, 0)
+ 		return err
+ 	}
+ 	if len(audio) != 0 {
+@@ -52,7 +54,7 @@ func (n *Native) synthesizeAnswer(p *nativeRequest, text string) error {
+ 			for i, frame := range frames {
+ 				err := p.ctx.Err()
+ 				if err == nil {
+-					err = n.Server(p.ctx, websocket.MessageBinary, frame)
++					err = n.serverFrame(p.ctx, websocket.MessageBinary, frame, &stats.sent)
+ 				}
+ 				if err != nil {
+ 					reason := "sdk_write"
+@@ -63,12 +65,12 @@ func (n *Native) synthesizeAnswer(p *nativeRequest, text string) error {
+ 					stats.log(p.id, p.rule, "llm", "piper", reason, text != "", false, started, len(audio))
+ 					return err
+ 				}
+-				if i == 1 {
++				switch i {
++				case 0:
++					n.resumeMeter(p, &stats.sent)
++				case 1:
+ 					stats.first = time.Since(started)
+ 				}
+-				if i > 0 && i < len(frames)-1 {
+-					stats.sent.feed(frame[4:])
+-				}
+ 			}
+ 			stats.log(p.id, p.rule, "llm", "piper", "ok", text != "", false, started, len(audio))
+ 			return nil
+diff --git a/internal/bridge/external_segments.go b/internal/bridge/external_segments.go
+index 4289e10..619ff2e 100644
+--- a/internal/bridge/external_segments.go
++++ b/internal/bridge/external_segments.go
+@@ -216,6 +216,14 @@ func (m *oggMeter) feed(b []byte) {
+ 	}
+ }
+ 
++func (n *Native) resumeMeter(p *nativeRequest, m *oggMeter) {
++	n.mu.Lock()
++	defer n.mu.Unlock()
++	if len(p.audio.head) != 0 {
++		m.opened, m.skip, m.end = true, p.audio.granule, p.audio.granule
++	}
++}
++
+ func (m *oggMeter) played() time.Duration {
+ 	if m.end <= m.skip {
+ 		return 0
+diff --git a/internal/bridge/external_stream.go b/internal/bridge/external_stream.go
+index 3694240..22a8aa3 100644
+--- a/internal/bridge/external_stream.go
++++ b/internal/bridge/external_stream.go
+@@ -196,10 +196,9 @@ func (n *Native) sendSpeech(p *nativeRequest, sid uint32, data []byte, sent *ogg
+ 		b := make([]byte, 4+k)
+ 		binary.BigEndian.PutUint32(b, sid)
+ 		copy(b[4:], data[:k])
+-		if err := n.Server(p.ctx, websocket.MessageBinary, b); err != nil {
++		if err := n.serverFrame(p.ctx, websocket.MessageBinary, b, sent); err != nil {
+ 			return err
+ 		}
+-		sent.feed(data[:k])
+ 		data = data[k:]
+ 	}
+ 	return nil
+@@ -212,16 +211,11 @@ func (n *Native) abandonSpeech(p *nativeRequest, sid uint32) {
+ 	}
+ 	if n.blocked[sid] == p {
+ 		delete(n.blocked, sid)
+-		sid = 0
+ 	}
+-	if p.streaming && p.audioStarted {
+-		sid = p.audioStream
+-	}
+-	bySDK := p.canceled && !p.superseded
++	open := p.takeStreamLocked()
+ 	n.mu.Unlock()
+-	if sid != 0 && !bySDK && n.ctx.Err() == nil {
+-		n.closeStream(p, sid)
+-	}
++	p.cancel()
++	n.closeStream(p, open)
+ }
+ 
+ func (n *Native) streamAnswer(p *nativeRequest, text string, parts []string) error {
+@@ -326,7 +320,7 @@ func (n *Native) deliverSpeech(ctx context.Context, p *nativeRequest, run *segme
+ 				if err := n.sendSpeech(p, sid, b, &d.sent); err != nil {
+ 					return sid, "", err
+ 				}
+-				return sid, "", n.Server(p.ctx, websocket.MessageBinary, last)
++				return sid, "", n.serverFrame(p.ctx, websocket.MessageBinary, last, &d.sent)
+ 			}
+ 			if sid == 0 {
+ 				id, open, end, err := n.speechEnvelope(p)
+@@ -366,7 +360,7 @@ func (n *Native) deliverSpeech(ctx context.Context, p *nativeRequest, run *segme
+ 			starving = false
+ 			if part.last {
+ 				d.expected = content
+-				if err := n.Server(p.ctx, websocket.MessageBinary, last); err != nil {
++				if err := n.serverFrame(p.ctx, websocket.MessageBinary, last, &d.sent); err != nil {
+ 					return sid, "", err
+ 				}
+ 				d.end = "complete"
+diff --git a/internal/bridge/native.go b/internal/bridge/native.go
+index d8fc34f..eee7c19 100644
+--- a/internal/bridge/native.go
++++ b/internal/bridge/native.go
+@@ -1,6 +1,7 @@
+ package bridge
+ 
+ import (
++	"cmp"
+ 	"context"
+ 	"crypto/sha256"
+ 	"encoding/binary"
+@@ -82,6 +83,9 @@ type nativeRequest struct {
+ 	audioIsProgress                 bool
+ 	audioStarted                    bool
+ 	audioStream                     uint32
++	openStream                      uint32
++	synthesizing                    bool
++	stopHold                        context.CancelFunc
+ 	audioWaiting                    bool
+ 	progressAudioDone               chan struct{}
+ 	soundRequest                    *sound.Request
+@@ -97,7 +101,6 @@ type nativeRequest struct {
+ 	streamSentDone                  bool
+ 	scChecking                      bool
+ 	scDeferred                      [][]byte
+-	superseded                      bool
+ 	outdated                        bool
+ 	scope                           string
+ }
+@@ -337,6 +340,7 @@ func (n *Native) Client(ctx context.Context, k websocket.MessageType, data []byt
+ 		if p != nil {
+ 			p.canceled = true
+ 			p.cancel()
++			p.openStream = 0
+ 			ttsID = p.ttsID
+ 			if n.currentMicRequest == p {
+ 				n.currentMicRequest = nil
+@@ -371,6 +375,16 @@ func (n *Native) findLocked(h *header.TEventHeader) (*nativeRequest, bool) {
+ 	return nil, false
+ }
+ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byte) error {
++	return n.serverFrame(ctx, k, data, nil)
++}
++func (n *Native) serverFrame(ctx context.Context, k websocket.MessageType, data []byte, meter *oggMeter) error {
++	writeAudio := func(ctx context.Context, b []byte) error {
++		err := n.writeFrame(ctx, n.down, k, b)
++		if err == nil && meter != nil {
++			meter.feed(b[4:])
++		}
++		return err
++	}
+ 	f := wire.Decode(data, wire.ServerToClient)
+ 	if n.ExternalTTS != nil && k == websocket.MessageBinary {
+ 		if held, err := n.yandexFrame(f); held || err != nil {
+@@ -397,9 +411,9 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
+ 					slog.Warn("native_audio_feed_error", "request", requestTag(p.id), "stream", streamID, "bytes", len(data), "err", err)
+ 				}
+ 				if err == nil && len(out) > 0 {
+-					err = n.writeFrame(ctx, n.down, k, append(binary.BigEndian.AppendUint32(nil, downStream), out...))
++					err = writeAudio(ctx, append(binary.BigEndian.AppendUint32(nil, downStream), out...))
+ 				}
+-				if err != nil {
++				if err != nil && meter == nil {
+ 					p.cancel()
+ 				}
+ 				if logFeed {
+@@ -417,7 +431,7 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
+ 			if seq <= 24 || seq%100 == 0 {
+ 				slog.Info("native_audio_passthrough", "stream", streamID, "bytes", len(data), "seq", seq)
+ 			}
+-			return n.writeFrame(ctx, n.down, k, data)
++			return writeAudio(ctx, data)
+ 		}
+ 		return n.sendDown(ctx, k, data)
+ 	}
+@@ -444,7 +458,7 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
+ 		if p != nil {
+ 			if p.canceled {
+ 				n.mu.Unlock()
+-				return nil
++				return ctx.Err()
+ 			}
+ 			var tail []byte
+ 			if p.streaming && sc.GetClose() != nil {
+@@ -498,17 +512,19 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
+ 			}
+ 			sc.MessageId = p.id
+ 			finalSpeech := sc.GetClose() != nil && (!p.streaming || !p.audioIsProgress)
++			if sc.GetClose() != nil {
++				p.takeStreamLocked()
++				ctx = n.ctx
++			}
+ 			n.mu.Unlock()
+ 			out, err := f.Marshal()
+ 			if err != nil {
+ 				return err
+ 			}
+ 			if tail != nil {
+-				if err := n.writeFrame(ctx, n.down, k, tail); err != nil {
+-					return err
+-				}
++				err = writeAudio(ctx, tail)
+ 			}
+-			err = n.writeFrame(ctx, n.down, k, out)
++			err = cmp.Or(err, n.writeFrame(ctx, n.down, k, out))
+ 			if err == nil && finalSpeech {
+ 				reply.Delivered(p.ctx)
+ 			}
+@@ -562,19 +578,16 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
+ 		return nil
+ 	}
+ 	if isTTS {
+-		speak, open := e.GetTtsSpeak() != nil, false
++		speak, stale := e.GetTtsSpeak() != nil, uint32(0)
+ 		if speak && p.ttsID != p.progressTTS {
+-			_, open = n.retireLocked(p)
++			stale = n.retireLocked(p)
+ 		}
+ 		if p.canceled {
+ 			if speak {
+ 				n.blocked[uint32(e.Header.GetStreamId())] = p
+ 			}
+-			downStream := p.audioStream
+ 			n.mu.Unlock()
+-			if open {
+-				n.closeStream(p, downStream)
+-			}
++			n.closeStream(p, stale)
+ 			return nil
+ 		}
+ 		e.Header.RefMessageId = p.id
+@@ -582,7 +595,7 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
+ 			ref.MessageId = p.id
+ 			ref.RequestId = p.request.GetHeader().GetRequestId()
+ 		}
+-		if e.GetTtsSpeak() != nil {
++		if speak {
+ 			n.streams[uint32(e.Header.GetStreamId())] = p
+ 			if p.streaming {
+ 				if e.GetTtsSpeak().GetFormat() != "audio/opus" {
+@@ -602,14 +615,15 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
+ 				p.audioStream = uint32(e.Header.GetStreamId())
+ 				p.audioStarted = true
+ 			}
+-			n.voiced = voicedReply{id: p.id, at: time.Now()}
+-			slog.Info("native_tts_ready", "request", requestTag(p.id), "format", e.GetTtsSpeak().GetFormat(), "stream", e.Header.GetStreamId())
+ 		}
+ 		n.mu.Unlock()
+ 		out, err := f.Marshal()
+ 		if err != nil {
+ 			return err
+ 		}
++		if speak {
++			return n.openSpeech(ctx, p, uint32(e.Header.GetStreamId()), e.GetTtsSpeak().GetFormat(), out)
++		}
+ 		return n.sendDown(ctx, k, out)
+ 	}
+ 
+@@ -952,6 +966,7 @@ func (n *Native) maybeResolve(p *nativeRequest) {
+ 			}
+ 		}
+ 		if p.ctx.Err() != nil {
++			n.abandonSpeech(p, 0)
+ 			return
+ 		}
+ 		if errors.Is(err, context.Canceled) {
+@@ -1100,17 +1115,18 @@ func (n *Native) finishStreamAudio(p *nativeRequest) (bool, error) {
+ 		n.mu.Unlock()
+ 		return false, nil
+ 	}
++	sid := p.takeStreamLocked()
++	if sid == 0 {
++		n.mu.Unlock()
++		return p.ctx.Err() == nil, p.ctx.Err()
++	}
+ 	p.audioWaiting = false
+ 	end := p.audio.finish()
+ 	if p.external != nil && len(end) == 0 {
+ 		end = p.audio.finishSilence()
+ 	}
+-	downStream := p.audioStream
+ 	n.mu.Unlock()
+-	_ = n.writePages(p.ctx, websocket.MessageBinary, downStream, end)
+-	if b, err := closeFrame(p, downStream); err == nil {
+-		_ = n.writeFrame(p.ctx, n.down, websocket.MessageBinary, b)
+-	}
++	_ = n.endSpeech(p, sid, end)
+ 	return true, nil
+ }
+ 
+@@ -1442,9 +1458,13 @@ func (n *Native) isRefusal(text string) bool {
+ 
+ func (n *Native) discardStale(p *nativeRequest) {
+ 	n.mu.Lock()
+-	p.canceled = true
+-	p.cancel()
++	p.outdated = true
+ 	n.mu.Unlock()
++	if p.streaming {
++		n.discardSound(p)
++		n.closeDeferred(p)
++	}
++	n.retire(p)
+ 	_ = n.sendCancel(n.ctx, p.id)
+ }
+ 
+diff --git a/internal/bridge/progress.go b/internal/bridge/progress.go
+index 7ffd631..499cbeb 100644
+--- a/internal/bridge/progress.go
++++ b/internal/bridge/progress.go
+@@ -34,7 +34,7 @@ func (n *Native) progress(p *nativeRequest) func() {
+ 		case <-timer.C:
+ 		}
+ 		n.mu.Lock()
+-		if p.canceled || p.ctx.Err() != nil {
++		if p.canceled || p.outdated || p.ctx.Err() != nil {
+ 			n.mu.Unlock()
+ 			return
+ 		}
+@@ -179,8 +179,7 @@ func (n *Native) finishDeferred(p *nativeRequest, text string) error {
+ 		return n.deferredPart(p, text, true)
+ 	}
+ 	if n.isOutdated(p) {
+-		_ = n.finishSilentAudio(p)
+-		_ = n.deferredPart(p, "", true)
++		n.closeDeferred(p)
+ 		n.retire(p)
+ 		return context.Canceled
+ 	}
+@@ -194,6 +193,11 @@ func (n *Native) finishDeferred(p *nativeRequest, text string) error {
+ 	return n.synthesizeAnswer(p, text)
+ }
+ 
++func (n *Native) closeDeferred(p *nativeRequest) {
++	_ = n.finishSilentAudio(p)
++	_ = n.deferredPart(p, "", true)
++}
++
+ // Content audio must start after the silent Dialog player releases its focus.
+ func (n *Native) finishSilentAudio(p *nativeRequest) error {
+ 	if err := n.downGate.enter(p.ctx); err != nil {
+@@ -201,22 +205,15 @@ func (n *Native) finishSilentAudio(p *nativeRequest) error {
+ 	}
+ 	defer n.downGate.leave()
+ 	n.mu.Lock()
+-	if p.external != nil && !p.audioStarted {
++	sid := p.takeStreamLocked()
++	if sid == 0 {
+ 		n.mu.Unlock()
+ 		return nil
+ 	}
+ 	p.audioWaiting = false
+ 	end := p.audio.finishSilence()
+-	streamID := p.audioStream
+ 	n.mu.Unlock()
+-	if err := n.writePages(p.ctx, websocket.MessageBinary, streamID, end); err != nil {
+-		return err
+-	}
+-	b, err := closeFrame(p, streamID)
+-	if err != nil {
+-		return err
+-	}
+-	return n.writeFrame(p.ctx, n.down, websocket.MessageBinary, b)
++	return n.endSpeech(p, sid, end)
+ }
+ 
+ // Called under n.mu after the first synthesized segment closes. Keep the audio
+diff --git a/internal/bridge/review_round2_test.go b/internal/bridge/review_round2_test.go
+new file mode 100644
+index 0000000..7f5c14a
+--- /dev/null
++++ b/internal/bridge/review_round2_test.go
+@@ -0,0 +1,282 @@
++package bridge
++
++import (
++	"context"
++	"encoding/binary"
++	"errors"
++	"net/http"
++	"sync"
++	"sync/atomic"
++	"testing"
++	"testing/synctest"
++	"time"
++
++	"github.com/coder/websocket"
++	"quasarbridge/internal/wire"
++)
++
++func delayedProgress(t *testing.T, n *Native) func() {
++	t.Helper()
++	gate := make(chan struct{})
++	release := sync.OnceFunc(func() { close(gate) })
++	t.Cleanup(release)
++	n.ProgressAfter = time.Millisecond
++	n.resolver = bufferedRouted{resolverFunc(func(ctx context.Context, _ string) (Resolution, error) {
++		select {
++		case <-gate:
++		case <-ctx.Done():
++			return Resolution{}, ctx.Err()
++		}
++		return Resolution{Route: "llm", Rule: "jarvis_default", Answer: threeSentences}, nil
++	}), "jarvis_default"}
++	return release
++}
++
++func TestRound2DeferredStale(t *testing.T) {
++	captureLog(t)
++	n, w := nativeWithSpeech(t, func(*http.Request) (*http.Response, error) { return toneResponse(120) })
++	n.ExternalTTS = nil
++	finish := delayedProgress(t, n)
++	sendInput(t, n, deviceVoice(t, "A", "D1", false))
++	id := awaitExternal(t, w.msg)
++	b, err := externalWAVToOpus(t.Context(), toneWAV(100, 250), 0)
++	if err != nil {
++		t.Fatal(err)
++	}
++	emitMockYandex(t, n, id, b, 87)
++	sendInput(t, n, deviceVoice(t, "B", "D1", true))
++	finish()
++	n.wg.Wait()
++	if _, s, c := w.counts(); s != 1 || c != 1 {
++		t.Errorf("TtsSpeak=%d Close=%d", s, c)
++	}
++	for _, f := range w.down {
++		if d := f.Server.GetEvent().GetDeferredAliceResponse(); d.GetIsLast() && d.GetBaseResponse().GetShouldListen() {
++			t.Error("stale response reopens microphone")
++		}
++	}
++}
++
++func TestRound2CancelQueuedHeader(t *testing.T) {
++	captureLog(t)
++	entered, gate := make(chan struct{}), make(chan struct{})
++	release := sync.OnceFunc(func() { close(gate) })
++	defer release()
++	signal := sync.OnceFunc(func() { close(entered) })
++	n, w := nativeWithSpeech(t, func(*http.Request) (*http.Response, error) { signal(); <-gate; return toneResponse(120) })
++	sendInput(t, n, deviceVoice(t, "A", "D1", false))
++	awaitExternal(t, entered)
++	if err := n.downGate.enter(n.ctx); err != nil {
++		t.Fatal(err)
++	}
++	leave := sync.OnceFunc(n.downGate.leave)
++	defer leave()
++	release()
++	for end := time.Now().Add(2 * time.Second); ; {
++		n.mu.Lock()
++		registered := len(n.streams) > 0
++		n.mu.Unlock()
++		if registered {
++			break
++		}
++		if time.Now().After(end) {
++			t.Fatal("header not waiting for gate")
++		}
++		time.Sleep(time.Millisecond)
++	}
++	sendInput(t, n, deviceVoice(t, "B", "D1", true))
++	leave()
++	n.wg.Wait()
++	if _, s, c := w.counts(); s != 0 || c != 0 {
++		t.Errorf("queued TtsSpeak=%d Close=%d", s, c)
++	}
++}
++
++func TestRound2DeferredMeter(t *testing.T) {
++	log := captureLog(t)
++	n, w := nativeWithSpeech(t, func(*http.Request) (*http.Response, error) { return toneResponse(1850) })
++	finish := delayedProgress(t, n)
++	sp := watchSpeaker(n)
++	old := n.down
++	var frames atomic.Int32
++	n.down = func(ctx context.Context, k websocket.MessageType, b []byte) error {
++		if wire.Decode(b, wire.ServerToClient).Kind() == "opaque" && frames.Add(1) == 2 {
++			return errors.New("fixture")
++		}
++		return old(ctx, k, b)
++	}
++	sendInput(t, n, deviceVoice(t, "A", "D1", false))
++	awaitExternal(t, w.header)
++	finish()
++	n.wg.Wait()
++	audio, _ := sp.audio()
++	lines := log.lines("external_tts")
++	if len(lines) != 1 {
++		t.Fatal("missing log")
++	}
++	got := lines[0]
++	sent := oggDuration(audio).Milliseconds()
++	if got["end"] != "cut" || got["reason"] != "sdk_write" || int(got["bytes"].(float64)) != len(audio) || int64(got["played_ms"].(float64)) != sent {
++		t.Errorf("sent=%d ms=%d logged=%v ms=%v end=%v reason=%v", len(audio), sent, got["bytes"], got["played_ms"], got["end"], got["reason"])
++	}
++}
++
++func TestRound2ActiveCloud(t *testing.T) {
++	checkRound2Cloud(t, false)
++}
++
++func TestRound2EarlyCloud(t *testing.T) {
++	checkRound2Cloud(t, true)
++}
++
++func checkRound2Cloud(t *testing.T, early bool) {
++	captureLog(t)
++	n, w := nativeWithSpeech(t, func(*http.Request) (*http.Response, error) { return nil, errors.New("fixture") })
++	gate := make(chan struct{})
++	release := sync.OnceFunc(func() { close(gate) })
++	defer release()
++	if early {
++		up := n.up
++		n.up = func(ctx context.Context, k websocket.MessageType, b []byte) error {
++			err := up(ctx, k, b)
++			if wire.Decode(b, wire.ClientToServer).Kind() == "TtsGenerate" {
++				select {
++				case <-gate:
++				case <-ctx.Done():
++					return ctx.Err()
++				}
++			}
++			return err
++		}
++	}
++	sendInput(t, n, deviceVoice(t, "A", "D1", false))
++	id := awaitExternal(t, w.msg)
++	if !early {
++		n.wg.Wait()
++	}
++	n.mu.Lock()
++	p := n.tts[id]
++	n.mu.Unlock()
++	sid, open, closeStream, err := n.speechEnvelope(p)
++	if err != nil {
++		t.Fatal(err)
++	}
++	send := func(b []byte) {
++		if err := n.Server(n.ctx, websocket.MessageBinary, b); err != nil {
++			t.Fatal(err)
++		}
++	}
++	send(open)
++	payload, err := externalWAVToOpus(t.Context(), toneWAV(220, 250), 0)
++	if err != nil {
++		t.Fatal(err)
++	}
++	frame := func(b []byte) []byte { return append(binary.BigEndian.AppendUint32(nil, sid), b...) }
++	send(frame(payload[:100]))
++	if early {
++		go func() {
++			select {
++			case <-p.ctx.Done():
++				release()
++			case <-gate:
++			}
++		}()
++	}
++	sendInput(t, n, deviceVoice(t, "B", "D1", true))
++	send(frame(payload[100:]))
++	send(closeStream)
++	release()
++	n.wg.Wait()
++	audio := w.check(t, "A", 1)
++	if len(audio) != 100 {
++		t.Errorf("stale fallback forwarded %d more bytes", len(audio)-100)
++	}
++}
++
++func TestRound2LateProgress(t *testing.T) {
++	synctest.Test(t, func(t *testing.T) {
++		captureLog(t)
++		n, w := nativeWithSpeech(t, func(*http.Request) (*http.Response, error) { return toneResponse(120) })
++		n.ExternalTTS = nil
++		delayedProgress(t, n)
++		sendInput(t, n, deviceVoice(t, "A", "D1", false))
++		synctest.Wait()
++		sendInput(t, n, deviceVoice(t, "B", "D1", true))
++		time.Sleep(2 * time.Millisecond)
++		synctest.Wait()
++		if g, _, _ := w.counts(); g != 0 || len(w.header) != 0 {
++			t.Errorf("progress started after newer input: generate=%d header=%d", g, len(w.header))
++		}
++		n.Close()
++	})
++}
++
++func TestRound2ScopeWhilePrefetched(t *testing.T) {
++	synctest.Test(t, func(t *testing.T) {
++		captureLog(t)
++		var count atomic.Int32
++		var second context.Context
++		n, _ := nativeWithSpeech(t, func(q *http.Request) (*http.Response, error) {
++			if count.Add(1) == 3 {
++				second = q.Context()
++				<-q.Context().Done()
++				return nil, q.Context().Err()
++			}
++			return toneResponse(120)
++		})
++		sendInput(t, n, deviceVoice(t, "A", "D1", false))
++		synctest.Wait()
++		if count.Load() != 2 {
++			t.Fatal("missing prefetch")
++		}
++		sendInput(t, n, deviceVoice(t, "B", "D2", false))
++		synctest.Wait()
++		if second == nil {
++			t.Fatal("missing second device")
++		}
++		sendInput(t, n, deviceVoice(t, "C", "D2", true))
++		synctest.Wait()
++		if second.Err() == nil {
++			t.Error("old HTTP on other scope still running")
++		}
++		if n.requests["A"].ctx.Err() != nil {
++			t.Error("unrelated speech canceled")
++		}
++		n.Close()
++	})
++}
++
++func TestRound2Stress(t *testing.T) {
++	for _, streamed := range []bool{false, true} {
++		synctest.Test(t, func(t *testing.T) {
++			captureLog(t)
++			var calls atomic.Int32
++			n, w := nativeWithSpeech(t, func(q *http.Request) (*http.Response, error) {
++				calls.Add(1)
++				<-q.Context().Done()
++				return nil, q.Context().Err()
++			})
++			cfg := *n.ExternalTTS.profile.Load()
++			cfg.SentenceStream = streamed
++			if err := n.ExternalTTS.Configure(cfg); err != nil {
++				t.Fatal(err)
++			}
++			for i := range 5 {
++				a, b := string(rune('a'+i)), string(rune('q'+i))
++				sendInput(t, n, deviceVoice(t, a, "D1", false))
++				synctest.Wait()
++				sendInput(t, n, deviceVoice(t, b, "D1", true))
++				sendInput(t, n, deviceVoice(t, a, "D1", false))
++				sendInput(t, n, cancelInput(a))
++				synctest.Wait()
++				if n.requests[b].ctx.Err() != nil || n.speaking != nil || n.ExternalTTS.busy.Load() || len(n.streams) != 0 {
++					t.Fatal("request state leaked")
++				}
++			}
++			if g, s, c := w.counts(); g+s+c != 0 || calls.Load() != 5 {
++				t.Fatal("wrong voice or stale output")
++			}
++			n.Close()
++		})
++	}
++}
+diff --git a/internal/bridge/speech_close_test.go b/internal/bridge/speech_close_test.go
+new file mode 100644
+index 0000000..8a5a2c4
+--- /dev/null
++++ b/internal/bridge/speech_close_test.go
+@@ -0,0 +1,227 @@
++package bridge
++
++import (
++	"context"
++	"errors"
++	"net/http"
++	"strings"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/coder/websocket"
++)
++
++type homeRouted struct{ bufferedRouted }
++
++func (homeRouted) Decide(context.Context, string) RouteDecision {
++	return RouteDecision{Route: "home", Rule: "home"}
++}
++
++func eventually(t *testing.T, what string, ok func() bool) {
++	t.Helper()
++	for end := time.Now().Add(2 * time.Second); !ok(); time.Sleep(time.Millisecond) {
++		if time.Now().After(end) {
++			t.Fatal(what)
++		}
++	}
++}
++
++func TestCancelWhileCloudHeaderWaits(t *testing.T) {
++	captureLog(t)
++	n, w := nativeWithSpeech(t, func(*http.Request) (*http.Response, error) { return nil, errors.New("fixture") })
++	sendInput(t, n, deviceVoice(t, "A", "D1", false))
++	id := awaitExternal(t, w.msg)
++	n.wg.Wait()
++	n.mu.Lock()
++	p := n.tts[id]
++	n.mu.Unlock()
++	sid, open, last, err := n.speechEnvelope(p)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := n.downGate.enter(n.ctx); err != nil {
++		t.Fatal(err)
++	}
++	sent := make(chan error, 1)
++	go func() { sent <- n.Server(n.ctx, websocket.MessageBinary, open) }()
++	eventually(t, "header is not waiting for the gate", func() bool {
++		n.mu.Lock()
++		defer n.mu.Unlock()
++		return n.streams[sid] == p
++	})
++	sendInput(t, n, deviceVoice(t, "B", "D1", true))
++	n.downGate.leave()
++	if err := awaitExternal(t, sent); err != nil {
++		t.Fatalf("a dropped header ended the session: %v", err)
++	}
++	if err := n.Server(n.ctx, websocket.MessageBinary, last); err != nil {
++		t.Fatal(err)
++	}
++	n.wg.Wait()
++	if _, s, c := w.counts(); s != 0 || c != 0 {
++		t.Errorf("TtsSpeak=%d Close=%d", s, c)
++	}
++}
++
++func TestExpiredReplyClosesStream(t *testing.T) {
++	for _, mode := range []string{"segments", "sentences"} {
++		t.Run(mode, func(t *testing.T) {
++			captureLog(t)
++			var calls atomic.Int32
++			waiting := make(chan struct{})
++			n, w := nativeWithSpeech(t, func(q *http.Request) (*http.Response, error) {
++				if calls.Add(1) == 2 {
++					close(waiting)
++					<-q.Context().Done()
++					return nil, q.Context().Err()
++				}
++				return toneResponse(120)
++			})
++			if mode == "sentences" {
++				t.Setenv("QUASAR_LLM_STREAM", "1")
++				n.resolver = mockStreamResolver{[]string{"Первая фраза.", "Вторая фраза."}}
++			}
++			sp := watchSpeaker(n)
++			sendInput(t, n, deviceVoice(t, "A", "D1", false))
++			awaitExternal(t, sp.first)
++			awaitExternal(t, waiting)
++			n.mu.Lock()
++			p := n.requests["A"]
++			n.mu.Unlock()
++			p.cancel()
++			n.wg.Wait()
++			w.check(t, "A", 0)
++		})
++	}
++}
++
++func TestUnspokenAnswerClosesProgress(t *testing.T) {
++	probe, err := externalWAVToOpus(t.Context(), toneWAV(100, 250), 0)
++	if err != nil {
++		t.Fatal(err)
++	}
++	for _, mode := range []string{"dialogue", "home", "expired"} {
++		t.Run(mode, func(t *testing.T) {
++			captureLog(t)
++			n, w := nativeWithSpeech(t, func(*http.Request) (*http.Response, error) { return toneResponse(120) })
++			n.ExternalTTS, n.ProgressAfter = nil, time.Millisecond
++			gate, done := make(chan struct{}), make(chan error, 1)
++			answer := bufferedRouted{resolverFunc(func(ctx context.Context, _ string) (Resolution, error) {
++				<-gate
++				select {
++				case done <- ctx.Err():
++				default:
++				}
++				switch mode {
++				case "home":
++					return Resolution{Route: "home", Rule: "home", Answer: "Готово."}, nil
++				case "expired":
++					return Resolution{}, context.DeadlineExceeded
++				}
++				return Resolution{}, context.Canceled
++			}), "jarvis_default"}
++			n.resolver = answer
++			if mode == "home" {
++				n.resolver = homeRouted{answer}
++			}
++			sendInput(t, n, deviceVoice(t, "A", "D1", false))
++			emitMockYandex(t, n, awaitExternal(t, w.msg), probe, 87)
++			switch mode {
++			case "home":
++				sendInput(t, n, deviceVoice(t, "B", "D1", true))
++			case "expired":
++				n.mu.Lock()
++				p := n.requests["A"]
++				n.mu.Unlock()
++				p.cancel()
++			}
++			close(gate)
++			if err := awaitExternal(t, done); (err != nil) != (mode == "expired") {
++				t.Fatalf("executor context: %v", err)
++			}
++			n.wg.Wait()
++			if g, s, c := w.counts(); g != 1 || s != 1 || c != 1 {
++				t.Errorf("TtsGenerate=%d TtsSpeak=%d Close=%d", g, s, c)
++			}
++			if mode == "expired" {
++				return
++			}
++			w.mu.Lock()
++			defer w.mu.Unlock()
++			last := 0
++			for _, f := range w.down {
++				if d := f.Server.GetEvent().GetDeferredAliceResponse(); d.GetIsLast() {
++					last++
++					if d.GetBaseResponse().GetShouldListen() {
++						t.Error("the unspoken answer reopens the microphone")
++					}
++				}
++			}
++			if last != 1 {
++				t.Errorf("final deferred parts: %d", last)
++			}
++		})
++	}
++}
++
++func TestNewTurnFreesHeldSynthesis(t *testing.T) {
++	captureLog(t)
++	native, err := externalWAVToOpus(t.Context(), toneWAV(160, 230), 0)
++	if err != nil {
++		t.Fatal(err)
++	}
++	c := yConfigTest(t, strings.TrimSuffix(DefaultExternalTTSConfig().URL, "/v1/tts"))
++	c.TimeoutMS = 5000
++	n, w := yStart(t, c, "погода", "yandex_services", syntheticTurn(50), "", false)
++	started, freed := make(chan struct{}), make(chan struct{})
++	n.ExternalTTS.client.Transport = speechTransport(func(q *http.Request) (*http.Response, error) {
++		close(started)
++		<-q.Context().Done()
++		close(freed)
++		return nil, q.Context().Err()
++	})
++	frames := yFrames(native, yID, false)
++	ySend(t, n, frames[0], frames[1])
++	awaitExternal(t, started)
++	sendInput(t, n, soundInput("newer"))
++	select {
++	case <-freed:
++	case <-time.After(time.Second):
++		t.Fatal("the previous synthesis still holds the only slot")
++	}
++	ySend(t, n, frames[2:]...)
++	eventually(t, "slot is busy", func() bool { return !n.ExternalTTS.busy.Load() })
++	n.wg.Wait()
++	if g, s, cl := w.counts(); g+s+cl != 0 {
++		t.Errorf("held speech reached the Station: %d/%d/%d", g, s, cl)
++	}
++}
++
++func TestLaterSentenceMeter(t *testing.T) {
++	t.Setenv("QUASAR_LLM_STREAM", "1")
++	log := captureLog(t)
++	n, w := testNative(t, testPolicy(t, strings.TrimSuffix(DefaultExternalTTSConfig().URL, "/v1/tts")), mockStreamResolver{[]string{"Первая фраза.", "Вторая фраза."}})
++	n.ExternalTTS.client.Transport = speechTransport(func(*http.Request) (*http.Response, error) { return toneResponse(600) })
++	sp := watchSpeaker(n)
++	sendInput(t, n, deviceVoice(t, "A", "D1", false))
++	awaitExternal(t, w.closed)
++	n.wg.Wait()
++	w.check(t, "A", 0)
++	audio, _ := sp.audio()
++	lines := log.lines("external_tts")
++	if len(lines) != 2 {
++		t.Fatalf("lines: %d", len(lines))
++	}
++	total := 0
++	for i, l := range lines {
++		ms := l["played_ms"].(float64)
++		if ms < 550 || ms > 700 {
++			t.Errorf("sentence %d: played_ms=%v", i+1, ms)
++		}
++		total += int(l["bytes"].(float64))
++	}
++	if total == 0 || total > len(audio) {
++		t.Errorf("logged %d bytes, wire carried %d", total, len(audio))
++	}
++}
+diff --git a/internal/bridge/turns.go b/internal/bridge/turns.go
+index 01d033e..016a986 100644
+--- a/internal/bridge/turns.go
++++ b/internal/bridge/turns.go
+@@ -1,6 +1,9 @@
+ package bridge
+ 
+ import (
++	"cmp"
++	"context"
++	"log/slog"
+ 	"time"
+ 
+ 	"github.com/coder/websocket"
+@@ -27,36 +30,73 @@ func spokenByUser(kind string, req *request.TAliceRequestProto) bool {
+ 
+ func (n *Native) beginTurnLocked(p *nativeRequest) {
+ 	for _, q := range n.requests {
+-		if q != p && q.scope == p.scope {
+-			q.outdated = true
++		if q == p || q.scope != p.scope {
++			continue
++		}
++		q.outdated = true
++		if q.stopHold != nil {
++			q.stopHold()
++		}
++		if q.synthesizing || q.openStream != 0 && !q.audioIsProgress {
++			if sid := n.retireLocked(q); sid != 0 {
++				n.wg.Go(func() { n.closeStream(q, sid) })
++			}
+ 		}
+ 	}
+-	if s := n.speaking; s != nil && s != p && s.scope == p.scope {
+-		s.outdated = true
+-		n.retireLocked(s)
+-	}
+ }
+ 
+-func (n *Native) retireLocked(p *nativeRequest) (stale, open bool) {
++func (p *nativeRequest) takeStreamLocked() uint32 {
++	sid := p.openStream
++	p.openStream = 0
++	return sid
++}
++
++func (n *Native) retireLocked(p *nativeRequest) uint32 {
+ 	if !p.outdated || p.canceled {
+-		return p.outdated, false
++		return 0
+ 	}
+-	p.superseded, p.canceled = true, true
++	p.canceled = true
+ 	p.cancel()
+-	return true, p.streaming && p.audioStarted && n.speaking != p
++	return p.takeStreamLocked()
+ }
+ 
+ func (n *Native) retire(p *nativeRequest) bool {
+ 	n.mu.Lock()
+-	stale, open := n.retireLocked(p)
+-	sid := p.audioStream
++	sid, stale := n.retireLocked(p), p.outdated
+ 	n.mu.Unlock()
+-	if open {
+-		n.closeStream(p, sid)
+-	}
++	n.closeStream(p, sid)
+ 	return stale
+ }
+ 
++func (n *Native) openSpeech(ctx context.Context, p *nativeRequest, sid uint32, format string, frame []byte) error {
++	if err := n.downGate.enter(ctx); err != nil {
++		return err
++	}
++	defer n.downGate.leave()
++	n.mu.Lock()
++	if p.ttsID != p.progressTTS {
++		n.retireLocked(p)
++	}
++	if p.canceled {
++		n.mu.Unlock()
++		return ctx.Err()
++	}
++	p.openStream = sid
++	n.voiced = voicedReply{id: p.id, at: time.Now()}
++	n.mu.Unlock()
++	slog.Info("native_tts_ready", "request", requestTag(p.id), "format", format, "stream", sid)
++	return n.writeFrame(n.ctx, n.down, websocket.MessageBinary, frame)
++}
++
++func (n *Native) endSpeech(p *nativeRequest, sid uint32, tail []byte) error {
++	err := n.writePages(n.ctx, websocket.MessageBinary, sid, tail)
++	b, failed := closeFrame(p, sid)
++	if failed == nil {
++		failed = n.writeFrame(n.ctx, n.down, websocket.MessageBinary, b)
++	}
++	return cmp.Or(err, failed)
++}
++
+ func (n *Native) isOutdated(p *nativeRequest) bool {
+ 	n.mu.Lock()
+ 	defer n.mu.Unlock()
+@@ -66,7 +106,8 @@ func (n *Native) isOutdated(p *nativeRequest) bool {
+ func (n *Native) takeSpeech(p *nativeRequest) bool {
+ 	n.mu.Lock()
+ 	defer n.mu.Unlock()
+-	if p.outdated || n.speaking != nil && n.speaking != p && !n.speaking.canceled {
++	p.synthesizing = true
++	if p.outdated || p.canceled || n.speaking != nil && n.speaking != p && !n.speaking.canceled {
+ 		return false
+ 	}
+ 	n.speaking = p
+@@ -75,10 +116,16 @@ func (n *Native) takeSpeech(p *nativeRequest) bool {
+ 
+ func (n *Native) releaseSpeech(p *nativeRequest) {
+ 	n.mu.Lock()
+-	defer n.mu.Unlock()
++	p.synthesizing = false
+ 	if n.speaking == p {
+ 		n.speaking = nil
+ 	}
++	var sid uint32
++	if p.ctx.Err() != nil {
++		sid = p.takeStreamLocked()
++	}
++	n.mu.Unlock()
++	n.closeStream(p, sid)
+ }
+ 
+ func closeFrame(p *nativeRequest, sid uint32) ([]byte, error) {
+@@ -89,6 +136,9 @@ func closeFrame(p *nativeRequest, sid uint32) ([]byte, error) {
+ }
+ 
+ func (n *Native) closeStream(p *nativeRequest, sid uint32) {
++	if sid == 0 {
++		return
++	}
+ 	if b, err := closeFrame(p, sid); err == nil {
+ 		_ = n.sendDown(n.ctx, websocket.MessageBinary, b)
+ 	}
+diff --git a/internal/bridge/yandex_speech.go b/internal/bridge/yandex_speech.go
+index 1440e40..daa6280 100644
+--- a/internal/bridge/yandex_speech.go
++++ b/internal/bridge/yandex_speech.go
+@@ -174,7 +174,7 @@ func (n *Native) beginYLocked(f wire.Frame) (bool, error) {
+ 	h := &yHold{p: p, plan: a, ctx: work, stop: stop, sid: uint32(id), deadline: time.Now().Add(a.budget),
+ 		frames: [][]byte{append([]byte(nil), f.Raw...)}, size: len(f.Raw), newSpeak: first}
+ 	n.mu.Lock()
+-	p.ttsStarted = true
++	p.ttsStarted, p.stopHold = true, stop
+ 	n.mu.Unlock()
+ 	n.yVoice.active = h
+ 	n.wg.Go(func() { n.watchY(h) })
