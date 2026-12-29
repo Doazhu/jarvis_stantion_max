@@ -316,7 +316,8 @@ input[type=range]::-moz-range-thumb{width:12px;height:22px;background:var(--text
 .data td.warn{color:var(--warn)}
 .data .dim{font-size:12px;margin-left:4px}
 .journal time,.journal code{font:12px var(--mono)}
-.journal .what{display:flex;gap:10px;flex-wrap:wrap}
+.journal .what code{margin-right:10px}
+.journal td{vertical-align:baseline}
 .journal tr.bad td.res{color:var(--bad-text)}
 .journal .flags{color:var(--mid)}
 .filters{justify-self:start;flex-wrap:nowrap}
@@ -485,7 +486,7 @@ dialog form{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:18
  .procs th,.procs td,.journal td{border:0;padding:0;min-width:0}
  .procs td[data-l]::before,.journal td[data-l]::before{content:attr(data-l) " ";color:var(--low);font-size:12px}
  .journal td.res,.journal td.flags{font-size:12.5px}
- .journal .what{justify-content:flex-end;text-align:right}
+ .journal .what{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:flex-end;text-align:right}
  .row-macro{grid-template-columns:auto minmax(0,1fr) auto}
  .row-macro select:nth-of-type(2){grid-column:2;grid-row:2}
 }
