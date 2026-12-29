@@ -1,0 +1,665 @@
+diff --git a/cmd/quasar-bridge/access.go b/cmd/quasar-bridge/access.go
+new file mode 100644
+index 0000000..8447f7b
+--- /dev/null
++++ b/cmd/quasar-bridge/access.go
+@@ -0,0 +1,84 @@
++package main
++
++import (
++	"log/slog"
++	"net"
++	"net/http"
++	"net/netip"
++	"sync"
++	"time"
++)
++
++const accessReportPause = time.Minute
++
++type accessGuard struct {
++	next    http.Handler
++	allowed map[netip.Addr]bool
++	mu      sync.Mutex
++	last    time.Time
++	skipped int
++}
++
++func newAccessGuard(next http.Handler, allowed []string) *accessGuard {
++	g := &accessGuard{next: next, allowed: map[netip.Addr]bool{}}
++	for _, item := range allowed {
++		if ip, err := netip.ParseAddr(item); err == nil {
++			g.allowed[ip.Unmap()] = true
++		}
++	}
++	return g
++}
++
++func peerAddress(remote string) netip.Addr {
++	host, _, err := net.SplitHostPort(remote)
++	if err != nil {
++		return netip.Addr{}
++	}
++	ip, err := netip.ParseAddr(host)
++	if err != nil {
++		return netip.Addr{}
++	}
++	return ip.Unmap()
++}
++
++func (g *accessGuard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
++	ip := peerAddress(r.RemoteAddr)
++	if g.allowed[ip] || len(g.allowed) == 0 && ip.IsLoopback() {
++		g.next.ServeHTTP(w, r)
++		return
++	}
++	g.report(ip)
++	w.Header().Set("Connection", "close")
++	http.Error(w, "forbidden", http.StatusForbidden)
++}
++
++func (g *accessGuard) report(ip netip.Addr) {
++	class := "public"
++	switch {
++	case !ip.IsValid():
++		class = "unknown"
++	case ip.IsLoopback():
++		class = "loopback"
++	case ip.IsPrivate():
++		class = "private"
++	case ip.IsLinkLocalUnicast():
++		class = "link_local"
++	}
++	g.mu.Lock()
++	defer g.mu.Unlock()
++	if !g.last.IsZero() && time.Since(g.last) < accessReportPause {
++		g.skipped++
++		return
++	}
++	slog.Warn("client_rejected", "reason", class, "skipped", g.skipped)
++	g.last, g.skipped = time.Now(), 0
++}
++
++func localListen(listen string) bool {
++	host, _, err := net.SplitHostPort(listen)
++	if err != nil {
++		return false
++	}
++	ip, err := netip.ParseAddr(host)
++	return host == "localhost" || err == nil && ip.Unmap().IsLoopback()
++}
+diff --git a/cmd/quasar-bridge/access_test.go b/cmd/quasar-bridge/access_test.go
+new file mode 100644
+index 0000000..052ca89
+--- /dev/null
++++ b/cmd/quasar-bridge/access_test.go
+@@ -0,0 +1,335 @@
++package main
++
++import (
++	"bufio"
++	"context"
++	"encoding/json"
++	"flag"
++	"fmt"
++	"net"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"strings"
++	"sync/atomic"
++	"syscall"
++	"testing"
++	"testing/synctest"
++	"time"
++
++	"github.com/coder/websocket"
++	common "github.com/freequasar/quasar-go-genproto/proto/alice/megamind/protos/common"
++	request "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/events/alice_request"
++	header "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/events/common/event_header"
++	client "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/protocol/client"
++
++	"quasarbridge/internal/bridge"
++	"quasarbridge/internal/llm"
++	"quasarbridge/internal/wire"
++)
++
++const publicPeer = "192.0.2.7:40000"
++
++var privatePeer = "10." + "0.0.1:40000"
++
++type remoteAddr string
++
++func (remoteAddr) Network() string  { return "tcp" }
++func (a remoteAddr) String() string { return string(a) }
++
++type remoteConn struct {
++	net.Conn
++	peer remoteAddr
++}
++
++func (c remoteConn) RemoteAddr() net.Addr { return c.peer }
++
++type remoteListener struct {
++	net.Listener
++	peer *atomic.Value
++}
++
++func (l remoteListener) Accept() (net.Conn, error) {
++	c, err := l.Listener.Accept()
++	if err != nil {
++		return nil, err
++	}
++	return remoteConn{c, remoteAddr(l.peer.Load().(string))}, nil
++}
++
++func serveFrom(t *testing.T, next http.Handler, allowed []string) (string, *atomic.Value) {
++	t.Helper()
++	peer := new(atomic.Value)
++	peer.Store("127.0.0.1:40000")
++	s := httptest.NewUnstartedServer(newAccessGuard(next, allowed))
++	s.Listener = remoteListener{s.Listener, peer}
++	s.Start()
++	t.Cleanup(s.Close)
++	return s.URL, peer
++}
++
++func TestAccessByPeerAddress(t *testing.T) {
++	captureProductionLog(t)
++	served := 0
++	next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { served++ })
++	for _, tc := range []struct {
++		peer    string
++		allowed []string
++		ok      bool
++	}{
++		{"127.0.0.1:40000", nil, true}, {"127.8.0.1:40000", nil, true}, {"[::1]:40000", nil, true}, {"[::ffff:127.0.0.1]:40000", nil, true},
++		{publicPeer, nil, false}, {privatePeer, nil, false}, {"[2001:db8::7]:40000", nil, false}, {"[::ffff:192.0.2.7]:40000", nil, false},
++		{"[fe80::1%en0]:40000", nil, false}, {"", nil, false}, {"127.0.0.1", nil, false}, {"localhost:40000", nil, false},
++		{publicPeer, []string{"192.0.2.7"}, true}, {"[::ffff:192.0.2.7]:40000", []string{"192.0.2.7"}, true},
++		{"[2001:db8::7]:40000", []string{"192.0.2.7", "2001:db8::7"}, true}, {"192.0.2.8:40000", []string{"192.0.2.7"}, false},
++		{"127.0.0.1:40000", []string{"192.0.2.7"}, false}, {"127.0.0.1:40000", []string{"127.0.0.1", "192.0.2.7"}, true},
++	} {
++		served = 0
++		r := httptest.NewRequest("GET", "/healthz", nil)
++		r.RemoteAddr = tc.peer
++		r.Header.Set("X-Forwarded-For", "127.0.0.1")
++		r.Header.Set("Forwarded", "for=127.0.0.1")
++		r.Header.Set("X-Real-IP", "127.0.0.1")
++		w := httptest.NewRecorder()
++		newAccessGuard(next, tc.allowed).ServeHTTP(w, r)
++		if (served == 1) != tc.ok || (w.Code == http.StatusForbidden) == tc.ok {
++			t.Errorf("peer=%q allowed=%v: code=%d served=%d", tc.peer, tc.allowed, w.Code, served)
++		}
++	}
++}
++
++func TestAccessReportIsRareAndHidesAddress(t *testing.T) {
++	b := captureProductionLog(t)
++	synctest.Test(t, func(t *testing.T) {
++		g := newAccessGuard(http.NotFoundHandler(), nil)
++		knock := func(times int, peer string) {
++			for range times {
++				r := httptest.NewRequest("GET", "/uni.ws", nil)
++				r.RemoteAddr = peer
++				g.ServeHTTP(httptest.NewRecorder(), r)
++			}
++		}
++		knock(500, privatePeer)
++		time.Sleep(accessReportPause)
++		knock(1, publicPeer)
++	})
++	var got []string
++	for line := range strings.Lines(b.String()) {
++		var v struct {
++			Msg, Reason string
++			Skipped     int
++		}
++		if json.Unmarshal([]byte(line), &v) != nil {
++			t.Fatal(line)
++		}
++		got = append(got, fmt.Sprint(v.Msg, " ", v.Reason, " ", v.Skipped))
++	}
++	if strings.Join(got, "|") != "client_rejected private 0|client_rejected public 499" {
++		t.Fatal(got)
++	}
++	for _, peer := range []string{publicPeer, privatePeer} {
++		if strings.Contains(b.String(), strings.TrimSuffix(peer, ":40000")) {
++			t.Fatal("address in the log")
++		}
++	}
++}
++
++func TestAccessRejectsBeforeBody(t *testing.T) {
++	captureProductionLog(t)
++	var served atomic.Int32
++	url, peer := serveFrom(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { served.Add(1) }), nil)
++	peer.Store(privatePeer)
++	c, err := net.Dial("tcp", strings.TrimPrefix(url, "http://"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer c.Close()
++	_ = c.SetDeadline(time.Now().Add(3 * time.Second))
++	fmt.Fprint(c, "POST /uni.ws HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 1000000\r\n\r\n")
++	r, err := http.ReadResponse(bufio.NewReader(c), nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	r.Body.Close()
++	if r.StatusCode != http.StatusForbidden || !r.Close || served.Load() != 0 {
++		t.Fatal(r.StatusCode, r.Close, served.Load())
++	}
++}
++
++type fixtureHome func(string)
++
++func (f fixtureHome) Handle(_ context.Context, text string) (string, error) {
++	f(text)
++	return "Включено", nil
++}
++
++type fixtureModel struct{}
++
++func (fixtureModel) Complete(context.Context, []llm.Message, bool) (string, error) {
++	return `{"route":"home"}`, nil
++}
++
++func bridgeHandler(t *testing.T) (h http.Handler, dials *atomic.Int32, home chan string) {
++	t.Helper()
++	dials, home = new(atomic.Int32), make(chan string, 1)
++	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		dials.Add(1)
++		c, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
++		if err != nil {
++			return
++		}
++		defer c.CloseNow()
++		for {
++			if _, _, err := c.Read(r.Context()); err != nil {
++				return
++			}
++		}
++	}))
++	t.Cleanup(upstream.Close)
++	engine := &bridge.Engine{Home: fixtureHome(func(text string) { home <- text }), LLM: fixtureModel{}}
++	mux := http.NewServeMux()
++	mux.Handle("/uni.ws", &bridge.Proxy{Upstream: "ws" + strings.TrimPrefix(upstream.URL, "http") + "/uni.ws", NewSession: func(ctx context.Context, up, down bridge.Sender) bridge.Session {
++		n := bridge.NewNative(ctx, up, down, engine)
++		n.GateText = false
++		return n
++	}})
++	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "ok") })
++	return mux, dials, home
++}
++
++func TestNetworkClientCannotReachBridge(t *testing.T) {
++	captureProductionLog(t)
++	for _, tc := range []struct {
++		name, peer string
++		allowed    []string
++		ok         bool
++	}{
++		{"loopback v4", "127.0.0.1:40000", nil, true}, {"loopback v6", "[::1]:40000", nil, true},
++		{"private", privatePeer, nil, false}, {"public", publicPeer, nil, false},
++		{"listed", publicPeer, []string{"192.0.2.7"}, true}, {"not listed", privatePeer, []string{"192.0.2.7"}, false},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			handler, dials, home := bridgeHandler(t)
++			url, peer := serveFrom(t, handler, tc.allowed)
++			peer.Store(tc.peer)
++			want := http.StatusForbidden
++			if tc.ok {
++				want = http.StatusOK
++			}
++			hc := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 3 * time.Second}
++			r, err := hc.Get(url + "/healthz")
++			if err != nil {
++				t.Fatal(err)
++			}
++			r.Body.Close()
++			if r.StatusCode != want {
++				t.Fatal("healthz", r.StatusCode)
++			}
++			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
++			defer cancel()
++			c, r, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(url, "http")+"/uni.ws", &websocket.DialOptions{HTTPHeader: http.Header{"X-Forwarded-For": {"127.0.0.1"}}})
++			if !tc.ok {
++				if err == nil {
++					c.CloseNow()
++					t.Fatal("network client was accepted")
++				}
++				if r == nil || r.StatusCode != http.StatusForbidden || dials.Load() != 0 || len(home) != 0 {
++					t.Fatal("rejected too late", r, dials.Load(), len(home))
++				}
++				return
++			}
++			if err != nil {
++				t.Fatal(err)
++			}
++			defer c.CloseNow()
++			f := wire.Frame{Prefix: []byte("AAPI"), Client: &client.TClientMessage{Message: &client.TClientMessage_Event{Event: &client.TClientMessage_TEvent{
++				Header: &header.TEventHeader{MessageId: "turn"},
++				Event:  &client.TClientMessage_TEvent_TextInput{TextInput: &request.TAliceRequestProto{Request: &request.TAliceRequestProto_TRequest{Event: &common.TEvent{Text: new("включи свет в комнате")}}}},
++			}}}}
++			raw, err := f.Marshal()
++			if err != nil {
++				t.Fatal(err)
++			}
++			if err := c.Write(ctx, websocket.MessageBinary, raw); err != nil {
++				t.Fatal(err)
++			}
++			select {
++			case <-home:
++			case <-ctx.Done():
++				t.Fatal("allowed client did not reach the bridge")
++			}
++		})
++	}
++}
++
++func TestLocalListen(t *testing.T) {
++	for listen, local := range map[string]bool{
++		"127.0.0.1:8443": true, "localhost:8443": true, "[::1]:8443": true, "[::ffff:127.0.0.1]:8443": true,
++		"0.0.0.0:8443": false, "[::]:8443": false, ":8443": false, "192.0.2.7:8443": false, "bridge.example:8443": false, "": false,
++	} {
++		if localListen(listen) != local {
++			t.Error(listen)
++		}
++	}
++}
++
++func TestOpenListenerStartsWithWarning(t *testing.T) {
++	if path := os.Getenv("QUASAR_ACCESS_TEST_CONFIG"); path != "" {
++		flag.CommandLine = flag.NewFlagSet("quasar-bridge", flag.ExitOnError)
++		os.Args = []string{"quasar-bridge", "-config", path}
++		main()
++		return
++	}
++	for _, tc := range []struct {
++		host    string
++		allowed []string
++		warning bool
++	}{{"0.0.0.0", []string{}, true}, {"0.0.0.0", []string{"127.0.0.1"}, false}, {"127.0.0.1", []string{}, false}} {
++		l, err := net.Listen("tcp", "127.0.0.1:0")
++		if err != nil {
++			t.Fatal(err)
++		}
++		_, port, _ := net.SplitHostPort(l.Addr().String())
++		l.Close()
++		body, _ := json.Marshal(map[string]any{"listen": net.JoinHostPort(tc.host, port), "allowed_ips": tc.allowed})
++		out, err := os.Create(filepath.Join(t.TempDir(), "child.log"))
++		if err != nil {
++			t.Fatal(err)
++		}
++		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
++		child := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestOpenListenerStartsWithWarning$")
++		for _, entry := range os.Environ() {
++			if !strings.HasPrefix(entry, "QUASAR_") {
++				child.Env = append(child.Env, entry)
++			}
++		}
++		child.Env = append(child.Env, "QUASAR_DEBUG_SPEAK=1", "QUASAR_ACCESS_TEST_CONFIG="+configFile(t, string(body)))
++		child.Stdout, child.Stderr = out, out
++		if err := child.Start(); err != nil {
++			t.Fatal(err)
++		}
++		hc, code, debug := &http.Client{Timeout: time.Second}, 0, 0
++		for ctx.Err() == nil && code == 0 {
++			if r, err := hc.Get("http://127.0.0.1:" + port + "/healthz"); err == nil {
++				code = r.StatusCode
++				r.Body.Close()
++				continue
++			}
++			time.Sleep(10 * time.Millisecond)
++		}
++		if r, err := hc.Get("http://127.0.0.1:" + port + "/debug/speak"); err == nil {
++			debug = r.StatusCode
++			r.Body.Close()
++		}
++		_ = child.Process.Signal(syscall.SIGTERM)
++		_ = child.Wait()
++		cancel()
++		out.Close()
++		text, _ := os.ReadFile(out.Name())
++		if code != http.StatusOK || debug != http.StatusNotFound || strings.Contains(string(text), "listener_open_to_network") != tc.warning {
++			t.Fatalf("host=%s allowed=%v: code=%d debug=%d\n%s", tc.host, tc.allowed, code, debug, text)
++		}
++	}
++}
+diff --git a/cmd/quasar-bridge/followup_reload_test.go b/cmd/quasar-bridge/followup_reload_test.go
+index 7f24f9f..732dd91 100644
+--- a/cmd/quasar-bridge/followup_reload_test.go
++++ b/cmd/quasar-bridge/followup_reload_test.go
+@@ -1,10 +1,12 @@
+ package main
+ 
+ import (
++	"fmt"
+ 	"os"
+ 	"testing"
+ 
+ 	"quasarbridge/internal/bridge"
++	"quasarbridge/internal/dialogue"
+ )
+ 
+ func TestReloadSwitchesVoiceFollowups(t *testing.T) {
+@@ -43,3 +45,34 @@ func TestReloadSwitchesVoiceFollowups(t *testing.T) {
+ 		}
+ 	}
+ }
++
++func TestReloadAcceptsGuestModeWithoutFollowups(t *testing.T) {
++	const routing = `"routing":{"rules":[],"default_route":"yandex"}`
++	path := configFile(t, `{`+routing+`}`)
++	initial, err := readConfig(path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	store := dialogue.New(dialogue.DefaultConfig())
++	engine := &bridge.Engine{Dialogue: store}
++	if err := engine.SetRouting(initial.Routing); err != nil {
++		t.Fatal(err)
++	}
++	ctx := dialogue.WithSpeaker(t.Context(), "device:fixture")
++	for _, guest := range []bool{true, false} {
++		turn, _, ticket := store.Start(ctx)
++		if !store.Commit(turn, ticket, "вопрос", "ответ", false) || len(store.View(ctx).Messages) == 0 {
++			t.Fatal("fixture was not remembered")
++		}
++		body := fmt.Sprintf(`{"voice_followups":{"enabled":false,"guest_mode":%v},%s}`, guest, routing)
++		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
++			t.Fatal(err)
++		}
++		if err := reloadRouting(path, initial, engine); err != nil {
++			t.Fatal(err)
++		}
++		if v := store.View(ctx); len(v.Messages) != 0 {
++			t.Fatalf("guest_mode=%v kept the dialogue", guest)
++		}
++	}
++}
+diff --git a/cmd/quasar-bridge/main.go b/cmd/quasar-bridge/main.go
+index 6c65477..65d8710 100644
+--- a/cmd/quasar-bridge/main.go
++++ b/cmd/quasar-bridge/main.go
+@@ -352,7 +352,6 @@ func main() {
+ 		}
+ 	}
+ 	mux := http.NewServeMux()
+-	mux.HandleFunc("GET /debug/speak", bridge.DebugSpeakHandler)
+ 	registerDiagnostics(mux, diagnosticLogs, func() map[string]any { return airPlayHealth(airPlay) })
+ 	if musicQueue != nil {
+ 		mux.Handle("/music-stream/", musicQueue)
+@@ -378,24 +377,7 @@ func main() {
+ 		_, _ = w.Write(data)
+ 	})
+ 	mux.Handle("/uni.ws", proxy)
+-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+-		if len(cfg.AllowedIPs) > 0 {
+-			ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+-			allowed := false
+-			for _, candidate := range cfg.AllowedIPs {
+-				if ip == candidate {
+-					allowed = true
+-					break
+-				}
+-			}
+-			if !allowed {
+-				http.Error(w, "forbidden", http.StatusForbidden)
+-				return
+-			}
+-		}
+-		mux.ServeHTTP(w, r)
+-	})
+-	server := &http.Server{Addr: cfg.Listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
++	server := &http.Server{Addr: cfg.Listen, Handler: newAccessGuard(mux, cfg.AllowedIPs), ReadHeaderTimeout: 10 * time.Second}
+ 	reloads := make(chan os.Signal, 1)
+ 	signal.Notify(reloads, syscall.SIGHUP)
+ 	defer signal.Stop(reloads)
+@@ -421,6 +403,9 @@ func main() {
+ 		defer cancel()
+ 		_ = server.Shutdown(shutdownCtx)
+ 	}()
++	if len(cfg.AllowedIPs) == 0 && !localListen(cfg.Listen) {
++		slog.Warn("listener_open_to_network", "reason", "only_loopback_clients_allowed")
++	}
+ 	slog.Info("listening", "address", cfg.Listen, "mode", cfg.Mode, "routing_revision", engine.RoutingStatus().Revision, "fkcensor_tracks", fkCensor.TrackCount())
+ 	err = serveBridgeHTTP(server, cfg.TLSCert, cfg.TLSKey, cleanupAirPlay)
+ 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
+diff --git a/cmd/quasar-bridge/music.go b/cmd/quasar-bridge/music.go
+index d742b45..214fa07 100644
+--- a/cmd/quasar-bridge/music.go
++++ b/cmd/quasar-bridge/music.go
+@@ -1,10 +1,5 @@
+ package main
+ 
+-import (
+-	"net"
+-	"net/netip"
+-)
+-
+ // Loopback addresses work for firmware and bridge running on the same speaker.
+ // Other deployments must specify an origin reachable by the speaker.
+ func musicBaseURL(cfg config) string {
+@@ -14,12 +9,7 @@ func musicBaseURL(cfg config) string {
+ 	if cfg.TLSCert != "" {
+ 		return ""
+ 	}
+-	host, _, err := net.SplitHostPort(cfg.Listen)
+-	if err != nil {
+-		return ""
+-	}
+-	ip, err := netip.ParseAddr(host)
+-	if host == "localhost" || (err == nil && ip.IsLoopback()) {
++	if localListen(cfg.Listen) {
+ 		return "http://" + cfg.Listen
+ 	}
+ 	return ""
+diff --git a/docs/guide.md b/docs/guide.md
+index 05048fa..6bf5ec2 100644
+--- a/docs/guide.md
++++ b/docs/guide.md
+@@ -468,8 +468,9 @@ sh scripts/create-cert.sh private/certs "DNS:${BRIDGE_HOST}"
+ `listen: ":8443"` слушает сетевые интерфейсы; `allowed_ips` ограничивает
+ клиентов точными IPv4/IPv6-адресами, **без CIDR и DNS-имён**. Добавьте адреса
+ машин диагностики, включая сервер при обращении к его сетевому адресу.
+-Пустой список отключает фильтрацию. Firewall также должен пропускать TCP-порт
+-от колонки. Для исходящего WebSocket требуется доступ к Yandex Uniproxy.
++При пустом списке мост принимает только клиентов с того же устройства и отвечает
++остальным `403`, поэтому для отдельного сервера список обязателен. Firewall также
++должен пропускать TCP-порт от колонки. Для исходящего WebSocket требуется доступ к Yandex Uniproxy.
+ 
+ Убедитесь, что активные `QUASAR_*` из окружения не перекрывают отредактированный
+ JSON. **В отдельном терминале**, из каталога проекта, загрузите окружение и
+@@ -1883,7 +1884,7 @@ sudo journalctl -u quasar-bridge -n 100 --no-pager
+ | Симптом | Что проверить |
+ | --- | --- |
+ | `configuration rejected` | Неизвестные JSON-поля, пару cert/key, формат `allowed_ips`, обязательные настройки `hybrid` и активные env overrides |
+-| `403 forbidden` от Go | IP клиента в `allowed_ips`, в том числе адрес проверяющей машины |
++| `403 forbidden` от Go | IP клиента в `allowed_ips`, в том числе адрес проверяющей машины; пустой список пускает только `127.0.0.1` и `::1` |
+ | TLS error / колонка не подключается | Доверие CA на колонке, SAN и hostname/IP URL, DNS, firewall, порт |
+ | В журнале нет кадров после речи | Правильность `uniProxyUrl`, QUIC-обход и применение config после перезагрузки |
+ | `401`/`403` от MCP или неизвестные tools | Полный Secret URL, загруженный `runtime.env`, совместимость набора `ha_*`; OAuth/Bearer для MCP клиент не выполняет |
+@@ -1939,7 +1940,7 @@ sudo systemctl disable --now quasar-bridge
+ | `mode` | `QUASAR_MODE` | `observe` по умолчанию, либо `hybrid` |
+ | `tls_cert` | `QUASAR_TLS_CERT` | Путь к сертификату сервера |
+ | `tls_key` | `QUASAR_TLS_KEY` | Путь к ключу; задаётся вместе с сертификатом |
+-| `allowed_ips` | `QUASAR_ALLOWED_IPS` | JSON-массив или список IP через запятую; пустой отключает фильтр |
++| `allowed_ips` | `QUASAR_ALLOWED_IPS` | JSON-массив или список IP через запятую; пустой пускает только `127.0.0.1` и `::1` |
+ | `llm_base_url` | `QUASAR_LLM_BASE_URL` | Базовый API URL с `/v1` |
+ | `llm_model` | `QUASAR_LLM_MODEL` | Идентификатор модели |
+ | `llm_api` | `QUASAR_LLM_API` | `chat_completions` по умолчанию, `responses` либо `chatgpt` для подписки; пустое значение выбирает `chat_completions` |
+diff --git a/internal/bridge/debug_speak.go b/internal/bridge/debug_speak.go
+deleted file mode 100644
+index 3f38b67..0000000
+--- a/internal/bridge/debug_speak.go
++++ /dev/null
+@@ -1,65 +0,0 @@
+-package bridge
+-
+-import (
+-	"fmt"
+-	"log/slog"
+-	"net/http"
+-	"os"
+-	"sync"
+-)
+-
+-var (
+-	debugSpeakerMu sync.Mutex
+-	debugSpeaker   *Native
+-)
+-
+-// SetDebugSpeaker registers the live native session backing the debug speak
+-// endpoint.
+-func SetDebugSpeaker(n *Native) {
+-	debugSpeakerMu.Lock()
+-	debugSpeaker = n
+-	debugSpeakerMu.Unlock()
+-}
+-
+-// ClearDebugSpeaker unregisters the session once the station disconnects.
+-func ClearDebugSpeaker(n *Native) {
+-	debugSpeakerMu.Lock()
+-	if debugSpeaker == n {
+-		debugSpeaker = nil
+-	}
+-	debugSpeakerMu.Unlock()
+-}
+-
+-// DebugSpeakHandler queues a local Ogg/Opus file for the next station request.
+-// The speaker only renders TTS that belongs to its own request, so the file is
+-// spoken as the answer to the next phrase (for example «Алиса, тест»).
+-func DebugSpeakHandler(w http.ResponseWriter, r *http.Request) {
+-	if os.Getenv("QUASAR_DEBUG_SPEAK") == "" {
+-		http.Error(w, "debug speak disabled", http.StatusNotFound)
+-		return
+-	}
+-	file := r.URL.Query().Get("file")
+-	if file == "" {
+-		file = os.Getenv("QUASAR_BEEP")
+-	}
+-	if file == "" {
+-		http.Error(w, "no audio file", http.StatusBadRequest)
+-		return
+-	}
+-	data, err := os.ReadFile(file)
+-	if err != nil {
+-		http.Error(w, err.Error(), http.StatusInternalServerError)
+-		return
+-	}
+-	debugSpeakerMu.Lock()
+-	n := debugSpeaker
+-	debugSpeakerMu.Unlock()
+-	if n == nil {
+-		http.Error(w, "no speaker connected", http.StatusServiceUnavailable)
+-		return
+-	}
+-	n.QueueSpeak(file)
+-	slog.Info("debug_speak_queued", "file", file, "bytes", len(data))
+-	w.WriteHeader(http.StatusOK)
+-	fmt.Fprintf(w, "queued %d bytes from %s: say any phrase on the station to hear it\n", len(data), file)
+-}
