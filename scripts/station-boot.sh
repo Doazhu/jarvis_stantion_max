@@ -60,6 +60,15 @@ lock_live() {
 take_lock() {
   if ! mkdir "$L" 2>/dev/null; then
     if lock_live; then echo 'another boot in progress'; return 1; fi
+    if [ ! -s "$L/pid" ]; then
+      i=0
+      while [ "$i" -lt 20 ]; do
+        sleep .1
+        if lock_live; then echo 'another boot in progress'; return 1; fi
+        [ -s "$L/pid" ] && break
+        i=$((i + 1))
+      done
+    fi
     rm -rf "$L"
     mkdir "$L" 2>/dev/null || { echo 'cannot lock'; return 1; }
   fi
@@ -70,6 +79,7 @@ take_lock || exit 4
 trap 'rm -rf "$L"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 router_pid() {
   for p in $(pids_of jarvis-router); do
