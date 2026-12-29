@@ -136,9 +136,9 @@ func TestSpeechLine(t *testing.T) {
 	}
 }
 func TestSampleOnce(t *testing.T) {
-	old := bridgeLog
-	bridgeLog = dirTest(t) + "/bridge-test.log"
-	defer func() { bridgeLog = old }()
+	old := qbDir
+	qbDir = dirTest(t)
+	defer func() { qbDir = old }()
 	station := envTest(t)
 	h := hubTest(t, station)
 	now := time.Now()
@@ -170,11 +170,11 @@ func TestSampleOnce(t *testing.T) {
 	row := func(tts, reason string, ms int) string {
 		return fmt.Sprintf(`{"time":"%s","msg":"external_tts","text":"тайна","tts":"%s","reason":"%s","piper_ms":%d}`, now.UTC().Format(time.RFC3339), tts, reason, ms) + "\n"
 	}
-	addLog(t, bridgeLog, row("piper", "ok", 1))
+	addLog(t, bridgeLog(), row("piper", "ok", 1))
 	h.recordLocal(now)
 	h.recordStation(now)
 	expect(t, view().Summary.TTS.Count == 0)
-	addLog(t, bridgeLog, row("piper", "ok", 640)+row("yandex_fallback", "timeout", 0))
+	addLog(t, bridgeLog(), row("piper", "ok", 640)+row("yandex_fallback", "timeout", 0))
 	lose = true
 	h.recordStation(now)
 	lose = false
@@ -182,7 +182,7 @@ func TestSampleOnce(t *testing.T) {
 	h.recordStation(now)
 	v := view()
 	expect(t, v.Summary.TTS.Count == 2 && v.Summary.TTS.Fallback == 1 && *v.Summary.TTS.Piper.P50 == 640 && v.TTS.Count[119] == 2 && v.Nodes["station"].Online[119] == 0 && v.Nodes["edge-01"].Online[119] == 1)
-	addLog(t, bridgeLog, strings.Repeat(row("piper", "ok", 650)+strings.Repeat("x", 900)+"\n", 1200))
+	addLog(t, bridgeLog(), strings.Repeat(row("piper", "ok", 650)+strings.Repeat("x", 900)+"\n", 1200))
 	h.recordStation(now)
 	expect(t, view().Summary.TTS.Count == 1202)
 	now = now.Add(historyStep * time.Second)

@@ -37,7 +37,7 @@ func production(d, role string) *Store {
 			"language": p + "jarvis_state.json", "options": optDir + "/customizations.json", "display": optDir + "/customizations.json", "policy": jarDir + "/router.json", "rules": qbDir + "/config.test.json", "external": qbDir + "/config.test.json"}
 	}
 	s.apply = s.applyFile
-	s.validator = s.validateLive
+	s.validator = s.validateEdit
 	s.state = s.changeState
 	s.ready = panelReady
 	return s

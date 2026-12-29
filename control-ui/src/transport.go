@@ -303,6 +303,7 @@ func checkInstall(d, role string) error {
 			return errInvalid
 		}
 		if e = n.store.validateLive(j.Full); e != nil {
+			fmt.Println("failed_bridge=" + outcome(e).Error)
 			return e
 		}
 		return matrixTest(cfg.Routing)

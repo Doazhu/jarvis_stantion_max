@@ -108,7 +108,7 @@ func voiceLine(line []byte) (Metric, bool) {
 		Latency                  float64 `json:"total_ms"`
 		Chunks                   int
 	}
-	if json.Unmarshal(line, &v) != nil || v.Time.IsZero() || v.Route != "llm" && v.Route != "yandex" || v.Chunks > 4 || v.Latency > 120000 {
+	if json.Unmarshal(line, &v) != nil || v.Time.IsZero() || v.Route != "llm" && v.Route != "yandex" || v.Chunks > 64 || v.Latency > 600000 {
 		return Metric{}, false
 	}
 	switch v.TTS {
@@ -188,7 +188,7 @@ func (n *Node) journal(op string) Reply {
 	}
 	voice := make([]Metric, 0, 100)
 	total, fb, local, original := 0, 0, 0, 0
-	tailLines(qbDir+"/bridge-test.log", 1<<20, func(b []byte) {
+	tailBridge(1<<20, func(b []byte) {
 		m, ok := voiceLine(b)
 		if !ok {
 			return
