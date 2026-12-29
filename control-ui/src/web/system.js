@@ -26,10 +26,20 @@ export function compare(before,after){
  return h('div',{class:'compare'},side('Было',a,b,'gone'),side('Станет',b,a,'added'))
 }
 
+const END={complete:'до конца',cancelled:'отменено',cut:'оборвано',fallback:'запасным голосом'}
+const speech=r=>[
+ END[r.end]?'фраза: '+END[r.end]:null,
+ fin(r.first_audio_ms)?'первый звук '+num(r.first_audio_ms,0)+' мс':null,
+ fin(r.underruns)?'задержек подачи: '+num(r.underruns,0):null,
+ fin(r.played_ms)?'сыграно '+num(r.played_ms,0)+' мс':null,
+ typeof r.interruption_spotted==='boolean'?'перебивание: '+(r.interruption_spotted?'да':'нет'):null,
+ fin(r.player_start_after_last_chunk)?'старт плеера после последней части: '+num(r.player_start_after_last_chunk,0):null
+]
+
 function journalRow(r){
  const bad=r.http>=400||r.moderated||r.tts==='yandex_fallback'
  const result=r.tts?r.tts:r.http?'HTTP '+r.http:'без API'
- const flags=[r.matched?'зеркало':null,r.fallback?'переход':null,r.moderated?'модерация':null,r.reason||null].filter(Boolean)
+ const flags=[r.matched?'зеркало':null,r.fallback?'переход':null,r.moderated?'модерация':null,r.reason||null,...speech(r)].filter(Boolean)
  return h('tr',{class:bad?'bad':''},
   h('td',{class:'when',title:stamp(r.at)},h('time',{},clock(r.at))),
   h('td',{class:'what'},h('code',{},r.route),h('span',{class:'dim'},PROVIDER[r.provider]||NA)),
