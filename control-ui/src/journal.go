@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -93,6 +94,10 @@ func routerLine(line []byte) (Metric, bool) {
 	m.Moderated = m.Moderated || m.Fallback
 	return m, m.Route != "" && m.Provider != "" && m.Calls >= 0 && m.Calls <= 2 && m.HTTP <= 599 && m.Latency >= 0 && m.Latency < 120000 && m.Length >= 0 && m.Length < 1000000
 }
+
+var voiceReasons = []string{"other", "ok", "directives", "empty_text", "rule_excluded", "intent_excluded", "markup", "multiple_or_streaming", "timeout", "substream", "text_limit", "connection_refused", "busy", "format", "incomplete", "content_type", "http_429", "http_500", "http_504", "http_401", "duration_limit", "buffer_limit", "disabled", "codec_error", "invalid_wav_or_codec", "sdk_write", "interleaved", "late_speak", "empty_audio", "transport", "framing", "token_file", "length", "request", "empty", "empty_packet", "empty_stream", "invalid_opus", "raw_nonjson", "stream_control", "after_close"}
+
+func reasonIndex(s string) int { return max(0, slices.Index(voiceReasons, s)) }
 func voiceLine(line []byte) (Metric, bool) {
 	if len(line) > 2400 || !bytes.Contains(line, []byte(`"msg":"external_tts"`)) {
 		return Metric{}, false
@@ -111,11 +116,7 @@ func voiceLine(line []byte) (Metric, bool) {
 	default:
 		return Metric{}, false
 	}
-	switch v.Reason {
-	case "ok", "directives", "empty_text", "rule_excluded", "intent_excluded", "markup", "multiple_or_streaming", "timeout", "substream", "text_limit", "connection_refused", "busy", "format", "incomplete", "content_type", "http_429", "http_500", "http_504", "http_401", "duration_limit", "buffer_limit", "disabled", "codec_error", "invalid_wav_or_codec", "sdk_write", "interleaved", "late_speak", "empty_audio", "transport":
-	default:
-		v.Reason = "other"
-	}
+	v.Reason = voiceReasons[reasonIndex(v.Reason)]
 	rule := ""
 	for _, name := range permittedRules {
 		if name == v.Rule {

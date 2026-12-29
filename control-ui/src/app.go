@@ -212,6 +212,7 @@ func main() {
 	info := procInfo(os.Getpid())
 	must(info.pid > 0 && atomicFile(d+"/instance.pid", []byte(fmt.Sprintf("%d %d\n", info.pid, info.start))) == nil)
 	node := newNode(d, role)
+	go node.meter.run(ctx)
 	if role == "station" {
 		stationLoop(ctx, conf, node.handle)
 		return
@@ -219,6 +220,7 @@ func main() {
 	link := &Link{}
 	must(link.listen(ctx, conf) == nil)
 	node.remote = link.Call
+	node.record(ctx)
 	server := newWeb(d, webAddr, node.handle)
 	// The SSH process is separate from HA and the voice tunnel. No global ports.
 	must(serve(ctx, server, d) == nil)
@@ -230,12 +232,15 @@ type Node struct {
 	store     *Store
 	mu        sync.Mutex
 	cache     map[string]cached
-	sampler   cpuMeter
+	meter     hostMeter
+	past      *history
 	media     mediaMeter
 	probes    prober
 	seen      stationView
 	panel     panelMemory
 	owner     cached
+	procs     map[string]procEntry
+	logAt     logCursor
 }
 type cached struct {
 	until  time.Time
@@ -245,6 +250,10 @@ type cached struct {
 func newNode(d, role string) *Node {
 	n := &Node{dir: d, role: role, cache: map[string]cached{}}
 	n.store = production(d, role)
+	if role == "hub" {
+		n.past = newHistory()
+		n.probes.tokens = d + "/node-tokens"
+	}
 	return n
 }
 func (n *Node) cached(key string, ttl time.Duration, compute func() Reply) Reply {
@@ -265,11 +274,14 @@ func (n *Node) call(q Request) Reply {
 }
 func (n *Node) handle(q Request) Reply {
 	return opaque(func() Reply {
-		n.mu.Lock()
-		defer n.mu.Unlock()
-		if !allowed(q) {
+		if !allowed(q) || q.Op == "sample" && n.role == "hub" {
 			return outcome(errLimits)
 		}
+		if q.Op == "metrics" && n.role == "hub" {
+			return n.metrics(q.Item)
+		}
+		n.mu.Lock()
+		defer n.mu.Unlock()
 		if mutating(q.Op) {
 			clear(n.cache)
 		}
@@ -279,8 +291,6 @@ func (n *Node) handle(q Request) Reply {
 				return n.board()
 			case "nodes":
 				return n.nodeList()
-			case "metrics":
-				return n.metrics(q.Item)
 			case "display":
 				return n.displayConfig()
 			case "frame":
@@ -329,6 +339,8 @@ func (n *Node) handle(q Request) Reply {
 			return outcome(n.store.restartRouter())
 		case "tools":
 			return n.tools()
+		case "sample":
+			return n.sample(q.Data)
 		case "forget":
 			return n.forget(q)
 		case "mode":
@@ -340,7 +352,7 @@ func (n *Node) handle(q Request) Reply {
 func onHub(k string) bool { return k == "voice" || k == "nodes" }
 func mutating(op string) bool {
 	switch op {
-	case "board", "nodes", "metrics", "tools", "display", "frame", "preview-state", "read", "catalog", "diff", "dry", "events", "budget":
+	case "board", "nodes", "metrics", "tools", "sample", "display", "frame", "preview-state", "read", "catalog", "diff", "dry", "events", "budget":
 		return false
 	}
 	return true
@@ -355,6 +367,8 @@ func allowed(q Request) bool {
 	switch q.Op {
 	case "metrics":
 		return (q.Item == "1h" || q.Item == "24h") && len(q.Data) == 0
+	case "sample":
+		return q.Item == "" && len(q.Data) <= 512
 	case "board", "nodes", "tools", "display", "frame", "catalog", "snap", "events", "budget", "reload", "piper-restart", "router-restart", "forget":
 		return q.Item == "" && len(q.Data) == 0
 	case "read", "save", "restore", "diff":

@@ -86,7 +86,7 @@ func metricsSpan(name string) (int, int) {
 	if name == "24h" {
 		return 600, 144
 	}
-	return 30, 120
+	return historyStep, 120
 }
 func emptyMetrics(name string, ids []string, now time.Time) metricsView {
 	step, points := metricsSpan(name)
@@ -98,11 +98,25 @@ func emptyMetrics(name string, ids []string, now time.Time) metricsView {
 	for _, id := range ids {
 		v.Nodes[id] = nodeHistory{s(), s(), s(), s(), s()}
 	}
-	for _, k := range []string{"piper", "bridge", "router", "panel"} {
+	for _, k := range historyServices {
 		v.Services[k] = serviceHistory{s()}
 	}
 	return v
 }
+func (n *Node) nodeSet() nodeConfig {
+	if d, e := n.store.read("nodes"); e == nil {
+		if c, e := parseNodes(d.Full); e == nil {
+			return c
+		}
+	}
+	return defaultNodes()
+}
 func (n *Node) metrics(name string) Reply {
-	return done(emptyMetrics(name, []string{"station", "edge-01"}, n.store.now()))
+	ids := []string{}
+	for _, x := range n.nodeSet().Nodes {
+		ids = append(ids, x.ID)
+	}
+	v := emptyMetrics(name, ids, n.store.now())
+	n.past.fill(&v)
+	return done(v)
 }
