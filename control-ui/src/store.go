@@ -134,42 +134,59 @@ type snapshot struct {
 
 var snapID = regexp.MustCompile(`^[0-9]{19}-[0-9a-f]{12}$`)
 
+func (s *Store) shelf(k string) string {
+	if addonKey(k) {
+		return s.dir + "-addon"
+	}
+	return s.dir
+}
 func (s *Store) snapshots() ([]snapshot, error) {
 	items := []snapshot{}
 	if !privateDir(s.dir) {
 		return nil, errPerm
 	}
-	ds, e := os.ReadDir(s.dir)
-	if e != nil {
-		return nil, e
-	}
-	for _, entry := range ds {
-		if !entry.IsDir() || !snapID.MatchString(entry.Name()) {
+	for _, dir := range []string{s.dir, s.dir + "-addon"} {
+		ds, e := os.ReadDir(dir)
+		if dir != s.dir && isMissing(e) {
 			continue
 		}
-		b, e := safeRead(filepath.Join(s.dir, entry.Name(), "meta.json"), 1024, 0600)
-		var v snapshot
-		if e != nil || !strict(b, &v) || v.ID != entry.Name() || s.files[v.Key] == "" || len(v.Digest) != 64 || strings.Trim(v.Digest, "abcdef0123456789") != "" {
-			return nil, errPerm
+		if e != nil {
+			return nil, e
 		}
-		switch v.Why {
-		case "edit", "reset", "restore", "manual", "mode", "restart", "install", "reload":
-		default:
-			return nil, errPerm
+		for _, entry := range ds {
+			if !entry.IsDir() || !snapID.MatchString(entry.Name()) {
+				continue
+			}
+			b, e := safeRead(filepath.Join(dir, entry.Name(), "meta.json"), 1024, 0600)
+			var v snapshot
+			if e != nil || !strict(b, &v) || v.ID != entry.Name() || s.files[v.Key] == "" || s.shelf(v.Key) != dir || len(v.Digest) != 64 || strings.Trim(v.Digest, "abcdef0123456789") != "" {
+				return nil, errPerm
+			}
+			switch v.Why {
+			case "edit", "reset", "restore", "manual", "mode", "restart", "install", "reload":
+			default:
+				return nil, errPerm
+			}
+			items = append(items, v)
 		}
-		items = append(items, v)
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].ID > items[j].ID })
 	return items, nil
 }
 func (s *Store) backup(k, why string, b []byte) (snapshot, error) {
 	var snap snapshot
-	if !privateDir(s.dir) || s.files[k] == "" {
+	dir := s.shelf(k)
+	if dir != s.dir {
+		if e := os.Mkdir(dir, 0700); e != nil && !os.IsExist(e) {
+			return snap, e
+		}
+	}
+	if !privateDir(s.dir) || !privateDir(dir) || s.files[k] == "" {
 		return snap, errPerm
 	}
 	now := s.now()
 	id := fmt.Sprintf("%019d-%s", now.UnixNano(), nonce()[:12])
-	temp := filepath.Join(s.dir, ".stage-"+id)
+	temp := filepath.Join(dir, ".stage-"+id)
 	if e := os.Mkdir(temp, 0700); e != nil {
 		return snap, e
 	}
@@ -184,10 +201,10 @@ func (s *Store) backup(k, why string, b []byte) (snapshot, error) {
 	if e := atomicFile(temp+"/meta.json", m); e != nil {
 		return snap, e
 	}
-	if e := os.Rename(temp, s.dir+"/"+id); e != nil {
+	if e := os.Rename(temp, dir+"/"+id); e != nil {
 		return snap, e
 	}
-	if e := syncDir(s.dir); e != nil {
+	if e := syncDir(dir); e != nil {
 		return snap, e
 	}
 	all, e := s.snapshots()
@@ -201,7 +218,7 @@ func (s *Store) backup(k, why string, b []byte) (snapshot, error) {
 		}
 		seen++
 		if seen > 7 && v.ID != id {
-			base := s.dir + "/" + v.ID
+			base := dir + "/" + v.ID
 			if !privateDir(base) {
 				return snap, errPerm
 			}
@@ -212,7 +229,7 @@ func (s *Store) backup(k, why string, b []byte) (snapshot, error) {
 			}
 		}
 	}
-	return snap, syncDir(s.dir)
+	return snap, syncDir(dir)
 }
 func (s *Store) past(k, id string) ([]byte, error) {
 	if s.files[k] == "" {
@@ -227,7 +244,7 @@ func (s *Store) past(k, id string) ([]byte, error) {
 	}
 	for _, v := range all {
 		if v.Key == k && v.ID == id {
-			b, e := safeRead(s.dir+"/"+id+"/data", maxInput, 0600)
+			b, e := safeRead(s.shelf(k)+"/"+id+"/data", maxInput, 0600)
 			if e != nil || sum(b) != v.Digest {
 				return nil, errPerm
 			}

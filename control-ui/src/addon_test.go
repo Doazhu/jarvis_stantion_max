@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -70,6 +71,43 @@ func TestAddonLifecycle(t *testing.T) {
 			t.Fatal(k, r.Error)
 		}
 		expect(t, string(addonRead(t, h, k).Value) == string(v.Value))
+	}
+}
+
+func TestOldPanelListsCopies(t *testing.T) {
+	station := envTest(t)
+	station.store.files["audio"] = station.dir + "/smooth-audio.json"
+	h := hubTest(t, station)
+	save := func(k, from, to string) {
+		t.Helper()
+		v := addonRead(t, h, k)
+		next := strings.Replace(string(v.Value), from, to, 1)
+		if r := h.handle(Request{Op: "save", Item: k, Rev: v.Rev, Data: json.RawMessage(next), Confirm: "save"}); !r.OK {
+			t.Fatal(k, r.Error)
+		}
+	}
+	for i := range 9 {
+		save("studio", `"rotate_s":`+strconv.Itoa(6+i), `"rotate_s":`+strconv.Itoa(7+i))
+	}
+	save("audio", `"ramp_ms":400`, `"ramp_ms":650`)
+	for n, count := range map[*Node]int{h: 7, station: 1} {
+		kept, e := os.ReadDir(n.store.dir + "-addon")
+		mustOK(t, e)
+		expect(t, len(kept) == count)
+		old := *n.store
+		old.dir += "-old"
+		mustOK(t, os.Rename(n.store.dir, old.dir))
+		old.files = map[string]string{}
+		for k, v := range n.store.files {
+			if !addonKey(k) {
+				old.files[k] = v
+			}
+		}
+		list, e := old.snapshots()
+		mustOK(t, e)
+		for _, v := range list {
+			expect(t, !addonKey(v.Key))
+		}
 	}
 }
 
@@ -172,7 +210,7 @@ func TestWebStaysSafe(t *testing.T) {
 		}
 	}
 	t.Logf("web=%d", total)
-	expect(t, total < 330<<10)
+	expect(t, total < 320<<10)
 	name, kind := asset("/pack-weather.json")
 	expect(t, name == "pack-weather.json" && strings.HasPrefix(kind, "application/json"))
 }
