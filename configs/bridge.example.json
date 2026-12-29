@@ -17,6 +17,10 @@
     "web_max_chars": 12000,
     "web_timeout_ms": 8000
   },
+  "bridge_log": {
+    "max_backups": 2,
+    "max_size_mb": 8
+  },
   "conversation_log": {
     "enabled": false,
     "max_backups": 2,
@@ -33,12 +37,16 @@
   "external_tts": {
     "buffered_reply_ms": 14000,
     "enabled": true,
+    "first_segment_chars": 120,
     "format": "audio/wav",
     "max_chars": 480,
+    "prefetch": 1,
     "replace_yandex_tts": true,
     "routes": [
       "llm"
     ],
+    "segment_chars": 240,
+    "sentence_stream": false,
     "skip_rules": [],
     "timeout_ms": 5200,
     "token_file": "/data/local/jarvis-tts/puriso.token",
@@ -224,5 +232,9 @@
     "х*р": "хер",
     "х*рня": "херня"
   },
-  "upstream": "wss://uniproxy.alice.yandex.net/uni.ws"
+  "upstream": "wss://uniproxy.alice.yandex.net/uni.ws",
+  "voice_followups": {
+    "enabled": false,
+    "guest_mode": false
+  }
 }
