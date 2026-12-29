@@ -95,7 +95,8 @@ if [ "$cmd" = prepare ]; then
   td=${D%/*}
   [ -n "$td" ] || td=/
   tmp=$(mktemp -d "$td/.listen.XXXXXX") || die 'cannot create temp dir'
-  trap 'rm -rf "$tmp"' EXIT
+  probe=
+  trap 'rm -rf "$tmp"; [ -z "$probe" ] || rm -f "$probe"' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
   trap 'exit 129' HUP
@@ -109,11 +110,15 @@ if [ "$cmd" = prepare ]; then
   if [ -n "$BIN" ]; then
     [ -x "$BIN" ] && [ ! -L "$BIN" ] || die "bridge binary is not executable: $BIN"
     while IFS='|' read -r n p; do
-      if "$BIN" -config "$tmp/$n" -check-config >/dev/null 2>&1; then
+      probe=$(mktemp "$(dirname "$p")/.listen-check.XXXXXX") || die "cannot create check file next to $p"
+      cat "$tmp/$n" >"$probe"
+      if "$BIN" -config "$probe" -check-config >/dev/null 2>&1; then
         rc=0
       else
         rc=$?
       fi
+      rm -f "$probe"
+      probe=
       echo "check-config $n rc=$rc"
       [ "$rc" = 0 ] || die "bridge rejected candidate $n"
     done <"$tmp/MAP"
