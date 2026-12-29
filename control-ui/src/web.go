@@ -148,10 +148,10 @@ func (a *web) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case "/app.js":
 			key = "app.js"
 			kind = "application/javascript; charset=utf-8"
-		case "/icon.svg", "/speaker.svg", "/phone.svg", "/orb.svg":
+		case "/icon.svg", "/speaker.svg", "/server.svg", "/orb.svg":
 			key = path[1:]
 			kind = "image/svg+xml"
-		case "/api/session":
+		case "/api/session", "/api/nodes", "/api/display/config", "/api/display/frame":
 		default:
 			reject(w, 404, "Нет страницы")
 			return
@@ -175,7 +175,7 @@ func (a *web) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reject(w, 405, "Метод отклонён")
 			return
 		}
-		if path != "/api/login" && path != "/api/logout" && path != "/api/run" {
+		if path != "/api/login" && path != "/api/logout" && path != "/api/run" && path != "/api/display/config" && path != "/api/display/preview-state" {
 			reject(w, 404, "Нет действия")
 			return
 		}
@@ -206,6 +206,12 @@ func (a *web) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reject(w, 401, "Нужен вход")
 		return
 	}
+	if r.Method == http.MethodGet {
+		s.until = now.Add(30 * time.Minute)
+		a.mu.Unlock()
+		a.answer(w, r, Request{Op: map[string]string{"/api/nodes": "nodes", "/api/display/config": "display", "/api/display/frame": "frame"}[path]})
+		return
+	}
 	if len(r.Header.Values("X-Jarvis-CSRF")) != 1 || !equal(s.csrf, r.Header.Get("X-Jarvis-CSRF")) {
 		a.mu.Unlock()
 		reject(w, 403, "Проверка сессии не прошла")
@@ -233,6 +239,8 @@ func (a *web) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	limit := maxInput
 	if path == "/api/login" {
 		limit = 1536
+	} else if path != "/api/run" {
+		limit = panelInput
 	}
 	b, e := readLimit(r.Body, limit)
 	if e != nil {
@@ -279,11 +287,31 @@ func (a *web) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		jsonOut(w, 200, map[string]any{"ok": true, "csrf": newSession.csrf})
 		return
 	}
+	if path == "/api/display/config" {
+		q, e := saveRequest(b)
+		if e != nil {
+			reject(w, 400, outcome(e).Error)
+			return
+		}
+		a.answer(w, r, q, Request{Op: "display"})
+		return
+	}
+	if path == "/api/display/preview-state" {
+		if _, e := parsePreview(b); e != nil {
+			reject(w, 400, outcome(e).Error)
+			return
+		}
+		a.answer(w, r, Request{Op: "preview-state", Data: b})
+		return
+	}
 	var q Request
 	if !strict(b, &q) || !allowed(q) {
 		reject(w, 400, "Действие или параметры не разрешены")
 		return
 	}
+	a.answer(w, r, q)
+}
+func (a *web) answer(w http.ResponseWriter, r *http.Request, list ...Request) {
 	select {
 	case a.slots <- struct{}{}:
 		defer func() { <-a.slots }()
@@ -293,6 +321,17 @@ func (a *web) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Context().Err() != nil {
 		return
+	}
+	q := list[len(list)-1]
+	for _, first := range list[:len(list)-1] {
+		if v := a.call(first); !v.OK {
+			code := 503
+			if v.Error == errConflict.Error() {
+				code = 409
+			}
+			reject(w, code, v.Error)
+			return
+		}
 	}
 	v := a.call(q)
 	if !v.OK {

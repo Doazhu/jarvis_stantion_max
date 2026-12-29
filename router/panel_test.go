@@ -95,3 +95,20 @@ func TestPanelReloadRace(t *testing.T) {
 		t.Fatal("immutable")
 	}
 }
+
+func TestMetaNightDuringGuest(t *testing.T) {
+	a, _, c, store, _ := configured(t)
+	now, zone := time.Now(), time.FixedZone("MSK", 3*3600)
+	c.Guest.Enabled = true
+	c.Night.Enabled = true
+	c.Night.Start, c.Night.End = now.Add(-2*time.Hour).In(zone).Format("15:04"), now.Add(2*time.Hour).In(zone).Format("15:04")
+	store(c)
+	if m := a.meta(); m.Mode != "guest" || !m.Night || !m.PanelExt {
+		t.Fatal("night flag")
+	}
+	c.Night.Enabled = false
+	store(c)
+	if m := a.meta(); m.Mode != "guest" || m.Night {
+		t.Fatal("night flag stays")
+	}
+}

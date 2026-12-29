@@ -80,7 +80,7 @@ dialog{color:var(--ink);width:min(485px,94vw);max-height:86vh;overflow-y:auto;bo
 #extra{margin-top:14px}
 
 .node{background:linear-gradient(125deg,#152027 0,#12181e 46%,#12181e);position:relative;isolation:isolate;overflow:hidden}
-.node.phone{background:linear-gradient(122deg,#152029,#12181e 51%)}
+.node.server{background:linear-gradient(122deg,#152029,#12181e 51%)}
 .node h2{font-size:20px;letter-spacing:-.036em}
 .nodebody{display:grid;grid-template-columns:32% minmax(0,1fr);gap:16px;align-items:center;padding:16px 0 15px}
 .device{position:relative;align-self:center;justify-self:center;width:100%;max-width:164px;aspect-ratio:160/172;background:radial-gradient(ellipse at 48% 41%,#1e586166,#1e586100 71%)}

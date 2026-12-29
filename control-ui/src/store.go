@@ -24,25 +24,27 @@ type Store struct {
 	validator func([]byte) error
 	state     func(string, string, []byte) error
 	now       func() time.Time
+	ready     func() error
 }
 
 func production(d, role string) *Store {
 	s := &Store{dir: d + "/backups", now: time.Now}
 	if role == "hub" {
-		s.files = map[string]string{"voice": piperDir + "/voice.json"}
+		s.files = map[string]string{"voice": piperDir + "/voice.json", "nodes": d + "/nodes.json"}
 	} else {
 		p := jarDir + "/persona/"
 		s.files = map[string]string{"persona-core": p + "core_jarvis.md", "persona-primary": p + "primary_core.md", "persona-advanced": p + "advanced_core.md",
-			"language": p + "jarvis_state.json", "options": optDir + "/customizations.json", "policy": jarDir + "/router.json", "rules": qbDir + "/config.test.json", "external": qbDir + "/config.test.json"}
+			"language": p + "jarvis_state.json", "options": optDir + "/customizations.json", "display": optDir + "/customizations.json", "policy": jarDir + "/router.json", "rules": qbDir + "/config.test.json", "external": qbDir + "/config.test.json"}
 	}
 	s.apply = s.applyFile
 	s.validator = s.validateLive
 	s.state = s.changeState
+	s.ready = panelReady
 	return s
 }
 func resourceName(k string) bool {
 	switch k {
-	case "voice", "options", "language", "policy", "rules", "external", "persona-core", "persona-primary", "persona-advanced":
+	case "voice", "nodes", "display", "options", "language", "policy", "rules", "external", "persona-core", "persona-primary", "persona-advanced":
 		return true
 	}
 	return false
@@ -120,6 +122,7 @@ func atomicFile(path string, content []byte) error {
 type document struct {
 	Full   []byte
 	Public json.RawMessage
+	Notice string
 }
 type snapshot struct {
 	ID     string `json:"id"`
@@ -235,13 +238,25 @@ func (s *Store) read(k string) (document, error) {
 		return document{}, errLimits
 	}
 	b, e := safeRead(s.files[k], maxInput, 0600)
+	if k == "nodes" && isMissing(e) {
+		b, e = packed(defaultNodes()), nil
+	}
 	if e != nil {
 		return document{}, e
 	}
 	p, e := project(k, b)
-	return document{b, p}, e
+	if k == "nodes" && e != nil {
+		return document{b, packed(defaultNodes()), outcome(e).Error}, nil
+	}
+	return document{Full: b, Public: p}, e
 }
-func (a document) view() object { return object{"rev": sum(a.Full), "value": a.Public} }
+func (a document) view() object {
+	v := object{"rev": sum(a.Full), "value": a.Public}
+	if a.Notice != "" {
+		v["notice"] = a.Notice
+	}
+	return v
+}
 func (s *Store) commit(k string, expected string, input json.RawMessage, why string) (document, error) {
 	var empty document
 	old, e := s.read(k)
@@ -275,6 +290,10 @@ func (s *Store) commit(k string, expected string, input json.RawMessage, why str
 				a[name] = past[name]
 			}
 			full = packed(a)
+		} else if k == "display" {
+			if full, e = movePanel(old.Full, saved); e != nil {
+				return empty, e
+			}
 		} else {
 			if k == "rules" {
 				// A restored eco flag changes selection, never the original rules' ownership.
@@ -295,6 +314,10 @@ func (s *Store) commit(k string, expected string, input json.RawMessage, why str
 			if e != nil {
 				return empty, e
 			}
+		}
+	} else if why == "reset" && k == "display" {
+		if full, e = movePanel(old.Full, nil); e != nil {
+			return empty, e
 		}
 	} else if why == "reset" && k == "language" {
 		var m rawMap
@@ -320,8 +343,13 @@ func (s *Store) commit(k string, expected string, input json.RawMessage, why str
 			return empty, e
 		}
 	}
-	if bytes.Equal(old.Full, full) || (why != "reset" && why != "restore" && bytes.Equal(old.Public, candidate)) {
+	if bytes.Equal(old.Full, full) || (k != "display" && k != "nodes" && why != "reset" && why != "restore" && bytes.Equal(old.Public, candidate)) {
 		return old, nil
+	}
+	if k == "display" && hasPanel(full) {
+		if e = s.ready(); e != nil {
+			return empty, e
+		}
 	}
 	if _, e = s.backup(k, why, old.Full); e != nil {
 		return empty, e
@@ -374,6 +402,8 @@ func (n *Node) manage(q Request) Reply {
 		r, e = n.store.commit(k, q.Rev, q.Data, "edit")
 	case "restore":
 		r, e = n.store.commit(k, q.Rev, q.Data, "restore")
+	case "reset":
+		r, e = n.store.commit(k, q.Rev, nil, "reset")
 	case "diff":
 		var id string
 		if !strict(q.Data, &id) {
@@ -398,7 +428,12 @@ func (n *Node) manage(q Request) Reply {
 	if e != nil {
 		return outcome(e)
 	}
-	return done(r.view())
+	v := r.view()
+	if k == "display" {
+		d, _ := displayDoc(r.Full)
+		v["configured"], v["notice"] = d.configured, d.notice
+	}
+	return done(v)
 }
 func (n *Node) localBackups() Reply {
 	ls, e := n.store.snapshots()

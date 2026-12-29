@@ -63,11 +63,13 @@ type panelStatus struct {
 	PrimaryS          int    `json:"primary_s"`
 	BudgetMS          int    `json:"budget_ms"`
 	SafeModels        bool   `json:"safe_models"`
+	PanelExt          bool   `json:"panel_ext"`
+	Night             bool   `json:"night"`
 }
 
 func (a *App) meta() panelStatus {
 	c := a.current()
-	m := panelStatus{OK: true, Effort: c.ThinkReasoningEffort, ProfanityDirect: c.RouteProfanityToThink, ProfanityFallback: c.ProfanityFallbackToThink, Sticky: c.ProfanityStickyTurns, PrimaryS: c.PrimaryTimeoutS, BudgetMS: c.VoiceBudgetMS, SafeModels: c.PrimaryModel == "GigaChat-2-Pro" && c.ThinkModel == "deepseek/deepseek-v4.1-flash-1214"}
+	m := panelStatus{OK: true, PanelExt: true, Effort: c.ThinkReasoningEffort, ProfanityDirect: c.RouteProfanityToThink, ProfanityFallback: c.ProfanityFallbackToThink, Sticky: c.ProfanityStickyTurns, PrimaryS: c.PrimaryTimeoutS, BudgetMS: c.VoiceBudgetMS, SafeModels: c.PrimaryModel == "GigaChat-2-Pro" && c.ThinkModel == "deepseek/deepseek-v4.1-flash-1214"}
 	if p, ok := a.client.(interface{ CacheStatus() (int64, int64, bool) }); ok {
 		m.Configured = true
 		m.TTL, m.Refresh, m.Refreshing = p.CacheStatus()
@@ -86,10 +88,11 @@ func (a *App) meta() panelStatus {
 		if err != nil && profile.Version == 0 {
 			m.OK = false
 		}
+		m.Night = profile.Night.Active(time.Now())
 		switch {
 		case profile.Guest.Enabled:
 			m.Mode = "guest"
-		case profile.Night.Active(time.Now()):
+		case m.Night:
 			m.Mode = "night"
 		default:
 			m.Mode = "normal"

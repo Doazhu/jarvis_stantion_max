@@ -232,6 +232,10 @@ type Node struct {
 	cache     map[string]cached
 	sampler   cpuMeter
 	media     mediaMeter
+	probes    prober
+	seen      stationView
+	panel     panelMemory
+	owner     cached
 }
 type cached struct {
 	until  time.Time
@@ -272,20 +276,29 @@ func (n *Node) handle(q Request) Reply {
 		if n.role == "hub" {
 			switch q.Op {
 			case "board":
-				return n.cached("board", 3000*time.Millisecond, func() Reply {
-					local := n.redmi()
-					other := n.call(q)
-					return done(map[string]any{"redmi": local, "station": other.Data, "online": other.OK, "ts": time.Now().Unix()})
-				})
+				return n.board()
+			case "nodes":
+				return n.nodeList()
+			case "display":
+				return n.displayConfig()
+			case "frame":
+				return n.liveFrame()
+			case "preview-state":
+				return n.previewState(q.Data)
 			case "catalog":
 				return n.allBackups()
 			case "snap":
 				return n.snapAll(q)
 			case "piper-restart":
 				return outcome(n.restartPiper())
-			case "read", "save", "diff", "restore":
-				if onPhone(q.Item) {
+			case "read", "save", "diff", "restore", "reset":
+				if onHub(q.Item) {
 					return n.manage(q)
+				}
+				if q.Item == "display" && mutating(q.Op) {
+					r := n.call(q)
+					n.keepPanel(r)
+					return r
 				}
 			}
 			return n.call(q)
@@ -293,7 +306,7 @@ func (n *Node) handle(q Request) Reply {
 		switch q.Op {
 		case "board":
 			return n.cached("board", 2600*time.Millisecond, func() Reply { return done(n.station()) })
-		case "read", "save", "diff", "restore":
+		case "read", "save", "diff", "restore", "reset":
 			return n.manage(q)
 		case "catalog":
 			return n.localBackups()
@@ -320,10 +333,10 @@ func (n *Node) handle(q Request) Reply {
 		return outcome(errLimits)
 	})
 }
-func onPhone(k string) bool { return k == "voice" }
+func onHub(k string) bool { return k == "voice" || k == "nodes" }
 func mutating(op string) bool {
 	switch op {
-	case "board", "read", "catalog", "diff", "dry", "events", "budget":
+	case "board", "nodes", "display", "frame", "preview-state", "read", "catalog", "diff", "dry", "events", "budget":
 		return false
 	}
 	return true
@@ -336,10 +349,12 @@ func allowed(q Request) bool {
 		return false
 	}
 	switch q.Op {
-	case "board", "catalog", "snap", "events", "budget", "reload", "piper-restart", "router-restart", "forget":
+	case "board", "nodes", "display", "frame", "catalog", "snap", "events", "budget", "reload", "piper-restart", "router-restart", "forget":
 		return q.Item == "" && len(q.Data) == 0
 	case "read", "save", "restore", "diff":
 		return resourceName(q.Item)
+	case "reset":
+		return q.Item == "display" && len(q.Data) == 0
 	case "transport":
 		_, ok := commands[q.Item]
 		return ok && len(q.Data) == 0
@@ -347,6 +362,8 @@ func allowed(q Request) bool {
 		return q.Item == "normal" || q.Item == "guest" || q.Item == "night" || q.Item == "eco"
 	case "dry":
 		return q.Item == "" && len(q.Data) < 40000
+	case "preview-state":
+		return q.Item == "" && len(q.Data) > 0 && len(q.Data) <= panelInput
 	case "wav", "speaker":
 		return q.Item == "" && len(q.Data) < 2048
 	}

@@ -249,7 +249,7 @@ func stationLoop(ctx context.Context, cfg *tls.Config, fn Invoke) {
 		pause = min(pause*2, 30*time.Second)
 	}
 }
-func envPhone() []string {
+func envHub() []string {
 	return []string{"PATH=" + prefix + "/bin:/system/bin", "HOME=" + home, "PREFIX=" + prefix, "TMPDIR=" + prefix + "/tmp", "LANG=C.UTF-8", "ANDROID_ROOT=/system", "ANDROID_DATA=/data", "TERM=dumb"}
 }
 func tunnel(ctx context.Context, d string) {
@@ -261,7 +261,7 @@ func tunnel(ctx context.Context, d string) {
 		t := time.Now()
 		cmd := exec.CommandContext(ctx, prefix+"/bin/ssh", "-F", "/dev/null", "-NT", "-p", "2222", "-i", home+"/.ssh/id_ha_station",
 			"-o", "UserKnownHostsFile="+home+"/.ssh/known_hosts_ha_station", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=yes", "-o", "UpdateHostKeys=no", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-o", "ExitOnForwardFailure=yes", "-o", "Compression=no", "-o", "ConnectTimeout=6", "-o", "LogLevel=ERROR", "-R", adbForward, "root@"+stationIP)
-		cmd.Env = envPhone()
+		cmd.Env = envHub()
 		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 		cmd.WaitDelay = 2 * time.Second
 		if cmd.Start() == nil {
@@ -310,9 +310,14 @@ func checkInstall(d, role string) error {
 	if _, e := n.store.read("voice"); e != nil {
 		return e
 	}
+	if d, e := n.store.read("nodes"); e != nil {
+		return e
+	} else if d.Notice != "" {
+		return userError(d.Notice)
+	}
 	if !strings.HasPrefix(piperDir, home+"/") {
 		return errInvalid
 	}
-	fmt.Println("phone_config=ok")
+	fmt.Println("hub_config=ok")
 	return nil
 }

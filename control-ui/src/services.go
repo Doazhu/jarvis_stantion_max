@@ -43,6 +43,8 @@ type Private struct {
 	PrimaryS   int    `json:"primary_s"`
 	BudgetMS   int    `json:"budget_ms"`
 	SafeModels bool   `json:"safe_models"`
+	PanelExt   bool   `json:"panel_ext"`
+	Night      bool   `json:"night"`
 }
 
 func init() {
@@ -98,6 +100,11 @@ type Live struct {
 	Default    string  `json:"routing_default_route"`
 }
 
+func timed(port int, path string, v any) (int, int) {
+	t := time.Now()
+	c := get(port, path, v)
+	return c, int(time.Since(t).Milliseconds())
+}
 func get(port int, path string, v any) int {
 	c, e := localClient.Get(fmt.Sprintf("http://127.0.0.1:%d%s", port, path))
 	if e != nil {
@@ -152,9 +159,12 @@ func (s *Store) applyFile(k string, before, full []byte) error {
 			return errInvalid
 		}
 		return nil
-	case "persona-core", "persona-primary", "persona-advanced", "options":
+	case "persona-core", "persona-primary", "persona-advanced", "options", "display":
 		_, e := private("refresh", nil)
 		return e
+	}
+	if k == "nodes" {
+		return nil
 	}
 	return errLimits
 }
@@ -302,7 +312,7 @@ func piperRestart(dir string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 29*time.Second)
 	defer cancel()
 	c := exec.CommandContext(ctx, prefix+"/bin/python3", "-I", "-B", dir+"/../piper-reload.py")
-	c.Env = envPhone()
+	c.Env = envHub()
 	c.Dir = home
 	if c.Run() != nil || get(18095, "/healthz", nil) != 200 {
 		return userError("Piper не подтвердил готовность. Проверьте запас памяти и состояние HA")
@@ -415,4 +425,10 @@ func (n *Node) speak(q Request) Reply {
 		return fail("Проба не состоялась. Проверьте HDMI, паузу, mute и громкость до 55")
 	}
 	return done(object{"played": true})
+}
+
+func liveTimed() (Live, int, bool) {
+	t := time.Now()
+	a, ok := live()
+	return a, int(time.Since(t).Milliseconds()), ok
 }

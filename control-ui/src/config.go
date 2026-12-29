@@ -149,6 +149,19 @@ func project(k string, b []byte) (json.RawMessage, error) {
 		if e != nil {
 			return nil, userError("Проверьте время, произношение, допустимые фразы и границы предпросмотра")
 		}
+		v.Display, v.Ring = nil, nil
+		return json.Marshal(v)
+	case "display":
+		v, e := displayDoc(b)
+		if e != nil {
+			return nil, e
+		}
+		return json.Marshal(v.config)
+	case "nodes":
+		v, e := parseNodes(b)
+		if e != nil {
+			return nil, e
+		}
 		return json.Marshal(v)
 	case "language":
 		var st struct {
@@ -224,6 +237,13 @@ func patch(k string, old, input []byte) ([]byte, error) {
 		}
 		return []byte(v), nil
 	}
+	if k == "nodes" {
+		v, e := parseNodes(input)
+		if e != nil {
+			return nil, e
+		}
+		return packed(v), nil
+	}
 	var m rawMap
 	if json.Unmarshal(old, &m) != nil || m == nil {
 		return nil, errInvalid
@@ -234,7 +254,14 @@ func patch(k string, old, input []byte) ([]byte, error) {
 		if e != nil {
 			return nil, userError("Недопустимые настройки. Проверьте время, макросы и словарь")
 		}
+		live, e := options.Parse(old, options.All)
+		if e != nil || v.Display != nil || v.Ring != nil {
+			return nil, errInvalid
+		}
+		v.Display, v.Ring = live.Display, live.Ring
 		return packed(v), nil
+	case "display":
+		return patchDisplay(old, input)
 	case "language":
 		var v struct {
 			Profanity string `json:"profanity"`

@@ -112,13 +112,17 @@ func watchOK() bool {
 }
 func uptime() int     { a, _, _ := strings.Cut(string(small("/proc/uptime")), "."); return num(a) }
 func clockNow() int64 { return time.Now().Unix() }
-func service(p procEntry, up int, code int) object {
+func service(p procEntry, up int, code int, ms ...int) object {
 	alive := p.pid > 0 && (code == -1 || code == 200 || code == 302)
 	span := 0
 	if p.pid > 0 {
 		span = max(0, up-p.start/100)
 	}
-	return object{"pid": p.pid, "rss": p.rss, "uptime": span, "http": max(0, code), "ok": alive}
+	v := object{"pid": p.pid, "rss": p.rss, "uptime": span, "http": max(0, code), "ok": alive}
+	if len(ms) == 1 && code > 0 {
+		v["ms"] = ms[0]
+	}
+	return v
 }
 
 type cpuMeter struct {
@@ -181,7 +185,7 @@ func (n *Node) host(up int) object {
 	}
 	return m
 }
-func processMap(names []string, phone bool) map[string]procEntry {
+func processMap(names []string, hub bool) map[string]procEntry {
 	found := map[string]procEntry{}
 	watch := map[string]bool{}
 	for _, k := range names {
@@ -192,7 +196,7 @@ func processMap(names []string, phone bool) map[string]procEntry {
 		if !watch[c] {
 			continue
 		}
-		if !phone {
+		if !hub {
 			found[c] = procInfo(pid)
 			continue
 		}
@@ -212,7 +216,7 @@ func processMap(names []string, phone bool) map[string]procEntry {
 	}
 	return found
 }
-func (n *Node) redmi() object {
+func (n *Node) edge() object {
 	up := uptime()
 	p := processMap([]string{"python3", "python", "ssh", "python3.12", "python3.13", "python3.14", "python3.11"}, true)
 	var ids struct{ HTTP, Worker int }
@@ -224,11 +228,11 @@ func (n *Node) redmi() object {
 			p[k] = procInfo(a)
 		}
 	}
-	hc := get(8123, "/", nil)
-	rc := get(18090, "/healthz", nil)
-	vc := get(18095, "/healthz", nil)
+	hc, hm := timed(8123, "/", nil)
+	rc, rm := timed(18090, "/healthz", nil)
+	vc, vm := timed(18095, "/healthz", nil)
 	x := n.host(up)
-	x["services"] = object{"ha": service(p["ha"], up, hc), "haSSH": service(p["haSSH"], up, rc), "piper": service(p["piper"], up, vc), "http": service(p["http"], up, vc), "ttsSSH": service(p["ttsSSH"], up, -1), "panel": service(procInfo(os.Getpid()), up, -1), "link": service(p["controlSSH"], up, -1)}
+	x["services"] = object{"ha": service(p["ha"], up, hc, hm), "haSSH": service(p["haSSH"], up, rc, rm), "piper": service(p["piper"], up, vc, vm), "http": service(p["http"], up, vc, vm), "ttsSSH": service(p["ttsSSH"], up, -1), "panel": service(procInfo(os.Getpid()), up, -1), "link": service(p["controlSSH"], up, -1)}
 	x["vosk"] = p["vosk"].pid
 	x["rtf"] = lastRTF()
 	if b, e := n.store.read("voice"); e == nil {
@@ -307,7 +311,7 @@ func (n *Node) station() object {
 	p := processMap([]string{"quasar-bridge", "jarvis-router", "wakeword"}, false)
 	up := uptime()
 	x := n.host(up)
-	h, ok := live()
+	h, bm, ok := liveTimed()
 	var w struct {
 		Audio struct{ OK bool }
 		Words []struct {
@@ -317,7 +321,8 @@ func (n *Node) station() object {
 			Actions []string
 		}
 	}
-	wc := get(8780, "/api/state", &w)
+	wc, wm := timed(8780, "/api/state", &w)
+	rc, rm := timed(8090, "/healthz", nil)
 	bc := 0
 	if ok {
 		bc = 200
@@ -334,7 +339,7 @@ func (n *Node) station() object {
 		wc = 0
 	}
 	x["mic"] = healthy
-	x["services"] = object{"bridge": service(p["quasar-bridge"], up, bc), "router": service(p["jarvis-router"], up, get(8090, "/healthz", nil)), "wake": service(p["wakeword"], up, wc), "agent": service(procInfo(os.Getpid()), up, -1)}
+	x["services"] = object{"bridge": service(p["quasar-bridge"], up, bc, bm), "router": service(p["jarvis-router"], up, rc, rm), "wake": service(p["wakeword"], up, wc, wm), "agent": service(procInfo(os.Getpid()), up, -1)}
 	x["audio"] = n.media.get()
 	x["piperHTTP"] = get(18095, "/healthz", nil)
 	if info, e := private("meta", nil); e == nil {
@@ -345,6 +350,7 @@ func (n *Node) station() object {
 			x["ca"] = sum(p.Bytes) == "d26d2d0231b7c39f92cc738512ba54103519e4405d68b5bd703e9788ca8ecf31"
 		}
 	}
+	n.panelInputs(x)
 	x["testProfile"] = sameExe(p["quasar-bridge"], qbDir+"/quasar-bridge")
 	return x
 }

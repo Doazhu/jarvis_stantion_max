@@ -57,15 +57,17 @@ type Macros struct {
 	Items   []Item `json:"items"`
 }
 type Config struct {
-	Version       int           `json:"version"`
-	Status        Flag          `json:"status"`
-	Preview       Preview       `json:"preview"`
-	Night         Night         `json:"night"`
-	Guest         Flag          `json:"guest"`
-	Speech        Speech        `json:"speech"`
-	Greeting      Flag          `json:"greeting"`
-	Pronunciation Pronunciation `json:"pronunciation"`
-	Macros        Macros        `json:"macros"`
+	Version       int             `json:"version"`
+	Status        Flag            `json:"status"`
+	Preview       Preview         `json:"preview"`
+	Night         Night           `json:"night"`
+	Guest         Flag            `json:"guest"`
+	Speech        Speech          `json:"speech"`
+	Greeting      Flag            `json:"greeting"`
+	Pronunciation Pronunciation   `json:"pronunciation"`
+	Macros        Macros          `json:"macros"`
+	Display       json.RawMessage `json:"display,omitempty"`
+	Ring          json.RawMessage `json:"ring,omitempty"`
 }
 
 type Scope uint8
@@ -100,6 +102,8 @@ func (s Scope) String() string {
 	return "unsupported"
 }
 
+var opaque = reflect.TypeFor[json.RawMessage]()
+
 var errShape = errors.New("schema_v1_invalid")
 var errScope = errors.New("feature_not_approved")
 
@@ -116,9 +120,14 @@ func checkShape(d *json.Decoder, t reflect.Type) error {
 			return errShape
 		}
 		fields := map[string]reflect.Type{}
+		optional := 0
 		for i := 0; i < t.NumField(); i++ {
 			v := t.Field(i)
-			fields[v.Tag.Get("json")] = v.Type
+			name, _, _ := strings.Cut(v.Tag.Get("json"), ",")
+			fields[name] = v.Type
+			if v.Type == opaque {
+				optional++
+			}
 		}
 		for d.More() {
 			k, e := d.Token()
@@ -126,13 +135,19 @@ func checkShape(d *json.Decoder, t reflect.Type) error {
 			if e != nil || !ok || fields[s] == nil {
 				return errShape
 			}
-			if e = checkShape(d, fields[s]); e != nil {
+			if fields[s] == opaque {
+				var raw json.RawMessage
+				if d.Decode(&raw) != nil || !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
+					return errShape
+				}
+				optional--
+			} else if e = checkShape(d, fields[s]); e != nil {
 				return e
 			}
 			delete(fields, s)
 		}
 		end, e := d.Token()
-		if e != nil || end != json.Delim('}') || len(fields) != 0 {
+		if e != nil || end != json.Delim('}') || len(fields) != optional {
 			return errShape
 		}
 	case reflect.Slice:

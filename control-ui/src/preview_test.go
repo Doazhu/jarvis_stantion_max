@@ -34,21 +34,26 @@ func TestPreview(t *testing.T) {
 	mustOK(t, e)
 	defer l.Close()
 	addr := l.Addr().String()
+	h := hubTest(t, n)
 	a := newWeb(n.dir, addr, func(q Request) Reply {
 		switch q.Op {
-		case "board":
+		case "board", "nodes", "display", "frame", "preview-state":
 			makeSvc := func(pid, rss, code int) object {
 				return service(procEntry{pid: pid, rss: rss * 1024, start: 50000 + pid*60}, 180400, code)
 			}
-			st := object{"mem": 825 * 1024, "swap": 323 * 1024, "total": 2 << 20, "swapTotal": 1024 * 1024, "temp": 53.6, "cpu": 12.9, "disk": 3448, "diskTotal": 10934, "uptime": 185667, "mic": true, "ca": true, "takes": 55, "services": object{"bridge": makeSvc(2011, 32, 200), "router": makeSvc(2404, 13, 200), "wake": makeSvc(2051, 40, 200), "agent": makeSvc(2612, 11, -1)}, "audio": object{"state": 2, "volume": 45, "mute": false, "speaker": true}, "meta": object{"ok": true, "mode": "normal", "safe_models": true, "configured": true, "language": "mirror", "hint": 2, "openings": 3, "jokes": 2, "ttl": 0, "budget_ms": 44000}, "bridge": object{"external_tts_enabled": true, "routing_revision": "387c357c12e99ddc", "routing_rules": 12, "routing_default_route": "llm", "replace_yandex_tts": true}}
+			st := object{"mem": 825 * 1024, "swap": 323 * 1024, "total": 2 << 20, "swapTotal": 1024 * 1024, "temp": 53.6, "cpu": 12.9, "disk": 3448, "diskTotal": 10934, "uptime": 185667, "mic": true, "ca": true, "takes": 55, "services": object{"bridge": makeSvc(2011, 32, 200), "router": makeSvc(2404, 13, 200), "wake": makeSvc(2051, 40, 200), "agent": makeSvc(2612, 11, -1)}, "model": "GigaChat-2-Pro", "hardware": hardware{"fb4", "fb5", true, panelSDK, true, false}, "audio": object{"state": 2, "volume": 45, "mute": false, "speaker": true}, "meta": object{"ok": true, "mode": "normal", "safe_models": true, "configured": true, "language": "mirror", "hint": 2, "openings": 3, "jokes": 2, "ttl": 0, "budget_ms": 44000}, "bridge": object{"external_tts_enabled": true, "routing_revision": "387c357c12e99ddc", "routing_rules": 12, "routing_default_route": "llm", "replace_yandex_tts": true}}
 			r := object{"mem": 1062 * 1024, "swap": 386 * 1024, "total": 4 << 20, "swapTotal": 2048 * 1024, "cpu": 6.1, "temp": 38.5, "disk": 45900, "diskTotal": 56000, "uptime": 301200, "rtf": .31, "voice": "puriso", "services": object{"ha": makeSvc(1603, 225, 302), "piper": makeSvc(1701, 193, 200), "http": makeSvc(1700, 11, 200), "ttsSSH": makeSvc(1802, 4, -1), "haSSH": makeSvc(1632, 4, 200), "panel": makeSvc(2603, 12, -1), "link": makeSvc(2610, 4, -1)}}
-			return done(object{"station": st, "redmi": r, "ts": time.Now().Unix(), "online": true})
+			seed(h, st, r)
+			return h.handle(q)
 		case "events":
 			return done(object{"events": []Metric{{Time: time.Now().Unix(), Route: "llm", TTS: "piper", Provider: "tts", Reason: "ok", Latency: 890}, {Time: time.Now().Unix(), Route: "think", Provider: "polza", Match: true, Latency: 603, HTTP: 200, Calls: 1, Length: 75}}, "failures": 0, "count": 1})
 		case "budget":
 			p := []period{{Responses: 1, Calls: 1, In: 123, Out: 12, MS: 784}, {}, {}}
 			return done(object{"periods": object{"all": p, "polza": p, "gigachat": p, "combined": p}, "first": time.Now().Unix(), "status": object{"polza": 200}})
 		case "read", "dry", "catalog", "diff", "mode", "save", "restore", "forget":
+			if q.Item == "display" {
+				return h.handle(q)
+			}
 			r := n.handle(q)
 			if !json.Valid(r.Data) && r.OK {
 				return fail("invalid")

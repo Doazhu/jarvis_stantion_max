@@ -33,7 +33,7 @@ const paths={
 }
 const ico=k=>`<svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[k]||paths.voice}"/></svg>`
 const sections={home:'Обзор',tune:'Кастомизация',persona:'Личность и речь',route:'Маршрутизация',voice:'Голос и TTS',budget:'Модели и бюджет',journal:'Журнал',backups:'Бэкапы и откат'}
-const names={'persona-core':'Основа','persona-primary':'Обычные ответы','persona-advanced':'Глубокий разбор',options:'Кастомизация',policy:'Параметры моделей',language:'Память и лексика',external:'Озвучка',rules:'Маршрутизация',voice:'Параметры Piper'}
+const names={'persona-core':'Основа','persona-primary':'Обычные ответы','persona-advanced':'Глубокий разбор',options:'Кастомизация',policy:'Параметры моделей',language:'Память и лексика',external:'Озвучка',rules:'Маршрутизация',voice:'Параметры Piper',display:'Экран и кольцо',nodes:'Доп. серверы'}
 const modes={normal:'Джарвис',guest:'Гости',night:'Ночной',eco:'Экономия'}
 const lists={day:'Daylist',dj:'DJ',liked:'Любимые',blend:'Синтез',prev:'Назад',next:'Дальше',pause:'Пауза'}
 const hints=['Прямо и спокойно','Сухая ирония','Не более двух фраз','По-дружески','По делу','Самоирония']
@@ -41,7 +41,6 @@ const audioState={[-1]:'Нет данных',0:'Нет сессии',1:'Оста
 const date=n=>n?new Date(n*1000).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'}):'—'
 const time=n=>n?new Date(n*1000).toLocaleTimeString('ru-RU',{hour12:false}):'—'
 const unit=(n,u)=>Number.isFinite(n)?Number(n.toFixed(1)).toLocaleString('ru')+' '+u:'—'
-const ram=k=>Number.isFinite(k)?Math.round(k/1024).toLocaleString('ru')+' МиБ':'—'
 const life=n=>Number.isFinite(n)?(n>=86400?Math.floor(n/86400)+' д ':'')+(n>=3600?Math.floor(n%86400/3600)+' ч ':'')+(n>=60?Math.floor(n%3600/60)+' мин':Math.floor(n)+' с'):'—'
 const label=(s,c='off')=>`<span class="tag ${c}">${esc(s)}</span>`
 const dot=c=>`<i class="dot ${c}" aria-hidden="true"></i>`
@@ -66,7 +65,7 @@ const txt=(id,s)=>{const el=$(id);if(el)el.textContent=s}
 const html=(id,s)=>{const el=$(id);if(el)el.innerHTML=s}
 const newView=s=>html('#view',s)
 const copy=v=>JSON.parse(JSON.stringify(v))
-let csrf='',signed=false,current='home',docs={},board={},generation=0,pollTimer=0,busy=false,url='',dirty=false,shown=0,tab='persona-core',svc='main',period='0',source='all',latest={},filter='all',flag=false,editing=false,activate=0
+let csrf='',signed=false,current='home',docs={},board={},generation=0,pollTimer=0,busy=false,url='',dirty=false,shown=0,tab='persona-core',svc='*',period='0',source='all',latest={},filter='all',flag=false,editing=false,activate=0
 let foreground=null
 function toast(text,bad=false){
  clearTimeout(shown);let el=$('#toast');el.textContent=text;el.hidden=false;el.className=bad?'bad':''
@@ -145,13 +144,16 @@ window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.return
 async function discard(){return !dirty||confirmAction('Оставить изменения?','На этом экране остались несохранённые поля. При переходе они будут потеряны.','Не сохранять',true)}
 const v=k=>docs[k].value
 const meta=()=>board.station?.meta||{}
+const nodeList=()=>board.nodes||[]
+const service=id=>nodeList().filter(n=>n.probe!=='http').flatMap(n=>n.services).find(s=>s.id===id)
+const nodeState={online:['В сети',''],degraded:['Проверить','warn'],offline:['Нет связи','err']}
 const activeMode=()=>board.station?.bridge?.routing_default_route==='yandex'?'eco':meta().mode
 function updateTop(error){
- const has=!error&&board.online,ok=has&&board.station?.mic&&board.station?.bridge&&board.station?.meta?.ok&&Object.values(board.redmi?.services||{}).every(s=>s.ok)&&Object.values(board.station?.services||{}).every(s=>s.ok)
+ const has=!error&&board.online,ok=has&&board.station?.mic&&board.station?.bridge&&board.station?.meta?.ok&&nodeList().every(n=>n.status==='online')
  const s=error?'Нет связи':!has?'Станция недоступна':ok?'Система в норме':'Есть предупреждения'
  html('#link',`<span class="status">${dot(error?'danger':ok?'good':'warning')}${s}</span>`)
  txt('#stamp',board.ts?'Обновлено в '+time(board.ts):'')
- const msg=error||(!has?'Проверьте отдельный SSH-канал панели. Данные Станции сейчас недоступны.':'')
+ const msg=error||(!has?'Проверьте отдельный SSH-канал панели. Данные Станции сейчас недоступны.':board.nodes_error?'Список доп. серверов: '+board.nodes_error:'')
  $('#warn').hidden=!msg;txt('#warn',msg)
  if(current==='home')html('#actions',btn('nav:tune',modes[activeMode()]||'Режимы',activeMode()||'tune','ghost'))
 }
@@ -178,27 +180,27 @@ function meter(caption,l,p,c=''){
  const ok=Number.isFinite(p)
  return `<div class="meter"><div class="row"><span>${caption}</span><span class="number">${esc(l)}</span></div><progress aria-label="${caption}" class="${c}" max="100" value="${ok?Math.max(0,Math.min(100,p)):0}"></progress></div>`
 }
-function host(v,station){
- const name=station?'Станция Макс':'Redmi Note 12'
- const stats=v||{}, states=Object.values(stats.services||{})
- const ok=v&&states.every(x=>x.ok)
- return `<article class="card node ${station?'':'phone'}"><div class="row"><h2>${name}</h2>${!v?pill('Нет связи','err'):ok?pill('В сети'):pill('Проверить','warn')}</div>
- <div class="nodebody"><div class="device"><img width="160" height="172" src="/${station?'speaker':'phone'}.svg" alt="">${station&&board.ts?`<time>${time(board.ts).slice(0,5)}</time>`:''}</div>
- <div class="meters">${meter('Процессор',unit(stats.cpu,'%'),stats.cpu,stats.cpu>82?'amber':'')}
- ${meter('Свободно ОЗУ',ram(stats.mem),100*stats.mem/stats.total,stats.mem/stats.total<.1?'amber':'blue')}
- ${meter('Свободно swap',stats.swapTotal===0?'Нет swap':ram(stats.swap),100*stats.swap/stats.swapTotal,'gray')}</div></div>
- <div class="nodefoot">${[['temp',stats.battery?'Температура аккумулятора':'Термодатчик',unit(stats.temp,'°C')],['disk','Свободно на диске',unit(stats.disk/1024,'ГиБ')],['time','Время работы',life(stats.uptime)]].map(([i,s,z])=>`<span title="${s}" class="number">${ico(i)}${esc(z)}</span>`).join('')}</div></article>`
+function host(n){
+ const m=n.metrics,station=n.kind==='primary-speaker'
+ const part=(x,y)=>x===null||!y?NaN:100*x/y
+ const ramPart=part(m.ram_avail_mib,m.ram_total_mib)
+ return `<article class="card node ${station?'':'server'}"><div class="row"><h2>${esc(n.title)}</h2>${pill(...(nodeState[n.status]||nodeState.offline))}</div>
+ <div class="nodebody"><div class="device"><img width="160" height="172" src="/${station?'speaker':'server'}.svg" alt="">${station&&board.ts?`<time>${time(board.ts).slice(0,5)}</time>`:''}</div>
+ <div class="meters">${meter('Процессор',unit(m.cpu_pct,'%'),m.cpu_pct,m.cpu_pct>82?'amber':'')}
+ ${meter('Свободно ОЗУ',unit(m.ram_avail_mib,'МиБ'),ramPart,ramPart<10?'amber':'blue')}
+ ${meter('Свободно swap',m.swap_total_mib===0?'Нет swap':unit(m.swap_free_mib,'МиБ'),part(m.swap_free_mib,m.swap_total_mib),'gray')}</div></div>
+ <div class="nodefoot">${[['temp',m.temp_source==='battery'?'Температура аккумулятора':'Термодатчик',unit(m.temp_c,'°C')],['disk','Свободно на диске',unit(m.disk_free_mib===null?NaN:m.disk_free_mib/1024,'ГиБ')],['time','Время работы',life(m.uptime_s)]].map(([i,s,z])=>`<span title="${s}" class="number">${ico(i)}${esc(z)}</span>`).join('')}</div></article>`
 }
-const services=[['bridge','quasar-bridge'],['router','jarvis-router'],['wake','Wakeword'],['ha','Home Assistant'],['haSSH','SSH · 18090'],['piper','Piper'],['http','Piper HTTP'],['ttsSSH','SSH · 18095'],['panel','Jarvis Control'],['agent','Помощник'],['link','SSH · 18097']]
+const health={ok:['good','good','OK'],down:['danger','warning','Сбой'],unknown:['warning','warning','—']}
 function serviceList(){
- const a=board.station?.services||{},b=board.redmi?.services||{},rows=services.filter(([k])=>svc==='main'?true:svc==='s'?k in a:k in b)
- const ok=services.filter(([k])=>(a[k]||b[k])?.ok).length
- const list=rows.map(([k,caption])=>{
-  const v=a[k]||b[k]||{},http=v.http||(!v.pid?'—':v.ok?'OK':'Сбой')
-  return `<tr><td><span class="smflex">${dot(v.ok?'good':'danger')}<strong>${caption}</strong></span></td><td class="number">${v.pid||'—'}</td><td class="number hideMd">${v.rss?unit(v.rss/1024,''):'—'}</td><td class="number hideXS">${v.pid?life(v.uptime):'—'}</td><td class="number"><span class="${v.ok?'good':'warning'}">${http}</span></td></tr>`}).join('')
- return `<article class="card servicebox"><div class="row"><h2>Сервисы</h2><span class="summary">${ok}/${services.length}</span>${tabs('svc',{main:'Все',s:'Станция',p:'Redmi'},svc)}</div>
+ const list=nodeList(),all=list.flatMap(n=>n.services),pick=list.some(n=>n.id===svc)?svc:'*'
+ const rows=list.filter(n=>pick==='*'||n.id===pick).flatMap(n=>n.services).map(s=>{
+  const [mark,tone,word]=health[s.health]||health.unknown
+  return `<tr><td><span class="smflex">${dot(mark)}<strong>${esc(s.title)}</strong></span></td><td class="number">${s.pid??'—'}</td><td class="number hideMd">${s.rss_mib??'—'}</td><td class="number hideXS">${life(s.uptime_s)}</td><td class="number"><span class="${tone}">${s.http_code??word}</span></td></tr>`}).join('')
+ const names=Object.fromEntries([['*','Все'],...list.map(n=>[n.id,n.kind==='primary-speaker'?n.title:n.name])])
+ return `<article class="card servicebox"><div class="row"><h2>Сервисы</h2><span class="summary">${all.filter(s=>s.health==='ok').length}/${all.length}</span>${tabs('svc',names,pick)}</div>
  <table class="table"><thead><tr><th>Процесс</th><th>PID</th><th class="hideMd">RSS, МиБ</th><th class="hideXS">В работе</th><th>Статус</th></tr></thead>
- <tbody>${list}</tbody></table><div class="row bottom"><span>${board.station?.mic?'Микрофон в норме · '+board.station.takes+' образцов':'Нет подтверждения микрофона'}</span>${btn('nav:journal','Журнал','right','flat')}</div></article>`
+ <tbody>${rows}</tbody></table><div class="row bottom"><span>${board.station?.mic?'Микрофон в норме · '+board.station.takes+' образцов':'Нет подтверждения микрофона'}</span>${btn('nav:journal','Журнал','right','flat')}</div></article>`
 }
 function presets(full=false){
  const m=meta().mode,eco=board.station?.bridge?.routing_default_route==='yandex'
@@ -208,7 +210,7 @@ function presets(full=false){
  }).join('')}</div>`
 }
 function spotify(){
- const a=board.station?.audio||{},offline=!board.station?.services?.router?.ok, vol=a.volume>=0?a.volume:null
+ const a=board.station?.audio||{},offline=service('router')?.health!=='ok', vol=a.volume>=0?a.volume:null
  const logo='<svg class="logo" aria-hidden="true" viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="currentColor"/><g stroke="#102221" fill="none" stroke-linecap="round"><path d="M6.8 11.6Q16 8.6 25.2 13.3" stroke-width="2.8"/><path d="M8.4 16.2Q16 13.8 23.8 18.1" stroke-width="2.4"/><path d="M9 20.8Q15 18.7 22.2 22.4" stroke-width="2"/></g></svg>'
  const locked=offline?'disabled':''
  return `<article class="card spotify"><div class="row"><h2>${logo}Spotify TV</h2>${pill(audioState[a.state]||'Нет данных',a.state===3?'':'off')}</div>
@@ -218,8 +220,8 @@ function spotify(){
 }
 function home(){
  const old=document.activeElement?.dataset?.action
- const h=board.station?.bridge,r=board.redmi
- newView(`<div class="cards">${host(board.station,true)}${host(r,false)}</div><div class="panelrow">${serviceList()}<div class="stack mini-col">${spotify()}
+ const h=board.station?.bridge,r=board.tts
+ newView(`<div class="cards">${nodeList().map(host).join('')}</div><div class="panelrow">${serviceList()}<div class="stack mini-col">${spotify()}
  <article class="card minimodes"><div class="row"><h2>Быстрые режимы</h2>${btn('nav:tune','','tune','flat icon','aria-label="Настроить режимы"')}</div>${presets()}</article>
  <article class="card"><div class="row"><h2>Озвучка</h2>${label(h?.external_tts_enabled?'Piper':'Яндекс',h?.external_tts_enabled?'info':'off')}</div>
  ${info('Голос',esc(h?.external_tts_enabled?(r?.voice==='puriso'?'Puriso Medium':r?.voice==='dmitri'?'Дмитрий Medium':'—'):(h?'Алиса':'—')))}
@@ -343,7 +345,7 @@ function voice(){
  newView(`<div class="card stats short" id="vitals"></div>
  <div class="equal"><div class="section">
  ${sec('Синтезатор Piper',`<div class="fields" data-key="voice">
- ${select('model','Модель на Redmi',p.voice,{puriso:'Puriso Medium',dmitri:'Дмитрий Medium'})}
+ ${select('model','Модель Piper',p.voice,{puriso:'Puriso Medium',dmitri:'Дмитрий Medium'})}
  ${range('length','Длительность · length_scale',p.length_scale,.8,1.4,.01)}
  ${range('noise','Интонация · noise_scale',p.noise_scale,0,1.2,.01)}
  ${range('width','Ритм · noise_w',p.noise_w,0,1.2,.01)}
@@ -362,8 +364,8 @@ function voice(){
  voiceState()
 }
 function voiceState(){
- const r=board.redmi||{},p=r.services?.piper,h=board.station?.bridge
- html('#vitals',stat('Piper',p?.ok?'Прогрет':p?.pid?'Проверить':'Нет данных',r.voice==='puriso'?'Puriso Medium':r.voice==='dmitri'?'Дмитрий Medium':'')+stat('RSS',ram(p?.rss),'процесс синтеза')+stat('Последний RTF',Number.isFinite(r.rtf)?r.rtf.toFixed(3):'—',h?.external_tts_enabled?'Локальный голос':'Внешний голос выключен')+stat('Откат к Яндексу',latest.count?unit(100*latest.failures/latest.count,'%'):'—',latest.count?latest.failures+' из '+latest.count+' попыток':'Нет попыток в журнале'))
+ const r=board.tts||{},p=service('piper'),h=board.station?.bridge
+ html('#vitals',stat('Piper',p?.health==='ok'?'Прогрет':p?.pid?'Проверить':'Нет данных',r.voice==='puriso'?'Puriso Medium':r.voice==='dmitri'?'Дмитрий Medium':'')+stat('RSS',unit(p?.rss_mib,'МиБ'),'процесс синтеза')+stat('Последний RTF',Number.isFinite(r.rtf)?r.rtf.toFixed(3):'—',h?.external_tts_enabled?'Локальный голос':'Внешний голос выключен')+stat('Откат к Яндексу',latest.count?unit(100*latest.failures/latest.count,'%'):'—',latest.count?latest.failures+' из '+latest.count+' попыток':'Нет попыток в журнале'))
 }
 function getPolicy(){
  const a=copy(v('policy'))
@@ -473,6 +475,8 @@ const effect=k=>({
  rules:'Валидатор проверит условия. Мост перечитает тестовый профиль через SIGHUP.',
  language:'Изменится лексика будущих ответов. При гостях действует нейтральный режим.',
  policy:'Новые параметры затронут следующие запросы, в том числе выбор платного маршрута.',
+ display:'Изменятся сцены и кольцо в предпросмотре. На сам экран Станции панель не выводит.',
+ nodes:'Изменится список доп. серверов на панели. Сами серверы не затрагиваются.',
  options:'Новые режимы, словарь и локальные реплики заменят текущую настройку. Показанные цвета и громкость остаются только в предпросмотре.'
 }[k]||'Новая инструкция будет использована при следующем обращении к модели.')
 async function persist(key){

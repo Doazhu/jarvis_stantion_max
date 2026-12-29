@@ -321,10 +321,10 @@ func TestWeb(t *testing.T) {
 	expect(t, v == nil)
 }
 func TestWire(t *testing.T) {
-	phone := dirTest(t)
+	hub := dirTest(t)
 	station := dirTest(t)
 	wrong := dirTest(t)
-	for d, v := range map[string]string{phone: "hub", station: "station", wrong: "station"} {
+	for d, v := range map[string]string{hub: "hub", station: "station", wrong: "station"} {
 		mustOK(t, identity(d, v))
 	}
 	copyPublic := func(from, to string) {
@@ -332,10 +332,10 @@ func TestWire(t *testing.T) {
 		mustOK(t, e)
 		mustOK(t, atomicFile(to+"/peer.pem", b))
 	}
-	copyPublic(station, phone)
-	copyPublic(phone, station)
-	copyPublic(phone, wrong)
-	a, e := transportTLS(phone, "hub")
+	copyPublic(station, hub)
+	copyPublic(hub, station)
+	copyPublic(hub, wrong)
+	a, e := transportTLS(hub, "hub")
 	mustOK(t, e)
 	for _, who := range []string{station, wrong} {
 		b, e := transportTLS(who, "station")
