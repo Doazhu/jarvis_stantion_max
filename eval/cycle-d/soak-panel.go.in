@@ -1,0 +1,30 @@
+package main
+
+import (
+	"testing"
+	"time"
+)
+
+func TestCycleDSoak(t *testing.T) {
+	now := time.Unix(700000, 0)
+	tools := []byte(`{"configured":true,"pin":{"mode":"panel","pending":true,"action":"restart_tts","code":"317","expires_at":700010}}`)
+	voice := []byte(`{"msg":"external_tts","time":"2026-01-01T00:00:00Z","route":"llm","tts":"piper","reason":"ok","chunks":2,"total_ms":80}`)
+	cycleDSoak(t, func(i int) {
+		switch i % 3 {
+		case 0:
+			v, ok := readTools(tools, now)
+			if !ok || !v.Pin.Pending || v.Pin.Code == "" {
+				t.Fatal("fresh data rejected")
+			}
+		case 1:
+			v, ok := readTools(tools, now.Add(time.Minute))
+			if !ok || v.Pin.Pending || v.Pin.Code != "" {
+				t.Fatal("stale data exposed")
+			}
+		case 2:
+			if m, ok := voiceLine(voice); !ok || m.Parts != 2 {
+				t.Fatal("valid voice metric rejected")
+			}
+		}
+	})
+}

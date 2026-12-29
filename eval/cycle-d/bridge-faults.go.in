@@ -1,0 +1,107 @@
+package bridge
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"quasarbridge/internal/llm"
+)
+
+type cycleDEOF struct{}
+
+func (cycleDEOF) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
+
+type cycleDDrip struct {
+	ctx context.Context
+	b   []byte
+}
+
+func (r *cycleDDrip) Read(p []byte) (int, error) {
+	if len(r.b) == 0 {
+		return 0, io.EOF
+	}
+	tick := time.NewTimer(20 * time.Millisecond)
+	defer tick.Stop()
+	select {
+	case <-r.ctx.Done():
+		return 0, r.ctx.Err()
+	case <-tick.C:
+		p[0], r.b = r.b[0], r.b[1:]
+		return 1, nil
+	}
+}
+
+func TestCycleDPiperRecovery(t *testing.T) {
+	wav := toneWAV(60, 410)
+	for _, item := range []struct{ name, want string }{{"silence", "timeout"}, {"http500", "http_500"}, {"truncated", "incomplete"}, {"drip", "timeout"}} {
+		t.Run(item.name, func(t *testing.T) {
+			calls := 0
+			cfg, external := chaosTTS(t, false, func(req *http.Request) (*http.Response, error) {
+				calls++
+				if calls != 1 {
+					return chaosWAVResponse(wav), nil
+				}
+				switch item.name {
+				case "silence":
+					<-req.Context().Done()
+					return nil, req.Context().Err()
+				case "http500":
+					return &http.Response{StatusCode: 500, Body: http.NoBody}, nil
+				case "truncated":
+					resp := chaosWAVResponse(wav[:len(wav)/2])
+					resp.ContentLength = int64(len(wav))
+					return resp, nil
+				default:
+					resp := chaosWAVResponse(wav)
+					resp.Body = io.NopCloser(&cycleDDrip{req.Context(), wav})
+					return resp, nil
+				}
+			})
+			cfg.TimeoutMS = 150
+			start := time.Now()
+			var m externalTimings
+			b, reason := external.fetchMeasured(t.Context(), &cfg, "Проверка звука.", "jarvis_default", false, &m)
+			if len(b) != 0 || reason != item.want || external.busy.Load() {
+				t.Fatalf("fault audio=%d reason=%s busy=%t", len(b), reason, external.busy.Load())
+			}
+			failed := time.Since(start)
+			recoverAt := time.Now()
+			cfg.TimeoutMS = 1000
+			b, reason = external.fetchMeasured(t.Context(), &cfg, "Проверка звука.", "jarvis_default", false, &externalTimings{})
+			if len(b) == 0 || reason != "" || calls != 2 {
+				t.Fatalf("recovery audio=%d reason=%s calls=%d", len(b), reason, calls)
+			}
+			t.Logf("fault_us=%d recovery_us=%d", failed.Microseconds(), time.Since(recoverAt).Microseconds())
+		})
+	}
+}
+
+func TestCycleDRouterTransportRestart(t *testing.T) {
+	const first = "data: {\"choices\":[{\"delta\":{\"content\":\"stub\"}}]}\n\n"
+	const end = "data: [DONE]\n\n"
+	var calls int
+	client := NewStreamClient(&llm.Client{BaseURL: "https://example.test/", HTTP: &http.Client{Transport: chaosRoundTripper(func(*http.Request) (*http.Response, error) {
+		calls++
+		var r io.Reader = strings.NewReader(first + end)
+		if calls == 1 {
+			r = io.MultiReader(strings.NewReader(first), cycleDEOF{})
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(r)}, nil
+	})}})
+	out := make(chan string, 2)
+	begin := time.Now()
+	if err := client.StreamComplete(t.Context(), nil, out); err == nil || len(out) != 1 {
+		t.Fatal("partial stream was not identified as failed")
+	}
+	failed := time.Since(begin)
+	<-out
+	recoverAt := time.Now()
+	if err := client.StreamComplete(t.Context(), nil, out); err != nil || len(out) != 1 || calls != 2 {
+		t.Fatal("replacement stream did not complete")
+	}
+	t.Logf("disconnect_us=%d recovery_us=%d", failed.Microseconds(), time.Since(recoverAt).Microseconds())
+}

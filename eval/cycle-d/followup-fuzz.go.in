@@ -1,0 +1,36 @@
+package dialogue
+
+import (
+	"context"
+	"testing"
+)
+
+func FuzzFollowupReplay(f *testing.F) {
+	for _, text := range []string{"подробнее", "а вчера?", "новый разговор", "нет", "", "что это значит"} {
+		f.Add(text, true)
+		f.Add(text, false)
+	}
+	f.Fuzz(func(t *testing.T, text string, cancelTurn bool) {
+		if len(text) > 2048 {
+			return
+		}
+		if IsReset(text) && IsFollowup(text) {
+			t.Fatal("a reset was classified as a follow-up")
+		}
+		s := New(DefaultConfig())
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		_, ticket := s.Begin(ctx)
+		if cancelTurn {
+			cancel()
+		}
+		s.Commit(ctx, ticket, text, "проверка", false)
+		if cancelTurn && len(s.View(t.Context()).Messages) != 0 {
+			t.Fatal("canceled turn appeared in follow-up context")
+		}
+		s.Reset(t.Context())
+		if len(s.View(t.Context()).Messages) != 0 {
+			t.Fatal("reset did not clear follow-up context")
+		}
+	})
+}
