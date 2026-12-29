@@ -18,9 +18,10 @@ import (
 	"time"
 )
 
+var routerSocket = jarDir + "/jarvis-control.sock"
 var unixClient = &http.Client{Transport: &http.Transport{Proxy: nil, MaxIdleConns: 1, IdleConnTimeout: 8 * time.Second, DisableCompression: true, DialContext: func(c context.Context, _, _ string) (net.Conn, error) {
 	var d net.Dialer
-	return d.DialContext(c, "unix", jarDir+"/jarvis-control.sock")
+	return d.DialContext(c, "unix", routerSocket)
 }}, Timeout: 4 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 type Private struct {
@@ -53,6 +54,10 @@ func init() {
 	}
 }
 
+func socketReady() bool {
+	i, e := os.Lstat(routerSocket)
+	return e == nil && i.Mode()&os.ModeSocket != 0 && owned(i) && i.Mode().Perm() == 0600
+}
 func private(op string, b []byte) (Private, error) {
 	var data Private
 	meth := "POST"
@@ -63,8 +68,7 @@ func private(op string, b []byte) (Private, error) {
 	default:
 		return data, errLimits
 	}
-	sock, err := os.Lstat(jarDir + "/jarvis-control.sock")
-	if err != nil || sock.Mode()&os.ModeSocket == 0 || !owned(sock) || sock.Mode().Perm() != 0600 {
+	if !socketReady() {
 		return data, errPerm
 	}
 	req, _ := http.NewRequest(meth, "http://control.internal/"+op, bytes.NewReader(b))
