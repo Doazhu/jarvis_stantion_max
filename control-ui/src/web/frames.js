@@ -32,7 +32,7 @@ export function download(name,value){
 }
 
 const ink=k=>{const v=30+218*k|0;return v+','+v+','+v}
-export function framesEditor(initial,onchange){
+export function framesEditor(initial,onchange,onselect){
  const doc={fps:initial.fps,fade:initial.fade,list:initial.items.map(unpack)}
  if(!doc.list.length)doc.list=[new Float32Array(N)]
  at=Math.min(at,doc.list.length-1)
@@ -93,7 +93,7 @@ export function framesEditor(initial,onchange){
   weak.hidden=tool!=='gradient'
   clear(strip,doc.list.map((f,i)=>{
    const c=h('canvas',{width:W,height:H,'aria-hidden':'true'});paintDots(c.getContext('2d'),f)
-   return h('button',{type:'button',class:'frame-key','aria-pressed':String(i===at),'aria-label':'Кадр '+(i+1),onclick:()=>{at=i;chrome();draw()}},c,h('span',{},String(i+1)))
+   return h('button',{type:'button',class:'frame-key','aria-pressed':String(i===at),'aria-label':'Кадр '+(i+1),onclick:()=>{at=i;chrome();draw();onselect?.()}},c,h('span',{},String(i+1)))
   }))
   clear(acts,plain('Новый кадр',()=>change(()=>{doc.list.splice(at+1,0,new Float32Array(N));at++}),{disabled:doc.list.length>=LIMIT,icon:'plus'}),
    plain('Копия',()=>change(()=>{doc.list.splice(at+1,0,frame().slice());at++}),{disabled:doc.list.length>=LIMIT}),
@@ -141,5 +141,5 @@ export function framesEditor(initial,onchange){
   note('Экран монохромный: каждая точка хранит яркость от 0 до 100%.'))
  const resize=new ResizeObserver(draw);resize.observe(canvas)
  settings();chrome()
- return {el,destroy(){resize.disconnect()}}
+ return {el,get selected(){return at},destroy(){resize.disconnect()}}
 }

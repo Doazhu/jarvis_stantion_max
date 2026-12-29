@@ -201,6 +201,9 @@ func main() {
 	case "passwd":
 		must(role == "hub" && installPassword(d) == nil)
 		return
+	case "studio-probe":
+		must(role == "station" && studioProbe(os.Stdin))
+		return
 	case "precheck":
 		must(checkInstall(d, role) == nil)
 		return
@@ -220,7 +223,9 @@ func main() {
 	node := newNode(d, role)
 	go node.meter.run(ctx)
 	if role == "station" {
-		stationLoop(ctx, conf, node.handle)
+		node.led = newStudioOutput(d, studioBridge)
+		go node.led.recoverClock(ctx)
+		stationLoop(ctx, conf, node.handle, node.led.disconnect)
 		return
 	}
 	link := &Link{}
@@ -247,6 +252,7 @@ type Node struct {
 	owner     cached
 	procs     map[string]procEntry
 	shown     screenMemory
+	led       *studioOutput
 	logAt     logCursor
 }
 type cached struct {
@@ -304,6 +310,11 @@ func (n *Node) handle(q Request) Reply {
 				return n.liveFrame()
 			case "preview-state":
 				return n.previewState(q.Data)
+			case "studio-show":
+				if !validStudioClip(q.Data) {
+					return outcome(errData)
+				}
+				return n.call(q)
 			case "pack-check":
 				return packCheck(q.Data)
 			case "tools":
@@ -360,6 +371,8 @@ func (n *Node) handle(q Request) Reply {
 			return routerVolume(http.MethodGet, nil)
 		case "volume-set":
 			return setVolume(q.Data)
+		case "studio-status", "studio-show", "studio-stop":
+			return n.led.handle(q)
 		}
 		return outcome(errLimits)
 	})
@@ -367,7 +380,7 @@ func (n *Node) handle(q Request) Reply {
 func onHub(k string) bool { return k == "voice" || k == "nodes" || k == "studio" || k == "addons" }
 func mutating(op string) bool {
 	switch op {
-	case "board", "nodes", "metrics", "tools", "sample", "display", "frame", "preview-state", "read", "catalog", "diff", "dry", "events", "budget", "volume", "pack-check":
+	case "studio-status", "board", "nodes", "metrics", "tools", "sample", "display", "frame", "preview-state", "read", "catalog", "diff", "dry", "events", "budget", "volume", "pack-check":
 		return false
 	}
 	return true
@@ -380,6 +393,8 @@ func allowed(q Request) bool {
 		return false
 	}
 	switch q.Op {
+	case "studio-status", "studio-show", "studio-stop":
+		return validStudioRequest(q)
 	case "metrics":
 		return (q.Item == "1h" || q.Item == "24h") && len(q.Data) == 0
 	case "sample":

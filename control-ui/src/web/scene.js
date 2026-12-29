@@ -240,7 +240,7 @@ export const unpack=s=>{const raw=atob(s),v=new Float32Array(N);for(let i=0;i<N;
 export const pack=v=>{let s='';for(let i=0;i<N;i++)s+=String.fromCharCode(Math.round(clamp(v[i])*100));return btoa(s)}
 export function drawFrames(a,f,t){
  if(!f.list.length){a.fill(0);return}
- const p=t*f.fps,n=f.list.length,i=Math.floor(p)%n,part=f.fade/100,k=part?ease(clamp((mod1(p)-(1-part))/part)):0,x=f.list[i],y=f.list[(i+1)%n]
+ const p=t*f.fps+1e-8,n=f.list.length,i=Math.floor(p)%n,part=f.fade/100,k=part?ease(clamp((mod1(p)-(1-part))/part)):0,x=f.list[i],y=f.list[(i+1)%n]
  for(let q=0;q<N;q++)a[q]=x[q]+(y[q]-x[q])*(n>1?k:0)
 }
 

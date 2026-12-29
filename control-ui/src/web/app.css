@@ -419,6 +419,9 @@ dialog form{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:18
 .stage.held{box-shadow:inset 0 0 0 2px var(--accent)}
 .studio-deck{display:grid;gap:10px;min-width:0}
 .studio-twin{display:grid;gap:10px}
+.studio-output{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.studio-output .key{padding:6px}
+.studio-output .hint{grid-column:1/-1;overflow-wrap:anywhere}
 .studio-view{position:relative}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .key.chip[aria-pressed=true]{color:var(--bg)}

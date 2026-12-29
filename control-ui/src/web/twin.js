@@ -6,7 +6,7 @@ const DATA={ok:'',missing:'нет данных',synthetic:'тестовый си
 export function twin({view='iso',draft=()=>undefined,onState}={}){
  let state='live',timer=0,sequence=0,dead=false,abort=null,views
  const stage=h('div',{class:'stage'})
- const simText=h('span',{},'Симуляция')
+ const simText=h('span',{},'Макет')
  const badge=h('p',{class:'sim',role:'status'},led('warn'),simText)
  const info=h('p',{class:'twin-info'},'Жду кадр')
  const mode=h('span',{class:'twin-mode'})
@@ -22,9 +22,8 @@ export function twin({view='iso',draft=()=>undefined,onState}={}){
   states)
 
  function describe(x,frame){
-  badge.hidden=x.hardware_active===true
-  clear(simText,frame.screen?.data_status==='synthetic'?'Симуляция · тестовый сигнал':'Симуляция')
-  const off=x.output_mode==='sdk_native'?'Режим «Штатный экран Алисы»: панель не знает, что на экране':x.output_mode==='hardware_disabled'?'Вывод выключен в настройке':''
+  clear(simText,frame.screen?.data_status==='synthetic'?'Макет · тестовый сигнал':'Макет')
+  const off=x.output_mode==='sdk_native'?'Панель не видит штатный экран Алисы':x.output_mode==='hardware_disabled'?'Экран выключен в макете':''
   if(off){clear(info,off);return}
   const sc=frame.screen,ring=frame.ring
   clear(info,[x.state_source==='preview'?null:(STATES[x.state]||x.state),SCENES[sc.scene]||sc.scene||NA,'экран '+(fin(sc.brightness_pct)?sc.brightness_pct+'%':NA),'кольцо: '+(PATTERNS[ring.pattern]||ring.pattern||NA).toLowerCase(),sc.data_status==='synthetic'?'':DATA[sc.data_status]].filter(Boolean).join(' · '))
