@@ -6,16 +6,17 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
-var allowedSounds = []string{"notification", "success", "error", "timer"}
+var (
+	allowedSounds         = []string{"notification", "success", "error", "timer"}
+	ErrSoundsUnconfigured = errors.New("sounds_unconfigured")
+)
 
 type SoundStatus struct {
 	Enabled bool `json:"enabled"`
@@ -54,9 +55,6 @@ func NewSoundController(cfg SoundsConfig) *SoundController {
 		}
 		sc.ducker = &httpDuckController{url: cfg.BridgeURL, http: hc}
 		sc.player = &httpSoundPlayer{url: cfg.BridgeURL, http: hc}
-	} else {
-		sc.ducker = &mediaDaemonDucker{addr: "127.0.0.1:4545"}
-		sc.player = &noopSoundPlayer{}
 	}
 	return sc
 }
@@ -76,7 +74,7 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 }
 
 func (s *SoundController) Status() SoundStatus {
-	return SoundStatus{Enabled: s != nil && s.cfg.Enabled}
+	return SoundStatus{Enabled: s != nil && s.cfg.Enabled && s.player != nil}
 }
 
 func (s *SoundController) Play(ctx context.Context, sound string) (bool, error) {
@@ -85,6 +83,9 @@ func (s *SoundController) Play(ctx context.Context, sound string) (bool, error) 
 	}
 	if !slices.Contains(allowedSounds, sound) {
 		return false, ErrToolNotAllowed
+	}
+	if s.player == nil {
+		return false, ErrSoundsUnconfigured
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -103,50 +104,13 @@ func (s *SoundController) Play(ctx context.Context, sound string) (bool, error) 
 			_ = restore(rctx)
 		}
 	}()
-	if s.player != nil {
-		if err := s.player.Play(ctx, sound); err != nil {
-			return ducked, err
-		}
+	if err := s.player.Play(ctx, sound); err != nil {
+		return ducked, err
 	}
 	if ducked && s.sleep != nil {
 		_ = s.sleep(ctx, time.Duration(s.cfg.RestoreDelayMS)*time.Millisecond)
 	}
 	return ducked, nil
-}
-
-type noopSoundPlayer struct{}
-
-func (*noopSoundPlayer) Play(context.Context, string) error { return nil }
-
-type mediaDaemonDucker struct {
-	addr string
-}
-
-func (d *mediaDaemonDucker) send(ctx context.Context, cmd string) bool {
-	var dialer net.Dialer
-	dialer.Timeout = 400 * time.Millisecond
-	conn, err := dialer.DialContext(ctx, "tcp", d.addr)
-	if err != nil {
-		return false
-	}
-	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(800 * time.Millisecond))
-	if _, err = conn.Write([]byte(cmd + "\n")); err != nil {
-		return false
-	}
-	buf := make([]byte, 128)
-	n, _ := conn.Read(buf)
-	return n > 0
-}
-
-func (d *mediaDaemonDucker) Duck(ctx context.Context, pct int) (func(context.Context) error, error) {
-	if !d.send(ctx, "duck "+strconv.Itoa(pct)) {
-		return nil, nil
-	}
-	return func(rctx context.Context) error {
-		d.send(rctx, "unduck")
-		return nil
-	}, nil
 }
 
 type httpDuckController struct {

@@ -17,11 +17,11 @@ import (
 )
 
 type HAStatus struct {
-	Enabled   bool  `json:"enabled"`
-	OK        bool  `json:"ok,omitempty"`
-	Entities  int   `json:"entities,omitempty"`
-	Limit     int   `json:"limit,omitempty"`
-	LatencyMS int64 `json:"latency_ms,omitempty"`
+	Enabled   bool   `json:"enabled"`
+	OK        bool   `json:"ok"`
+	Entities  int    `json:"entities"`
+	Limit     int    `json:"limit"`
+	LatencyMS *int64 `json:"latency_ms"`
 }
 
 type HAIntent struct {
@@ -37,7 +37,9 @@ type HomeAssistant struct {
 	http      *http.Client
 	mu        sync.Mutex
 	ok        bool
-	latencyMS int64
+	latencyMS *int64
+	lastProbe time.Time
+	probing   bool
 }
 
 func NewHomeAssistant(cfg HAConfig, transport http.RoundTripper) *HomeAssistant {
@@ -67,7 +69,11 @@ func (h *HomeAssistant) Status() HAStatus {
 	}
 	h.mu.Lock()
 	ok := h.ok
-	lat := h.latencyMS
+	var lat *int64
+	if h.latencyMS != nil {
+		v := *h.latencyMS
+		lat = &v
+	}
 	h.mu.Unlock()
 	return HAStatus{
 		Enabled:   true,
@@ -76,6 +82,55 @@ func (h *HomeAssistant) Status() HAStatus {
 		Limit:     h.cfg.MaxEntities,
 		LatencyMS: lat,
 	}
+}
+
+func (h *HomeAssistant) TriggerHealthCheck(ctx context.Context) {
+	if h == nil || !h.cfg.Enabled || h.cfg.URL == "" {
+		return
+	}
+	now := time.Now()
+	h.mu.Lock()
+	due := !h.probing && (h.lastProbe.IsZero() || now.Sub(h.lastProbe) >= 60*time.Second)
+	if due {
+		h.probing = true
+	}
+	h.mu.Unlock()
+	if !due {
+		return
+	}
+	go func() {
+		defer func() {
+			h.mu.Lock()
+			h.probing = false
+			h.lastProbe = time.Now()
+			h.mu.Unlock()
+		}()
+		pctx, cancel := context.WithTimeout(ctx, time.Duration(h.cfg.TimeoutMS)*time.Millisecond)
+		defer cancel()
+		req, err := http.NewRequestWithContext(pctx, http.MethodGet, strings.TrimRight(h.cfg.URL, "/")+"/api/", nil)
+		if err != nil {
+			h.recordHealth(false, nil)
+			return
+		}
+		if h.cfg.TokenFile != "" {
+			tok, err := readSecretFile(h.cfg.TokenFile)
+			if err != nil {
+				h.recordHealth(false, nil)
+				return
+			}
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
+		start := time.Now()
+		resp, err := h.http.Do(req)
+		lat := time.Since(start).Milliseconds()
+		if err != nil {
+			h.recordHealth(false, &lat)
+			return
+		}
+		defer resp.Body.Close()
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		h.recordHealth(resp.StatusCode >= 200 && resp.StatusCode < 300, &lat)
+	}()
 }
 
 func (h *HomeAssistant) Handle(ctx context.Context, text string) (string, bool, error) {
@@ -101,10 +156,64 @@ func (h *HomeAssistant) Handle(ctx context.Context, text string) (string, bool, 
 	if !slices.Contains(intent.Entity.Actions, intent.Action) {
 		return fmt.Sprintf("Действие не поддерживается для %s.", intent.Entity.Names[0]), true, nil
 	}
+	if intent.Action == "brightness" && intent.Delta == 0 && intent.Brightness == 0 && !slices.Contains(intent.Entity.Actions, "off") {
+		return fmt.Sprintf("Выключение не поддерживается для %s.", intent.Entity.Names[0]), true, nil
+	}
 	if err := h.callService(ctx, intent); err != nil {
 		return "Не удалось выполнить команду умного дома.", true, err
 	}
 	return confirmHA(intent), true, nil
+}
+
+func haServiceForDomain(domain, action string) (string, bool) {
+	switch domain {
+	case "cover":
+		switch action {
+		case "on":
+			return "open_cover", true
+		case "off":
+			return "close_cover", true
+		case "toggle":
+			return "toggle", true
+		}
+	case "vacuum":
+		switch action {
+		case "on":
+			return "start", true
+		case "off":
+			return "return_to_base", true
+		}
+	case "scene", "script":
+		if action == "on" {
+			return "turn_on", true
+		}
+	case "climate":
+		switch action {
+		case "on":
+			return "turn_on", true
+		case "off":
+			return "turn_off", true
+		}
+	case "light":
+		switch action {
+		case "on", "brightness":
+			return "turn_on", true
+		case "off":
+			return "turn_off", true
+		case "toggle":
+			return "toggle", true
+		}
+	case "switch", "fan", "input_boolean", "humidifier", "media_player":
+		switch action {
+		case "on":
+			return "turn_on", true
+		case "off":
+			return "turn_off", true
+		case "toggle":
+			return "toggle", true
+		}
+	}
+	return "", false
 }
 
 func (h *HomeAssistant) callService(ctx context.Context, intent HAIntent) error {
@@ -113,25 +222,21 @@ func (h *HomeAssistant) callService(ctx context.Context, intent HAIntent) error 
 		return errors.New("ha_invalid_entity")
 	}
 	payload := map[string]any{"entity_id": intent.Entity.ID}
-	service := ""
-	switch intent.Action {
-	case "on":
-		service = "turn_on"
-	case "off":
-		service = "turn_off"
-	case "toggle":
-		service = "toggle"
-	case "brightness":
-		service = "turn_on"
+	service, allowed := haServiceForDomain(domain, intent.Action)
+	if !allowed {
+		return errors.New("ha_action_not_allowed")
+	}
+	if intent.Action == "brightness" {
 		if intent.Delta != 0 {
 			payload["brightness_step_pct"] = intent.Delta
 		} else if intent.Brightness == 0 {
+			if !slices.Contains(intent.Entity.Actions, "off") {
+				return errors.New("ha_action_not_allowed")
+			}
 			service = "turn_off"
 		} else {
 			payload["brightness_pct"] = intent.Brightness
 		}
-	default:
-		return errors.New("ha_action_not_allowed")
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -146,7 +251,7 @@ func (h *HomeAssistant) callService(ctx context.Context, intent HAIntent) error 
 	if h.cfg.TokenFile != "" {
 		tok, err := readSecretFile(h.cfg.TokenFile)
 		if err != nil {
-			h.recordHealth(false, 0)
+			h.recordHealth(false, nil)
 			return err
 		}
 		req.Header.Set("Authorization", "Bearer "+tok)
@@ -155,32 +260,42 @@ func (h *HomeAssistant) callService(ctx context.Context, intent HAIntent) error 
 	resp, err := h.http.Do(req)
 	lat := time.Since(start).Milliseconds()
 	if err != nil {
-		h.recordHealth(false, lat)
+		h.recordHealth(false, &lat)
 		return err
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		h.recordHealth(false, lat)
+		h.recordHealth(false, &lat)
 		return fmt.Errorf("ha_http_%d", resp.StatusCode)
 	}
-	h.recordHealth(true, lat)
+	h.recordHealth(true, &lat)
 	return nil
 }
 
-func (h *HomeAssistant) recordHealth(ok bool, latencyMS int64) {
+func (h *HomeAssistant) recordHealth(ok bool, latencyMS *int64) {
 	h.mu.Lock()
 	h.ok = ok
-	h.latencyMS = latencyMS
+	if latencyMS != nil {
+		v := *latencyMS
+		h.latencyMS = &v
+	}
 	h.mu.Unlock()
 }
 
 func confirmHA(intent HAIntent) string {
 	label := intent.Entity.Names[0]
+	domain, _, _ := strings.Cut(intent.Entity.ID, ".")
 	switch intent.Action {
 	case "on":
+		if domain == "cover" {
+			return fmt.Sprintf("Открыл %s.", label)
+		}
 		return fmt.Sprintf("Включил %s.", label)
 	case "off":
+		if domain == "cover" {
+			return fmt.Sprintf("Закрыл %s.", label)
+		}
 		return fmt.Sprintf("Выключил %s.", label)
 	case "toggle":
 		return fmt.Sprintf("Переключил %s.", label)
@@ -190,6 +305,9 @@ func confirmHA(intent HAIntent) string {
 		}
 		if intent.Delta < 0 {
 			return fmt.Sprintf("Приглушил %s.", label)
+		}
+		if intent.Brightness == 0 {
+			return fmt.Sprintf("Выключил %s.", label)
 		}
 		return fmt.Sprintf("Поставил яркость %d процентов: %s.", intent.Brightness, label)
 	default:

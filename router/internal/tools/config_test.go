@@ -90,4 +90,17 @@ func TestLoadConfigMissingPermAndErrorShape(t *testing.T) {
 	if !st.Configured || st.Error == "" || st.HomeAssistant.Enabled || st.Notes.Enabled {
 		t.Fatalf("unexpected status: %+v", st)
 	}
+
+	exPath := filepath.Join("..", "..", "..", "configs", "tools.example.json")
+	exRaw, err := os.ReadFile(exPath)
+	if err != nil {
+		t.Fatalf("read tools.example.json: %v", err)
+	}
+	exCfg, err := ParseConfig(exRaw)
+	if err != nil {
+		t.Fatalf("parse tools.example.json: %v", err)
+	}
+	if exCfg.HomeAssistant.Enabled || exCfg.Web.Enabled || exCfg.Notes.Enabled || exCfg.Servers.Enabled || exCfg.Sounds.Enabled || exCfg.Briefing.Enabled || exCfg.MCP.Enabled {
+		t.Fatalf("tools.example.json must have all sections disabled by default: %+v", exCfg)
+	}
 }

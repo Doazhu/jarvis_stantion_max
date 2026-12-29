@@ -110,6 +110,31 @@ func (p *PINManager) clearChallengeLocked() {
 	p.expiresAt = time.Time{}
 }
 
+func (p *PINManager) Reconfigure(cfg PINConfig) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	mode := cfg.Mode
+	if mode != "spoken" {
+		mode = "panel"
+	}
+	ttl := time.Duration(cfg.TTLS) * time.Second
+	if ttl <= 0 {
+		ttl = 90 * time.Second
+	}
+	attempts := cfg.Attempts
+	if attempts <= 0 {
+		attempts = 3
+	}
+	lockDur := time.Duration(cfg.LockS) * time.Second
+	if lockDur <= 0 {
+		lockDur = 900 * time.Second
+	}
+	p.mode = mode
+	p.ttl = ttl
+	p.maxAttempts = attempts
+	p.lockDur = lockDur
+}
+
 func (p *PINManager) Request(action string) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -126,7 +151,6 @@ func (p *PINManager) Request(action string) (string, error) {
 	p.action = action
 	p.code = code
 	p.expiresAt = now.Add(p.ttl)
-	p.failures = 0
 	if p.mode == "spoken" {
 		return code, nil
 	}

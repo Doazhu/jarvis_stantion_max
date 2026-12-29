@@ -29,6 +29,20 @@ var (
 	haEntityIDRE = regexp.MustCompile(`^(light|switch|fan|climate|cover|scene|script|input_boolean|media_player|humidifier|vacuum)\.[a-z0-9_]{1,64}$`)
 	allowedHAAct = []string{"on", "off", "toggle", "brightness"}
 	allowedRst   = []string{"restart_tts"}
+
+	haDomainActions = map[string][]string{
+		"light":         {"on", "off", "toggle", "brightness"},
+		"switch":        {"on", "off", "toggle"},
+		"fan":           {"on", "off", "toggle"},
+		"input_boolean": {"on", "off", "toggle"},
+		"humidifier":    {"on", "off", "toggle"},
+		"media_player":  {"on", "off", "toggle"},
+		"cover":         {"on", "off", "toggle"},
+		"climate":       {"on", "off"},
+		"vacuum":        {"on", "off"},
+		"scene":         {"on"},
+		"script":        {"on"},
+	}
 )
 
 type Config struct {
@@ -242,9 +256,11 @@ func validateHA(h HAConfig) error {
 				return ErrConfigInvalid
 			}
 		}
+		domain, _, _ := strings.Cut(e.ID, ".")
+		domainAllowed := haDomainActions[domain]
 		seenAct := make(map[string]bool, len(e.Actions))
 		for _, a := range e.Actions {
-			if !slices.Contains(allowedHAAct, a) || seenAct[a] {
+			if !slices.Contains(allowedHAAct, a) || !slices.Contains(domainAllowed, a) || seenAct[a] {
 				return ErrConfigInvalid
 			}
 			seenAct[a] = true

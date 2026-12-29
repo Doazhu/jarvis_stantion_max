@@ -62,7 +62,7 @@ type ServerStatus struct {
 	Enabled   bool   `json:"enabled"`
 	OK        bool   `json:"ok"`
 	Tools     int    `json:"tools"`
-	LatencyMS int64  `json:"latency_ms,omitempty"`
+	LatencyMS *int64 `json:"latency_ms"`
 }
 
 type depthKey struct{}
@@ -126,7 +126,9 @@ type serverClient struct {
 	sessionID     string
 	lastOK        bool
 	lastTools     int
-	lastLatencyMS int64
+	lastLatencyMS *int64
+	lastProbe     time.Time
+	probing       bool
 	seq           atomic.Int64
 }
 
@@ -238,7 +240,7 @@ func (s *serverClient) rpc(ctx context.Context, method string, params any) (json
 	resp, err := s.http.Do(req)
 	lat := time.Since(start).Milliseconds()
 	s.mu.Lock()
-	s.lastLatencyMS = lat
+	s.lastLatencyMS = &lat
 	s.mu.Unlock()
 	if err != nil {
 		if ctx.Err() != nil {
@@ -436,6 +438,45 @@ func truncateUTF8(s string, maxBytes int) string {
 	return s
 }
 
+func (r *Registry) TriggerHealthCheck(ctx context.Context) {
+	if r == nil {
+		return
+	}
+	r.mu.RLock()
+	names := make([]string, len(r.order))
+	copy(names, r.order)
+	r.mu.RUnlock()
+	now := time.Now()
+	for _, name := range names {
+		r.mu.RLock()
+		sc := r.servers[name]
+		r.mu.RUnlock()
+		if sc == nil {
+			continue
+		}
+		sc.mu.Lock()
+		due := !sc.probing && (sc.lastProbe.IsZero() || now.Sub(sc.lastProbe) >= 60*time.Second)
+		if due {
+			sc.probing = true
+		}
+		sc.mu.Unlock()
+		if !due {
+			continue
+		}
+		go func(srvName string, client *serverClient) {
+			defer func() {
+				client.mu.Lock()
+				client.probing = false
+				client.lastProbe = time.Now()
+				client.mu.Unlock()
+			}()
+			pctx, cancel := context.WithTimeout(ctx, time.Duration(client.cfg.TimeoutMS)*time.Millisecond)
+			defer cancel()
+			_, _ = r.ListAllowed(pctx, srvName)
+		}(name, sc)
+	}
+}
+
 func (r *Registry) Status() []ServerStatus {
 	if r == nil {
 		return []ServerStatus{}
@@ -446,7 +487,12 @@ func (r *Registry) Status() []ServerStatus {
 	for _, name := range r.order {
 		sc := r.servers[name]
 		sc.mu.Lock()
-		st := ServerStatus{Name: name, Enabled: true, OK: sc.lastOK, Tools: sc.lastTools, LatencyMS: sc.lastLatencyMS}
+		var latCopy *int64
+		if sc.lastLatencyMS != nil {
+			v := *sc.lastLatencyMS
+			latCopy = &v
+		}
+		st := ServerStatus{Name: name, Enabled: true, OK: sc.lastOK, Tools: sc.lastTools, LatencyMS: latCopy}
 		sc.mu.Unlock()
 		out = append(out, st)
 	}

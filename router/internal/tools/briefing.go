@@ -13,6 +13,18 @@ type BriefingStatus struct {
 	Enabled bool `json:"enabled"`
 }
 
+func resolveTimezone(tz string) *time.Location {
+	if tz != "" {
+		if loaded, err := time.LoadLocation(tz); err == nil {
+			return loaded
+		}
+	}
+	if loaded, err := time.LoadLocation("Europe/Moscow"); err == nil {
+		return loaded
+	}
+	return time.FixedZone("MSK", 3*3600)
+}
+
 func ParseBriefingPhrase(text string) (string, bool) {
 	cleaned := cleanRussianText(text)
 	if cleaned == "" {
@@ -33,12 +45,7 @@ func ParseBriefingPhrase(text string) (string, bool) {
 }
 
 func buildBriefing(ctx context.Context, period string, cfg BriefingConfig, now time.Time, store *notes.Store, srv *ServerOps, web *WebFetcher) string {
-	loc := time.FixedZone("MSK", 3*3600)
-	if cfg.Timezone != "" {
-		if loaded, err := time.LoadLocation(cfg.Timezone); err == nil {
-			loc = loaded
-		}
-	}
+	loc := resolveTimezone(cfg.Timezone)
 	local := now.In(loc)
 	if period == "auto" {
 		if local.Hour() < 15 {
@@ -65,10 +72,20 @@ func buildBriefing(ctx context.Context, period string, cfg BriefingConfig, now t
 	if store != nil {
 		if counts, err := store.Counts(ctx); err == nil {
 			if counts.Reminders > 0 {
-				items, _ := store.List(ctx, notes.KindReminder, 3)
+				items, _ := store.List(ctx, notes.KindReminder, 5)
 				var lines []string
+				nowUnix := now.Unix()
 				for _, it := range items {
-					lines = append(lines, it.Body)
+					label := it.Body
+					if it.DueAt > 0 {
+						dueLocal := time.Unix(it.DueAt, 0).In(loc)
+						if it.DueAt <= nowUnix {
+							label += fmt.Sprintf(" (просрочено, было на %02d:%02d)", dueLocal.Hour(), dueLocal.Minute())
+						} else {
+							label += fmt.Sprintf(" (на %02d:%02d)", dueLocal.Hour(), dueLocal.Minute())
+						}
+					}
+					lines = append(lines, label)
 				}
 				if len(lines) > 0 {
 					parts = append(parts, fmt.Sprintf("Напоминаний %d: %s.", counts.Reminders, strings.Join(lines, "; ")))

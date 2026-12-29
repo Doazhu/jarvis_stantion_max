@@ -68,6 +68,7 @@ type Runtime struct {
 	path       string
 	configured bool
 	errMsg     string
+	notesErr   string
 	cfg        Config
 	reg        *Registry
 	ha         *HomeAssistant
@@ -77,12 +78,18 @@ type Runtime struct {
 	sounds     *SoundController
 	mcp        *mcp.Registry
 	pin        *PINManager
+	bgCtx      context.Context
+	bgCancel   context.CancelFunc
 	now        func() time.Time
 	transport  http.RoundTripper
 }
 
 func Load(path string) *Runtime {
-	rt := &Runtime{path: path, now: time.Now}
+	rt := &Runtime{
+		path: path,
+		now:  time.Now,
+		pin:  NewPINManager(defaultConfig().PIN),
+	}
 	rt.Reload()
 	return rt
 }
@@ -93,6 +100,10 @@ func (rt *Runtime) Close() error {
 	}
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
+	if rt.bgCancel != nil {
+		rt.bgCancel()
+		rt.bgCancel = nil
+	}
 	if rt.notes != nil {
 		err := rt.notes.Close()
 		rt.notes = nil
@@ -108,12 +119,20 @@ func (rt *Runtime) Reload() {
 	cfg, exists, err := LoadConfigFile(rt.path)
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
+	if rt.bgCancel != nil {
+		rt.bgCancel()
+		rt.bgCancel = nil
+	}
 	if rt.notes != nil {
 		_ = rt.notes.Close()
 		rt.notes = nil
 	}
+	if rt.pin == nil {
+		rt.pin = NewPINManager(defaultConfig().PIN)
+	}
 	rt.configured = exists
 	rt.errMsg = ""
+	rt.notesErr = ""
 	rt.cfg = Config{}
 	rt.reg = nil
 	rt.ha = nil
@@ -121,7 +140,6 @@ func (rt *Runtime) Reload() {
 	rt.servers = nil
 	rt.sounds = nil
 	rt.mcp = nil
-	rt.pin = NewPINManager(defaultConfig().PIN)
 	if !exists {
 		return
 	}
@@ -133,6 +151,7 @@ func (rt *Runtime) Reload() {
 		}
 		return
 	}
+	rt.bgCtx, rt.bgCancel = context.WithCancel(context.Background())
 	rt.applyConfigLocked(cfg)
 }
 
@@ -148,12 +167,12 @@ func (rt *Runtime) currentTime() time.Time {
 
 func (rt *Runtime) applyConfigLocked(cfg Config) {
 	rt.cfg = cfg
-	rt.pin = NewPINManager(cfg.PIN)
-	rt.pin.now = rt.now
+	rt.pin.Reconfigure(cfg.PIN)
 	reg := NewRegistry()
 	if cfg.HomeAssistant.Enabled {
 		ha := NewHomeAssistant(cfg.HomeAssistant, rt.transport)
 		rt.ha = ha
+		ha.TriggerHealthCheck(rt.bgCtx)
 		_ = reg.Register(ToolSpec{
 			Name:             "home_assistant",
 			Timeout:          time.Duration(cfg.HomeAssistant.TimeoutMS) * time.Millisecond,
@@ -192,23 +211,21 @@ func (rt *Runtime) applyConfigLocked(cfg Config) {
 	if cfg.Notes.Enabled {
 		st, err := notes.Open(cfg.Notes.Path, cfg.Notes.MaxItems)
 		if err != nil {
-			rt.errMsg = "ошибка открытия базы заметок"
-			rt.ha = nil
-			rt.web = nil
-			return
+			rt.notesErr = "ошибка открытия базы заметок"
+		} else {
+			rt.notes = st
+			_ = reg.Register(ToolSpec{
+				Name:             "notes",
+				Timeout:          2 * time.Second,
+				MaxDepth:         1,
+				MaxResponseBytes: 2048,
+				NonReentrant:     true,
+				Handler: func(ctx context.Context, args map[string]any) (string, error) {
+					intent, _ := args["intent"].(NotesIntent)
+					return runNotesIntent(ctx, st, intent)
+				},
+			})
 		}
-		rt.notes = st
-		_ = reg.Register(ToolSpec{
-			Name:             "notes",
-			Timeout:          2 * time.Second,
-			MaxDepth:         1,
-			MaxResponseBytes: 2048,
-			NonReentrant:     true,
-			Handler: func(ctx context.Context, args map[string]any) (string, error) {
-				intent, _ := args["intent"].(NotesIntent)
-				return runNotesIntent(ctx, st, intent)
-			},
-		})
 	}
 	if cfg.Servers.Enabled {
 		srv := NewServerOps(cfg.Servers, rt.transport)
@@ -281,6 +298,7 @@ func (rt *Runtime) applyConfigLocked(cfg Config) {
 		mreg, err := mcp.NewRegistry(cfg.MCP.Servers, rt.transport)
 		if err == nil {
 			rt.mcp = mreg
+			mreg.TriggerHealthCheck(rt.bgCtx)
 			_ = reg.Register(ToolSpec{
 				Name:             "mcp_call",
 				Timeout:          15 * time.Second,
@@ -307,8 +325,7 @@ func (rt *Runtime) Active() bool {
 	if !rt.configured || rt.errMsg != "" {
 		return false
 	}
-	c := rt.cfg
-	return c.HomeAssistant.Enabled || c.Web.Enabled || c.Notes.Enabled || c.Servers.Enabled || c.Sounds.Enabled || c.Briefing.Enabled || c.MCP.Enabled
+	return rt.ha != nil || rt.web != nil || rt.notes != nil || rt.servers != nil || rt.sounds != nil || rt.cfg.Briefing.Enabled || rt.mcp != nil
 }
 
 func (rt *Runtime) Status(ctx context.Context) ToolsStatus {
@@ -322,6 +339,7 @@ func (rt *Runtime) Status(ctx context.Context) ToolsStatus {
 	rt.mu.RLock()
 	configured := rt.configured
 	errMsg := rt.errMsg
+	notesErr := rt.notesErr
 	cfg := rt.cfg
 	ha := rt.ha
 	st := rt.notes
@@ -329,6 +347,7 @@ func (rt *Runtime) Status(ctx context.Context) ToolsStatus {
 	snd := rt.sounds
 	mreg := rt.mcp
 	pin := rt.pin
+	bgCtx := rt.bgCtx
 	rt.mu.RUnlock()
 
 	out := ToolsStatus{
@@ -343,6 +362,12 @@ func (rt *Runtime) Status(ctx context.Context) ToolsStatus {
 	}
 	if !configured || errMsg != "" {
 		return out
+	}
+	if notesErr != "" {
+		out.Error = notesErr
+	}
+	if ha != nil && bgCtx != nil {
+		ha.TriggerHealthCheck(bgCtx)
 	}
 	out.HomeAssistant = ha.Status()
 	out.Web = WebStatus{Enabled: cfg.Web.Enabled}
@@ -359,6 +384,9 @@ func (rt *Runtime) Status(ctx context.Context) ToolsStatus {
 	out.Briefing = BriefingStatus{Enabled: cfg.Briefing.Enabled}
 	if cfg.MCP.Enabled {
 		out.MCP.Enabled = true
+		if mreg != nil && bgCtx != nil {
+			mreg.TriggerHealthCheck(bgCtx)
+		}
 		out.MCP.Servers = mreg.Status()
 	}
 	return out
@@ -388,6 +416,25 @@ func isWebReadPhrase(text string) bool {
 	return strings.Contains(c, "прочитай") || strings.Contains(c, "перескаж") || strings.Contains(c, "открой") || strings.Contains(c, "страниц") || strings.Contains(c, "сайт") || strings.Contains(c, "ссылк") || strings.Contains(c, "стать")
 }
 
+func webFetchBudget(ctx context.Context, cfgTimeoutMS int) (context.Context, context.CancelFunc) {
+	want := time.Duration(cfgTimeoutMS) * time.Millisecond
+	if want <= 0 {
+		want = 6 * time.Second
+	}
+	if dl, ok := ctx.Deadline(); ok {
+		rem := time.Until(dl)
+		if rem <= 0 {
+			return context.WithTimeout(ctx, time.Millisecond)
+		}
+		if rem > 3*time.Second && rem-3*time.Second < want {
+			want = rem - 3*time.Second
+		} else if rem < want {
+			want = rem
+		}
+	}
+	return context.WithTimeout(ctx, want)
+}
+
 func (rt *Runtime) HandleVoice(ctx context.Context, text string, vctx VoiceContext) (VoiceOutcome, bool) {
 	if !rt.Active() {
 		return VoiceOutcome{}, false
@@ -397,6 +444,7 @@ func (rt *Runtime) HandleVoice(ctx context.Context, text string, vctx VoiceConte
 	reg := rt.reg
 	ha := rt.ha
 	web := rt.web
+	st := rt.notes
 	srv := rt.servers
 	pin := rt.pin
 	nowFn := rt.now
@@ -470,8 +518,9 @@ func (rt *Runtime) HandleVoice(ctx context.Context, text string, vctx VoiceConte
 		}
 	}
 
-	if cfg.Notes.Enabled {
-		if intent, ok := ParseNotesPhrase(text, nowFn()); ok {
+	if cfg.Notes.Enabled && st != nil {
+		localNow := nowFn().In(resolveTimezone(cfg.Briefing.Timezone))
+		if intent, ok := ParseNotesPhrase(text, localNow); ok {
 			if vctx.Guest {
 				return VoiceOutcome{Route: "local_notes", Provider: "none", Model: "local", Text: "В гостевом режиме личные заметки и списки недоступны.", Valid: true}, true
 			}
@@ -487,6 +536,9 @@ func (rt *Runtime) HandleVoice(ctx context.Context, text string, vctx VoiceConte
 		if soundName, ok := ParseSoundPhrase(text); ok {
 			reply, err := reg.Execute(ctx, "play_sound", map[string]any{"sound": soundName})
 			if err != nil {
+				if errors.Is(err, ErrSoundsUnconfigured) {
+					return VoiceOutcome{Route: "local_sound", Provider: "none", Model: "local", Text: "Звуки не настроены.", Valid: true}, true
+				}
 				return VoiceOutcome{Route: "local_sound", Provider: "none", Model: "local", Text: "Не удалось воспроизвести сигнал.", Valid: true}, true
 			}
 			return VoiceOutcome{Route: "local_sound", Provider: "none", Model: "local", Text: reply, Valid: true}, true
@@ -495,20 +547,24 @@ func (rt *Runtime) HandleVoice(ctx context.Context, text string, vctx VoiceConte
 
 	if cfg.Web.Enabled && web != nil {
 		if rawURL, ok := ExtractURLFromPhrase(text); ok && isWebReadPhrase(text) {
-			fetched, err := reg.Execute(ctx, "read_webpage", map[string]any{"url": rawURL})
+			fctx, fcancel := webFetchBudget(ctx, cfg.Web.TimeoutMS)
+			fetched, err := reg.Execute(fctx, "read_webpage", map[string]any{"url": rawURL})
+			fcancel()
 			if err != nil {
 				switch {
 				case errors.Is(err, ErrWebBlocked):
 					return VoiceOutcome{Route: "local_web", Provider: "none", Model: "local", Text: "Этот адрес заблокирован правилами безопасности.", Valid: true}, true
 				case errors.Is(err, ErrWebMIME):
 					return VoiceOutcome{Route: "local_web", Provider: "none", Model: "local", Text: "Этот тип страницы не поддерживается для чтения.", Valid: true}, true
+				case errors.Is(err, ErrWebCharset):
+					return VoiceOutcome{Route: "local_web", Provider: "none", Model: "local", Text: "Кодировка страницы не поддерживается.", Valid: true}, true
 				default:
 					return VoiceOutcome{Route: "local_web", Provider: "none", Model: "local", Text: "Не удалось загрузить страницу.", Valid: true}, true
 				}
 			}
 			title, body, _ := strings.Cut(fetched, "\n")
 			page := WebPage{URL: rawURL, Title: title, Text: body}
-			if vctx.Summarize != nil {
+			if vctx.Summarize != nil && ctx.Err() == nil {
 				sys, usr := BuildWebSummaryPrompt(page)
 				sum := vctx.Summarize(ctx, sys, usr)
 				if sum.Valid && strings.TrimSpace(sum.Text) != "" {

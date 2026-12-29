@@ -18,6 +18,7 @@ var (
 	ErrToolNotAllowed  = errors.New("tool_not_allowed")
 	ErrDepthLimit      = errors.New("tool_depth_limit")
 	ErrResponseTooLong = errors.New("tool_response_too_large")
+	ErrToolPanic       = errors.New("tool_panic")
 )
 
 type depthKey struct{}
@@ -85,7 +86,7 @@ func (r *Registry) Allowed(name string) bool {
 	return ok
 }
 
-func (r *Registry) Execute(ctx context.Context, name string, args map[string]any) (string, error) {
+func (r *Registry) Execute(ctx context.Context, name string, args map[string]any) (out string, err error) {
 	if r == nil {
 		return "", ErrToolNotAllowed
 	}
@@ -105,7 +106,13 @@ func (r *Registry) Execute(ctx context.Context, name string, args map[string]any
 	}
 	callCtx, cancel := context.WithTimeout(WithDepth(ctx, nextDepth), spec.Timeout)
 	defer cancel()
-	out, err := spec.Handler(callCtx, args)
+	defer func() {
+		if recover() != nil {
+			out = ""
+			err = ErrToolPanic
+		}
+	}()
+	out, err = spec.Handler(callCtx, args)
 	if err != nil {
 		return "", err
 	}
