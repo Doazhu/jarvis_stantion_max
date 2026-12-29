@@ -351,6 +351,194 @@ index 0000000..bbc990a
 +		}
 +	})
 +}
+diff --git a/internal/bridge/sentence_stream_chaos_test.go b/internal/bridge/sentence_stream_chaos_test.go
+new file mode 100644
+index 0000000..1422fae
+--- /dev/null
++++ b/internal/bridge/sentence_stream_chaos_test.go
+@@ -0,0 +1,120 @@
++package bridge
++
++import (
++	"context"
++	"io"
++	"net/http"
++	"strings"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"quasarbridge/internal/wire"
++
++	"github.com/coder/websocket"
++)
++
++const qaStreamText = "Первая фраза содержит пример точной формулировки. Второе предложение содержит отдельную законченную мысль. Третья фраза завершает этот небольшой рассказ."
++
++func qaSentenceStream(t *testing.T, rt chaosRoundTripper) (*Native, *externalWire) {
++	t.Helper()
++	c, external := chaosTTS(t, true, rt)
++	c.SentenceStream, c.FirstSegmentChars, c.SegmentChars, c.Prefetch = true, 60, 80, 1
++	if err := external.Configure(c); err != nil {
++		t.Fatal(err)
++	}
++	if len(c.sentencePlan(qaStreamText)) < 2 {
++		t.Fatal("chaos fixture did not activate stream")
++	}
++	n, w := testNative(t, c, resolverFunc(func(context.Context, string) (Resolution, error) {
++		return Resolution{Route: "llm", Rule: "jarvis_default", Answer: qaStreamText}, nil
++	}))
++	n.ExternalTTS = external
++	return n, w
++}
++
++func TestChaosSentenceStreamFaults(t *testing.T) {
++	wav := toneWAV(100, 430)
++	for _, v := range []struct {
++		name   string
++		chunk  int32
++		status int
++	}{
++		{"first429", 1, 429}, {"first500", 1, 500}, {"first504", 1, 504},
++		{"second429", 2, 429}, {"second500", 2, 500}, {"second504", 2, 504},
++		{"secondDisconnect", 2, 0}, {"secondInvalidWAV", 2, -1},
++	} {
++		t.Run(v.name, func(t *testing.T) {
++			var attempts atomic.Int32
++			n, w := qaSentenceStream(t, func(*http.Request) (*http.Response, error) {
++				if attempts.Add(1) != v.chunk {
++					return chaosWAVResponse(wav), nil
++				}
++				switch v.status {
++				case 0:
++					return nil, io.ErrUnexpectedEOF
++				case -1:
++					return chaosWAVResponse([]byte("RIFF")), nil
++				default:
++					return &http.Response{StatusCode: v.status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
++				}
++			})
++			if err := n.Client(t.Context(), websocket.MessageBinary, soundInput(yID)); err != nil {
++				t.Fatal(err)
++			}
++			n.wg.Wait()
++			g, s, c := w.counts()
++			if attempts.Load() != v.chunk || (v.chunk == 1 && (g != 1 || s != 0 || c != 0)) || (v.chunk == 2 && (g != 0 || s != 1 || c != 1)) {
++				t.Fatalf("chunk=%d attempt=%d generate=%d speak=%d close=%d", v.chunk, attempts.Load(), g, s, c)
++			}
++			if v.chunk == 2 {
++				audio := w.check(t, yID, 0)
++				if !validExternalOpus(t.Context(), audio) {
++					t.Fatal("cut stream is not a single valid Ogg/Opus stream")
++				}
++			}
++		})
++	}
++}
++
++func TestChaosSentenceStreamPrefetchCancellation(t *testing.T) {
++	wav := toneWAV(240, 430)
++	second := make(chan struct{})
++	stopped := make(chan struct{})
++	var attempts, payloads atomic.Int32
++	n, w := qaSentenceStream(t, func(r *http.Request) (*http.Response, error) {
++		if attempts.Add(1) == 1 {
++			return chaosWAVResponse(wav), nil
++		}
++		close(second)
++		<-r.Context().Done()
++		close(stopped)
++		return nil, r.Context().Err()
++	})
++	down := n.down
++	n.down = func(ctx context.Context, k websocket.MessageType, b []byte) error {
++		if wire.Decode(b, wire.ServerToClient).Kind() == "opaque" {
++			payloads.Add(1)
++		}
++		return down(ctx, k, b)
++	}
++	if err := n.Client(t.Context(), websocket.MessageBinary, soundInput(yID)); err != nil {
++		t.Fatal(err)
++	}
++	select {
++	case <-second:
++	case <-time.After(5 * time.Second):
++		t.Fatal("sentence prefetch never started")
++	}
++	before := payloads.Load()
++	yCancel(t, n)
++	select {
++	case <-stopped:
++	case <-time.After(5 * time.Second):
++		t.Fatal("prefetch missed SDK cancellation")
++	}
++	n.wg.Wait()
++	if g, s, c := w.counts(); g != 0 || s != 1 || c > 1 || before < 1 || payloads.Load() != before || attempts.Load() != 2 {
++		t.Fatalf("canceled after commit: generate=%d speak=%d close=%d before=%d after=%d calls=%d", g, s, c, before, payloads.Load(), attempts.Load())
++	}
++}
+diff --git a/internal/bridge/sentence_stream_fuzz_test.go b/internal/bridge/sentence_stream_fuzz_test.go
+new file mode 100644
+index 0000000..f790b98
+--- /dev/null
++++ b/internal/bridge/sentence_stream_fuzz_test.go
+@@ -0,0 +1,56 @@
++package bridge
++
++import (
++	"strings"
++	"testing"
++	"unicode"
++	"unicode/utf8"
++)
++
++func FuzzSentenceSegments(f *testing.F) {
++	for _, text := range []string{
++		"Первая фраза. Вторая фраза! Третья фраза?",
++		"Версия 1.27.5, масса 3.14 кг. Продолжение про 1 200 рублей.",
++		"См. https://example.com/note и т. д. Теперь следующий абзац.",
++		"Задание для г. Москвы. «Готово!» Следующая строка.",
++		"Раз… Два?!\nТри.\u00a0Четыре.",
++		strings.Repeat("длинное слово ", 40),
++		"",
++		"...",
++		"\xffтест",
++	} {
++		f.Add(text, uint8(0), uint8(30))
++	}
++	stripSpace := func(text string) string {
++		return strings.Map(func(r rune) rune {
++			if unicode.IsSpace(r) {
++				return -1
++			}
++			return r
++		}, text)
++	}
++	f.Fuzz(func(t *testing.T, text string, firstArg, limitArg uint8) {
++		if len(text) > 4096 {
++			return
++		}
++		first := 40 + int(firstArg)%97
++		limit := max(first, 80+int(limitArg)%57)
++		segments := speechSegments(text, first, limit)
++		if len(segments) == 0 {
++			return
++		}
++		if !utf8.ValidString(text) || stripSpace(strings.Join(segments, "")) != stripSpace(text) {
++			t.Fatal("segmentation lost or changed input")
++		}
++		for _, part := range segments {
++			if !utf8.ValidString(part) || strings.TrimSpace(part) != part || utf8.RuneCountInString(part) > segmentHardLimit || !strings.ContainsFunc(part, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
++				t.Fatal("unspeakable or oversized segment")
++			}
++		}
++		for _, token := range []string{"1.27.5", "3.14", "https://example.com/note", "1 200"} {
++			if strings.Contains(text, token) && !strings.Contains(strings.Join(segments, "\x00"), token) {
++				t.Fatal("segmentation split a protected token")
++			}
++		}
++	})
++}
 diff --git a/internal/bridge/yandex_directives_fuzz_test.go b/internal/bridge/yandex_directives_fuzz_test.go
 new file mode 100644
 index 0000000..d9eb9d9
