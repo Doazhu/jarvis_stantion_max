@@ -1,4 +1,5 @@
 use crate::number;
+use std::collections::HashMap;
 use std::ffi::CString;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read};
@@ -9,13 +10,13 @@ type Pair = (u64, u64);
 type Counter = Option<u64>;
 
 pub fn text(path: impl AsRef<Path>, limit: u64) -> Option<String> {
-    let mut body = String::new();
+    let mut body = Vec::new();
     File::open(path)
         .ok()?
         .take(limit + 1)
-        .read_to_string(&mut body)
+        .read_to_end(&mut body)
         .ok()?;
-    (body.len() as u64 <= limit).then_some(body)
+    (body.len() as u64 <= limit).then(|| String::from_utf8_lossy(&body).into_owned())
 }
 
 fn first_line(path: &Path) -> Option<String> {
@@ -53,9 +54,8 @@ fn cpu_percent(old: Pair, new: Pair) -> Option<f64> {
     (total != 0).then(|| (1000.0 * busy as f64 / total as f64).round() / 10.)
 }
 
-fn traffic(dev: &str) -> Option<Pair> {
-    let mut sum: Pair = (0, 0);
-    let mut found = false;
+fn traffic(dev: &str) -> Option<HashMap<String, Pair>> {
+    let mut found = HashMap::new();
     for row in dev.lines() {
         let Some((name, data)) = row.rsplit_once(':') else {
             continue;
@@ -68,11 +68,25 @@ fn traffic(dev: &str) -> Option<Pair> {
             continue;
         }
         let mut cols = data.split_ascii_whitespace();
-        sum.0 = sum.0.checked_add(cols.next()?.parse().ok()?)?;
-        sum.1 = sum.1.checked_add(cols.nth(7)?.parse().ok()?)?;
-        found = true;
+        let pair = (cols.next()?.parse().ok()?, cols.nth(7)?.parse().ok()?);
+        found.insert(name.to_owned(), pair);
     }
-    found.then_some(sum)
+    (!found.is_empty()).then_some(found)
+}
+
+fn growth(
+    old: &HashMap<String, Pair>,
+    new: &HashMap<String, Pair>,
+    pick: fn(&Pair) -> u64,
+) -> Counter {
+    let mut sum = None;
+    for (name, now) in new {
+        if let Some(before) = old.get(name) {
+            let step = pick(now).checked_sub(pick(before))?;
+            sum = Some(sum.unwrap_or(0u64).checked_add(step)?);
+        }
+    }
+    sum
 }
 
 fn memory(body: &str, key: &str) -> Counter {
@@ -149,7 +163,7 @@ fn disk() -> Option<Pair> {
 pub struct Sample {
     time: Instant,
     cpu: Option<Pair>,
-    net: Option<Pair>,
+    net: Option<HashMap<String, Pair>>,
 }
 
 #[derive(Default)]
@@ -221,10 +235,10 @@ fn read_metrics(proc: &Path, thermal: &Path, previous: &mut Option<Sample>) -> M
             return metrics;
         }
         metrics.cpu = old.cpu.zip(sample.cpu).and_then(|(a, b)| cpu_percent(a, b));
-        if let Some((a, b)) = old.net.zip(sample.net) {
+        if let Some((a, b)) = old.net.as_ref().zip(sample.net.as_ref()) {
             let rate = |bytes: u64| (10. * bytes as f64 / 1024. / seconds).round() / 10.;
-            metrics.rx = b.0.checked_sub(a.0).map(rate);
-            metrics.tx = b.1.checked_sub(a.1).map(rate);
+            metrics.rx = growth(a, b, |pair| pair.0).map(rate);
+            metrics.tx = growth(a, b, |pair| pair.1).map(rate);
         }
     }
     *previous = Some(sample);
@@ -245,6 +259,25 @@ mod tests {
     use crate::tests::Fixture;
     use std::time::Duration;
 
+    fn totals(dev: &str) -> Option<Pair> {
+        let found = traffic(dev)?;
+        let sum = |pick: fn(&Pair) -> u64| found.values().map(pick).sum();
+        Some((sum(|pair| pair.0), sum(|pair| pair.1)))
+    }
+
+    #[test]
+    fn interface_changes_do_not_spike() {
+        let table = |dev| traffic(dev).unwrap();
+        let old = table("wlan0: 1000 0 0 0 0 0 0 0 10\nrmnet_data0: 900 0 0 0 0 0 0 0 5");
+        let new = table("wlan0: 3000 0 0 0 0 0 0 0 30\nrmnet_data1: 9999999 0 0 0 0 0 0 0 7");
+        assert_eq!(growth(&old, &new, |pair| pair.0), Some(2000));
+        assert_eq!(growth(&old, &new, |pair| pair.1), Some(20));
+        let reset = table("wlan0: 1 0 0 0 0 0 0 0 1");
+        assert_eq!(growth(&old, &reset, |pair| pair.0), None);
+        let other = table("rmnet_data3: 5 0 0 0 0 0 0 0 5");
+        assert_eq!(growth(&old, &other, |pair| pair.0), None);
+    }
+
     #[test]
     fn counters() {
         assert_eq!(cpu_ticks("cpu 1 2 3 4 5 6 7 8 9 10"), Some((36, 9)));
@@ -261,10 +294,10 @@ mod tests {
             assert_eq!(cpu_ticks(row), None);
         }
         assert_eq!(
-            traffic("lo: 99 0 0 0 0 0 0 0 99\nenp3s0: 3 0 0 0 0 0 0 0 9\nwwan0: 6 0 0 0 0 0 0 0 2"),
+            totals("lo: 99 0 0 0 0 0 0 0 99\nenp3s0: 3 0 0 0 0 0 0 0 9\nwwan0: 6 0 0 0 0 0 0 0 2"),
             Some((9, 11))
         );
-        assert_eq!(traffic("eth0: 1 bad"), None);
+        assert_eq!(totals("eth0: 1 bad"), None);
         assert_eq!(memory("MemTotal: 1024 MB", "MemTotal:"), None);
         for s in ["NaN", "Inf", "1e9999", "-12", "?", ""] {
             assert_eq!(first_number(s), None);
@@ -279,7 +312,7 @@ mod tests {
             "       wlan0: 300 0 0 0 0 0 0 0 40\n",
             "      dummy0: 555 0 0 0 0 0 0 0 111\n"
         );
-        assert_eq!(traffic(dev), Some((1500, 2340)));
+        assert_eq!(totals(dev), Some((1500, 2340)));
         for ignored in [
             "lo",
             "dummy0",
@@ -289,9 +322,9 @@ mod tests {
             "veth0",
             "br0",
         ] {
-            assert_eq!(traffic(&format!("{ignored}: 100 0 0 0 0 0 0 0 200")), None);
+            assert_eq!(totals(&format!("{ignored}: 100 0 0 0 0 0 0 0 200")), None);
         }
-        assert_eq!(traffic("eth0: 0 0 0 0 0 0 0 0 0"), Some((0, 0)));
+        assert_eq!(totals("eth0: 0 0 0 0 0 0 0 0 0"), Some((0, 0)));
     }
 
     #[test]

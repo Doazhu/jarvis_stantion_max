@@ -14,9 +14,21 @@ use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 type Token = [u8; 64];
-type Cache = Arc<RwLock<Arc<str>>>;
+type Cache = Arc<RwLock<Snapshot>>;
+struct Snapshot {
+    measured: Instant,
+    body: Arc<str>,
+}
+impl Snapshot {
+    fn response(&self) -> Arc<str> {
+        if self.measured.elapsed() > Duration::from_secs(10) {
+            return r#"{"status":"degraded","metrics":{},"services":[]}"#.into();
+        }
+        self.body.clone()
+    }
+}
 const INTERVAL: Duration = Duration::from_secs(2);
-const USAGE: &str = "edge-probe [--bind IP:порт] [--token-file файл] [--service имя:порт] [--http-service имя:порт]";
+const USAGE: &str = "edge-probe [--bind IP:порт] [--allow-host имя] [--token-file файл] [--service имя:порт] [--http-service имя:порт]";
 
 fn load_token(path: &Path) -> Option<Token> {
     let file = OpenOptions::new()
@@ -43,17 +55,22 @@ fn load_token(path: &Path) -> Option<Token> {
 
 struct Config {
     bind: SocketAddr,
+    hosts: Vec<String>,
     token: Option<Token>,
     services: Vec<services::Target>,
 }
 
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Config, &'static str> {
     let mut bind = None;
+    let mut hosts = Vec::new();
     let mut token = None;
     let mut targets: Vec<services::Target> = Vec::new();
     while let Some(flag) = args.next() {
         let value = args.next().ok_or(USAGE)?;
         match flag.as_str() {
+            "--allow-host" if hosts.len() < 16 && http::dns_name(&value) => {
+                hosts.push(value.to_ascii_lowercase())
+            }
             "--bind" if bind.is_none() => {
                 bind = Some(value.parse::<SocketAddr>().map_err(|_| USAGE)?)
             }
@@ -83,6 +100,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Config, &'static str>
     }
     Ok(Config {
         bind,
+        hosts,
         token,
         services: targets,
     })
@@ -117,29 +135,32 @@ fn number(value: Option<impl std::fmt::Display>) -> String {
 
 fn run(config: Config) -> io::Result<()> {
     let listener = TcpListener::bind(config.bind)?;
-    let mut previous = None;
-    let metrics = metrics::collect(&mut previous);
     let pending: Vec<_> = config
         .services
         .iter()
         .map(|_| services::Row::default())
         .collect();
-    let first = snapshot(&metrics, &config.services, &pending);
+    let first = Snapshot {
+        measured: Instant::now(),
+        body: snapshot(&metrics::Metrics::default(), &config.services, &pending),
+    };
     let cache = Arc::new(RwLock::new(first));
     let writer = cache.clone();
     std::thread::scope(|scope| {
         scope.spawn(move || {
-            let mut current = metrics;
+            let mut previous = None;
+            let mut owners = services::Owners::default();
             loop {
-                let deadline = Instant::now() + INTERVAL;
-                let rows = services::check(&config.services, current.uptime);
+                let measured = Instant::now();
+                let deadline = measured + INTERVAL;
+                let current = metrics::collect(&mut previous);
+                let rows = services::check(&config.services, current.uptime, &mut owners);
                 let body = snapshot(&current, &config.services, &rows);
-                *writer.write().unwrap() = body;
+                *writer.write().unwrap() = Snapshot { measured, body };
                 std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
-                current = metrics::collect(&mut previous);
             }
         });
-        http::serve(listener.incoming(), &cache, config.token)
+        http::serve(listener.incoming(), &cache, config.token, &config.hosts)
     });
     Ok(())
 }
