@@ -240,6 +240,7 @@ type Node struct {
 	panel     panelMemory
 	owner     cached
 	procs     map[string]procEntry
+	shown     screenMemory
 	logAt     logCursor
 }
 type cached struct {
