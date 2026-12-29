@@ -60,7 +60,11 @@ fn traffic(dev: &str) -> Option<Pair> {
         let Some((name, data)) = row.rsplit_once(':') else {
             continue;
         };
-        if name.trim() == "lo" {
+        let name = name.trim();
+        if !["eth", "en", "wl", "ww", "rmnet_data"]
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
+        {
             continue;
         }
         let mut cols = data.split_ascii_whitespace();
@@ -257,7 +261,7 @@ mod tests {
             assert_eq!(cpu_ticks(row), None);
         }
         assert_eq!(
-            traffic("lo: 99 0 0 0 0 0 0 0 99\nwan: 3 0 0 0 0 0 0 0 9\nvpn: 6 0 0 0 0 0 0 0 2"),
+            traffic("lo: 99 0 0 0 0 0 0 0 99\nenp3s0: 3 0 0 0 0 0 0 0 9\nwwan0: 6 0 0 0 0 0 0 0 2"),
             Some((9, 11))
         );
         assert_eq!(traffic("eth0: 1 bad"), None);
@@ -265,6 +269,29 @@ mod tests {
         for s in ["NaN", "Inf", "1e9999", "-12", "?", ""] {
             assert_eq!(first_number(s), None);
         }
+    }
+
+    #[test]
+    fn mobile_traffic_counted_once() {
+        let dev = concat!(
+            "  rmnet_ipa0: 1000 0 0 0 0 0 0 0 2000\n",
+            " rmnet_data1: 1200 0 0 0 0 0 0 0 2300\n",
+            "       wlan0: 300 0 0 0 0 0 0 0 40\n",
+            "      dummy0: 555 0 0 0 0 0 0 0 111\n"
+        );
+        assert_eq!(traffic(dev), Some((1500, 2340)));
+        for ignored in [
+            "lo",
+            "dummy0",
+            "tun0",
+            "rmnet_ipa0",
+            "r_rmnet_data1",
+            "veth0",
+            "br0",
+        ] {
+            assert_eq!(traffic(&format!("{ignored}: 100 0 0 0 0 0 0 0 200")), None);
+        }
+        assert_eq!(traffic("eth0: 0 0 0 0 0 0 0 0 0"), Some((0, 0)));
     }
 
     #[test]
