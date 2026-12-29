@@ -2,6 +2,7 @@ package main
 
 // Local, offline browser harness. This file is excluded from production builds.
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -50,9 +51,10 @@ func TestPreview(t *testing.T) {
 		_, err := io.Copy(io.Discard, r.Body)
 		return err == nil && r.StatusCode == 200
 	})
+	n.led.watch = func(ctx context.Context, ch chan<- string) { ch <- "speaking"; <-ctx.Done() }
 	a := newWeb(n.dir, addr, func(q Request) Reply {
 		switch q.Op {
-		case "studio-show", "studio-stop", "studio-status":
+		case "studio-show", "studio-auto", "studio-stop", "studio-status":
 			return h.handle(q)
 		case "board", "nodes", "display", "frame", "preview-state", "pack-check":
 			makeSvc := func(pid, rss, code int) object {

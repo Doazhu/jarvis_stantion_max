@@ -19,7 +19,7 @@ const draw=(kind,s,i)=>{
   stamp(x,y,'....#..../...###.../...#9#.../..##8##../..#...#../.##.#.##./.#8...8#./##8###8##/#..###..#')
   stamp(x+3,y+9,['6#6/.5.','8#8/6#6/.4.','###/7#7/.9./.4.'][wave])
   if(talk)stamp(x+4,2-i%3,'#/8/5')
-  for(let j=0;j<5;j++)put(2+5*j,(j*7+i*2)%12+2,'5')
+  for(let j=0;j<5;j++)put(6+3*j,(j*7+i*2)%12+2,'5')
  }else if(kind===2){
   for(const x of [0,1]){
    const pt=(u,v,z)=>put(x?23-u:u,v+b,z)
@@ -48,6 +48,11 @@ const draw=(kind,s,i)=>{
    stamp(x,b+6,eye)
   }
   stamp(9,b+9,talk&&kind!==2&&wave?wave===2?'.###./.#.#./.###.':'.###./..#..':cat?'#.#.#/.#.#.':'.###.')
+ }
+ const [left,right,width]=[[0,21,25],[2,20,25],[1,22,25],[6,18,25]][kind]
+ for(const row of a){
+  const src=row.slice()
+  for(let x=0;x<width;x++)row[x]=src[Math.round(left+x*(right-left)/(width-1))]
  }
  const pulse=wave===2?'#':'7'
  if(listen){for(let j=0;j<=wave;j++){put(22+j,6-j);put(22+j,10+j);put(22+j,8)}}

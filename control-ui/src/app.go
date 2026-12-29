@@ -310,6 +310,11 @@ func (n *Node) handle(q Request) Reply {
 				return n.liveFrame()
 			case "preview-state":
 				return n.previewState(q.Data)
+			case "studio-auto":
+				if parseTheme(q.Data) == nil {
+					return outcome(errData)
+				}
+				return n.call(q)
 			case "studio-show":
 				if !validStudioClip(q.Data) {
 					return outcome(errData)
@@ -371,7 +376,7 @@ func (n *Node) handle(q Request) Reply {
 			return routerVolume(http.MethodGet, nil)
 		case "volume-set":
 			return setVolume(q.Data)
-		case "studio-status", "studio-show", "studio-stop":
+		case "studio-status", "studio-show", "studio-auto", "studio-stop":
 			return n.led.handle(q)
 		}
 		return outcome(errLimits)
@@ -393,7 +398,7 @@ func allowed(q Request) bool {
 		return false
 	}
 	switch q.Op {
-	case "studio-status", "studio-show", "studio-stop":
+	case "studio-status", "studio-show", "studio-auto", "studio-stop":
 		return validStudioRequest(q)
 	case "metrics":
 		return (q.Item == "1h" || q.Item == "24h") && len(q.Data) == 0

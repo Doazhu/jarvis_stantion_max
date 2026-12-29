@@ -27,7 +27,7 @@ export function importFrames(text){
  })}
 }
 export function download(name,value){
- const url=URL.createObjectURL(new Blob([JSON.stringify(value)+'\n'],{type:'application/json'}))
+ const url=URL.createObjectURL(typeof value==='string'?new Blob([value],{type:'text/plain'}):new Blob([JSON.stringify(value)+'\n'],{type:'application/json'}))
  const a=h('a',{href:url,download:name});a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)
 }
 

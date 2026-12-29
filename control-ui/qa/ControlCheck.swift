@@ -219,6 +219,10 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
         if local && ProcessInfo.processInfo.environment["QA_ONLY"] == "studio-output" {
             try await js(#"""
             await go('studio');await until(()=>!$('[data-act="studio-show"]').disabled,'show-ready')
+            byText('.tabs .key','Темы').click();click('[data-act="studio-auto"]')
+            await until(()=>$('.studio-output').textContent.includes('Авто ·'),'auto-start')
+            click('[data-act="studio-stop"]');await until(()=>!$('.studio-output').textContent.includes('Авто ·'),'auto-stop')
+            await until(()=>!$('[aria-busy=true]'),'ready')
             byText('.tabs .key','Галерея').click();await wait(300)
             click('[data-act="studio-show"]');await until(()=>$('.studio-output').textContent.includes('запросила GIF'),'show')
             click('[data-act="studio-stop"]');await until(()=>$('.studio-output').textContent.includes('возврат'),'stop')

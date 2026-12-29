@@ -26,7 +26,7 @@ func validStudioRequest(q Request) bool {
 		return q.Confirm == "" && len(q.Data) == 0
 	case "studio-stop":
 		return q.Confirm == q.Op && len(q.Data) == 0
-	case "studio-show":
+	case "studio-show", "studio-auto":
 		return q.Confirm == q.Op && len(q.Data) > 0 && len(q.Data) <= led.MaxBytes
 	}
 	return false
@@ -150,6 +150,8 @@ func serveStudioGIF(data []byte) (*studioGIF, error) {
 
 type studioOutput struct {
 	mu      sync.Mutex
+	auto    *themeLoop
+	watch   func(context.Context, chan<- string)
 	marker  string
 	send    studioLink
 	current *studioGIF
@@ -160,7 +162,7 @@ type studioOutput struct {
 }
 
 func newStudioOutput(dir string, send studioLink) *studioOutput {
-	s := &studioOutput{marker: dir + "/studio.pending", send: send}
+	s := &studioOutput{watch: watchAlice, marker: dir + "/studio.pending", send: send}
 	_, err := os.Lstat(s.marker)
 	s.pending = !os.IsNotExist(err)
 	s.reset = s.pending
@@ -175,7 +177,14 @@ func (s *studioOutput) status(ready bool) Reply {
 	} else if s.reset && reason == "" {
 		reason = restoring
 	}
-	return done(object{"available": ready, "active": s.current != nil && !s.reset, "fetched": fetched, "reason": reason})
+	mode := ""
+	if s.auto != nil {
+		mode = s.auto.active
+		if !s.auto.timerOK && reason == "" {
+			reason = "Авто · состояние таймера недоступно"
+		}
+	}
+	return done(object{"auto": mode, "available": ready, "active": s.current != nil && !s.reset, "fetched": fetched, "reason": reason})
 }
 
 func (s *studioOutput) handle(q Request) Reply {
@@ -196,14 +205,25 @@ func (s *studioOutput) handle(q Request) Reply {
 			return fail("Не удалось запросить часы. Проверьте связь с мостом.")
 		}
 		return s.status(true)
-	case "studio-show":
-		var clip led.Clip
-		if !requireExact(q.Data, &clip) {
-			return outcome(errData)
-		}
-		data, err := clip.Encode()
-		if err != nil {
-			return fail(led.ErrClip.Error())
+	case "studio-show", "studio-auto":
+		var data []byte
+		var gifs map[string][]byte
+		if q.Op == "studio-auto" {
+			gifs = parseTheme(q.Data)
+			if gifs == nil {
+				return outcome(errData)
+			}
+			data = gifs["idle"]
+		} else {
+			var clip led.Clip
+			if !requireExact(q.Data, &clip) {
+				return outcome(errData)
+			}
+			var err error
+			data, err = clip.Encode()
+			if err != nil {
+				return fail(led.ErrClip.Error())
+			}
 		}
 		if !s.send("", false) {
 			return fail(noSDK)
@@ -214,6 +234,7 @@ func (s *studioOutput) handle(q Request) Reply {
 			}
 			s.pending = true
 		}
+		s.cancelAuto()
 		if !s.draw(data, true) {
 			if s.current != nil {
 				s.current.server.Close()
@@ -222,6 +243,11 @@ func (s *studioOutput) handle(q Request) Reply {
 			s.reset = true
 			s.retry = time.Now()
 			return fail("Мост не подтвердил отправку. Запрошен возврат к часам.")
+		}
+		if gifs != nil {
+			ctx, cancel := context.WithCancel(context.Background())
+			s.auto = &themeLoop{cancel: cancel, gifs: gifs, active: "idle", timerOK: true}
+			go s.animate(ctx, s.auto)
 		}
 		s.reset = false
 		s.reason = ""
@@ -248,6 +274,7 @@ func (s *studioOutput) draw(data []byte, endless bool) bool {
 }
 
 func (s *studioOutput) stop() bool {
+	s.cancelAuto()
 	s.reset = true
 	s.retry = time.Now().Add(16 * time.Second)
 	if s.current != nil {
@@ -311,6 +338,7 @@ func (s *studioOutput) tick(now time.Time) {
 		return
 	}
 	if !s.reset && s.current != nil {
+		s.cancelAuto()
 		s.reason = noDownload
 		s.current.server.Close()
 		s.current = nil

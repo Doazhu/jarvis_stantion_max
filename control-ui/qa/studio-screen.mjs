@@ -81,3 +81,13 @@ test('four themes preserve all six frames and timing in eleven states',async()=>
   }
  }
 })
+test('ring format has 24 RGB values and a 20 ms delay per line',async()=>{
+ const {ringPattern}=await import('/ring-output.js')
+ const {themes}=await import('/themes.js')
+ for(const {scenes} of themes)for(const {ring} of scenes){
+  const [loop,...rows]=ringPattern(ring,ring.brightness,ctx).trimEnd().split('\n')
+  assert.equal(loop,'loop')
+  assert.ok(rows.length>0&&rows.length<=2500)
+  assert.ok(rows.every(row=>/^(?:[0-9a-f]{6} ){24}20$/.test(row)))
+ }
+})

@@ -1,3 +1,4 @@
+import {ringPattern} from '/ring-output.js'
 import {themes} from '/themes.js'
 import {app,h,clear,plain,key,seg,toggle,select,input,slider,color,stepper,timeField,note,led,tag,copy,reduced,TIME,nextId} from '/kit.js'
 import {createStation,VIEW_NAMES} from '/station3d.js'
@@ -119,7 +120,7 @@ export async function studio(root,{alive,compact=false}){
   const ready=x?.available===true
   sendKey.disabled=!ready
   clear(badge,led(ready?'ok':'warn'),ready?'Предпросмотр 25×16':'Макет 25×16')
-  const msg=x?.reason||(!ready?'Вывод недоступен. Сцены можно редактировать.':x.active?x.fetched?'Станция запросила GIF. Проверьте экран.':'Команда отправлена. Загрузка GIF пока не подтверждена.':'Можно отправить выбранную сцену без сохранения.')
+  const msg=x?.reason||(x?.auto?'Авто · '+STATES[x.auto]+(x.fetched?' · GIF загружен':' · отправлено'):!ready?'Вывод недоступен. Сцены можно редактировать.':x.active?x.fetched?'Станция запросила GIF. Проверьте экран.':'Команда отправлена. Загрузка GIF пока не подтверждена.':'Можно отправить выбранную сцену без сохранения.')
   if(delivery.textContent!==msg)clear(delivery,msg)
  }
  async function refresh(signal){
@@ -137,8 +138,20 @@ export async function studio(root,{alive,compact=false}){
    if(!alive())return
    report(x)
    if(op==='studio-stop')app.toast('Запрошен штатный экран. Проверьте часы.')
+   else if(x?.auto)app.toast('Автопоказ запущен. Проверьте Станцию.')
    else if(x?.active)app.toast('Сцена отправлена. Проверьте экран Станции.')
   }catch(e){clear(delivery,e.message);throw e}
+ }
+ async function autoScene(pack){
+  endDemo()
+  const now=new Date(),cap=isNight(now)?Math.min(cfg.screen.brightness,cfg.screen.night_max):cfg.screen.brightness
+  const data={}
+  for(const id of ['idle','listening','thinking','speaking','timer']){
+   const scene=lib.map.get(pack.id+'/'+id),t=tune(scene)
+   const p={scene:scene.key,x:scene,who:id,ring:themeRing(scene),ringKey:scene.key,ringPct:0,speed:t.speed,gain:cap*t.brightness/10000}
+   data[id]=studioClip({...inputFor(now,p),still:false},show,sound)
+  }
+  await output('studio-auto',{data})
  }
  async function sendScene(){
   endDemo();const now=new Date(),p=plan(now),x=inputFor(now,p)
@@ -228,17 +241,20 @@ export async function studio(root,{alive,compact=false}){
   const seq=['idle','listening','thinking','speaking','idle']
   return h('div',{},h('div',{class:'cards cast'},themeSets.map(tile)),
    h('div',{class:'theme-head'},h('h3',{},pack.title),tag(applied?'Назначена':'11 сцен'),plain('Скачать пак',()=>download(pack.id+'.json',{...pack,id:'my-'+pack.id}))),
-   h('div',{class:'tools'},key('Применить тему',apply,{kind:'primary',act:'theme-use'}),plain(reel?'Остановить диалог':'Пример диалога',()=>{
+   h('div',{class:'tools'},key('Применить тему',apply,{kind:'primary',act:'theme-use'}),key('Авто на Станции',()=>autoScene(pack),{act:'studio-auto'}),plain(reel?'Остановить диалог':'Пример диалога',()=>{
     if(reel){endDemo();render();return}
     let i=0
     reel=setInterval(()=>{if(++i===seq.length-1)endDemo();pick(pack.id,seq[i])},2400)
     pick(pack.id,seq[0])
    })),
-   note('Тема назначит сцены и кольцо для 11 состояний. Диалог проигрывается на модели. На Станцию отправляется выбранная сцена по кнопке.'),
+   note('«Авто на Станции» запускает эту тему для ожидания, слушания, размышления, речи и таймера с текущей яркостью. Для остановки верните штатный экран. Диалог и кольцо видны только на модели.'),
    h('div',{class:'ring-states'},pack.scenes.map(q=>h('button',{type:'button',class:'ring-state','data-event':q.id,'aria-pressed':String(eventID===q.id),onclick:()=>{endDemo();pick(pack.id,q.id)}},h('i',{class:'dot',style:{'--dot':themeRing(lib.map.get(pack.id+'/'+q.id)).from}}),h('b',{},STATES[q.id]||'Музыка'),h('small',{},q.title)))),
    h('h3',{},name+' · '+x.title),
    h('div',{class:'form-grid'},slider('Скорость',v.speed,1,100,1,n=>setTune('speed',n)),slider('Яркость сцены',v.brightness,1,100,1,n=>setTune('brightness',n))),
-   h('div',{class:'theme-head'},h('h3',{},'Верхнее кольцо · макет'),plain('Вид сверху',()=>{station.setView('ring');views.set(camera='ring')})),
+   h('div',{class:'theme-head'},h('h3',{},'Верхнее кольцо · макет'),plain('Скачать .led',()=>{
+    const now=new Date(),p=plan(now)
+    download(pack.id+'-'+x.id+'.led',ringPattern(r,p.ringPct,context(now,p)))
+   }),plain('Вид сверху',()=>{station.setView('ring');views.set(camera='ring')})),
    h('div',{class:'form-grid'},select('Рисунок',r.pattern,PATTERNS,n=>update('pattern',n,true)),
     color('Первый цвет',r.from,n=>update('from',n)),color('Второй цвет',r.to,n=>update('to',n)),
     slider('Яркость кольца',r.brightness,0,100,1,n=>update('brightness',n)),slider('Скорость кольца',r.speed,1,100,1,n=>update('speed',n)),slider('Длина хвоста',r.tail,1,100,1,n=>update('tail',n)),slider('Потолок ночью',r.night_max,0,100,1,n=>update('night_max',n)),toggle('Обратное вращение',r.reverse,n=>update('reverse',n))),
@@ -338,7 +354,7 @@ export async function studio(root,{alive,compact=false}){
  async function revert(){if(await app.confirm({title:'Отбросить черновик?',message:'Все несохранённые изменения студии пропадут.',ok:'Отбросить',risk:true})){await reload();settle()}}
  async function defaults(){if(await app.confirm({title:'Взять заводские значения?',message:'Они попадут в черновик. Сохранённая настройка не изменится, пока вы не нажмёте «Сохранить».',ok:'Взять'})){cfg=await asset('studio.json');custom.clear();setTheme();changed(true)}}
  const saveKey=key('Сохранить',save,{kind:'primary',act:'save-studio'}),revertKey=key('Отбросить',revert),resetKey=key('Заводские',defaults)
- if(compact)root.append(twin,state,notice)
+ if(compact)root.append(twin,h('div',{class:'savebar'},state),notice)
  else root.append(h('div',{class:'lab studio'},twin,h('div',{class:'lab-work'},notice,tabs,body,h('div',{class:'sticky-save'},h('div',{class:'savebar'},state,resetKey,revertKey,saveKey)),plain('Архив прежних макетов',()=>app.go('legacy')))))
  status()
  if(!compact)render()
