@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "home_assistant": {
+    "enabled": false,
+    "url": "http://ha.local:8123",
+    "token_file": "/data/jarvis/ha.token",
+    "timeout_ms": 1500,
+    "max_entities": 24,
+    "entities": [
+      {
+        "id": "light.living_room",
+        "names": ["свет в комнате", "люстра"],
+        "actions": ["on", "off", "brightness"]
+      },
+      {
+        "id": "cover.living_room_curtains",
+        "names": ["шторы в комнате"],
+        "actions": ["on", "off"]
+      }
+    ]
+  },
+  "web": {
+    "enabled": false,
+    "timeout_ms": 6000,
+    "max_bytes": 1048576,
+    "max_chars": 8000
+  },
+  "notes": {
+    "enabled": false,
+    "path": "/data/jarvis/notes.db",
+    "max_items": 500
+  },
+  "servers": {
+    "enabled": false,
+    "status_url": "http://status.local:8080/status",
+    "restart_url": "",
+    "token_file": "/data/jarvis/status.token",
+    "timeout_ms": 2000,
+    "restart": ["restart_tts"]
+  },
+  "sounds": {
+    "enabled": false,
+    "duck_pct": 30,
+    "restore_delay_ms": 1200,
+    "bridge_url": ""
+  },
+  "briefing": {
+    "enabled": false,
+    "weather_url": "",
+    "timezone": "Europe/Moscow"
+  },
+  "mcp": {
+    "enabled": false,
+    "servers": [
+      {
+        "name": "example_srv",
+        "url": "http://mcp.local:9000/rpc",
+        "token_file": "/data/jarvis/mcp.token",
+        "allowed_tools": ["ping"],
+        "timeout_ms": 3000,
+        "max_bytes": 65536,
+        "max_depth": 1
+      }
+    ]
+  },
+  "pin": {
+    "mode": "panel",
+    "ttl_s": 90,
+    "attempts": 3,
+    "lock_s": 900
+  }
+}

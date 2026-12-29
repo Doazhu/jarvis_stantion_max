@@ -1,10 +1,13 @@
-import base64,copy,getpass,http.client,json,sys,time
+import base64,copy,getpass,http.client,json,re,sys,time
 
 ADDR='127.0.0.1:18181'
 RULES=[('стоп',0),('подумай, который сейчас час',1),('который сейчас час',2),('продолжи в spotify',3),('продолжи',4),('слышь, привет',5),
        ('повтори за мной доброе утро',6),('включи блютуз',7),('включи ютуб',8),('подскажи, как сварить суп',9),('какая температура в спальне',10),('кто такой диджей',11)]
 FLAGS=('guest','night','speech','greeting','pronunciation','macros')
 KEEP=7
+BANNED=re.compile(r'redmi|телефон|смартфон|phone\b',re.I)
+SPANS={'1h':120,'24h':144}
+WAITS=('Нужен новый роутер','Нужен новый агент Станции')
 
 class Panel:
     def __init__(self,addr=ADDR):
@@ -48,6 +51,13 @@ def size(x):
     try:return len(base64.b64decode((x or {}).get('data') or '',validate=True))
     except ValueError:return -1
 
+def series(v):
+    if isinstance(v,list):yield v
+    elif isinstance(v,dict):
+        for x in v.values():yield from series(x)
+
+def words(b):return sorted({m.group().lower() for m in BANNED.finditer(b.decode('utf-8','replace'))})
+
 def drawn(f):return size(f.get('screen'))==1200 and size(f.get('ring'))==72
 
 def main(argv):
@@ -63,22 +73,37 @@ def main(argv):
             j=json.loads(b);d=j.get('data');why=j.get('error','')
         ok=s==200 and (ct=='audio/wav' or d not in (None,{},''))
         return ok,'%d %dms %db %s'%(s,ms,len(b),why),d,b
-    ok,t,board,_=ask('board');board=board or {}
+    found=set()
+    def show(path):
+        ok,t,d,b=tell(p.get,path);found.update(words(b));return ok,t,d or {}
+    ok,t,board,b=ask('board');board=board or {};found.update(words(b))
     st,tts,nodes=board.get('station') or {},board.get('tts') or {},board.get('nodes') or []
     r.line('board',ok and board.get('online') is True and bool(nodes) and not board.get('nodes_error'),t+' nodes=%d %s'%(len(nodes),board.get('nodes_error') or ''))
     for x in nodes:
         sv=x.get('services') or []
         good=x.get('status') in ('online','degraded') and (bool(sv) or x.get('probe')=='http')
         r.line('node '+str(x.get('id')),good,'status=%s reason=%s %s'%(x.get('status'),x.get('reason') or '-',' '.join('%s=%s/%s'%(v.get('id'),v.get('pid'),v.get('health')) for v in sv)))
-        print('     empty: '+(', '.join(blank(x.get('metrics') or {})) or '-'))
+        m=x.get('metrics') or {}
+        if x.get('probe') in ('local','link'):r.line('cpu '+str(x.get('id')),m.get('cpu_pct') is not None,'cpu=%s rx=%s tx=%s'%tuple(m.get(k) for k in ('cpu_pct','net_rx_kib_s','net_tx_kib_s')))
+        print('     empty: '+(', '.join(blank(m)) or '-'))
     print('     station empty: '+(', '.join(blank(st)) or '-'))
     print('     tts voice=%s rtf=%s vosk_pid=%s'%tuple(tts.get(k) for k in ('voice','rtf','vosk_pid')))
-    ok,t,d,_=tell(p.get,'nodes');d=d or {}
+    ok,t,d=show('nodes')
     r.line('nodes',ok and [x.get('id') for x in d.get('nodes') or []]==[x.get('id') for x in nodes],t)
-    ok,t,d,_=tell(p.get,'display/config');d=d or {}
+    for k,n in SPANS.items():
+        ok,t,d=show('metrics?range='+k);rows=list(series({x:d.get(x) for x in ('nodes','services','tts')}))
+        local=[(d.get('nodes') or {}).get(x.get('id'),{}).get('online') or [None] for x in nodes if x.get('probe')=='local']
+        good=ok and d.get('range')==k and d.get('points')==n and bool(rows) and all(len(x)==n for x in rows) and set(d.get('nodes') or {})=={x.get('id') for x in nodes}
+        good=good and 0<d.get('memory_kib',0)<=256 and any(1 in x for x in local)
+        tts=(d.get('summary') or {}).get('tts') or {}
+        r.line('metrics '+k,good,t+' series=%d memory=%sKiB tts=%s fallback=%s'%(len(rows),d.get('memory_kib'),tts.get('count'),tts.get('fallback')))
+    ok,t,d=show('tools')
+    if any(x in t for x in WAITS):print('skip tools: '+t)
+    else:r.line('tools',ok and 'configured' in d and 'pin' in d,t+' configured=%s error=%s'%(d.get('configured'),d.get('error') or '-'))
+    ok,t,d=show('display/config')
     states=(d.get('capabilities') or {}).get('states') or []
     r.line('display config',ok and bool(states) and d.get('hardware_active') is False,t+' source=%s states=%d'%(d.get('source'),len(states)))
-    ok,t,d,_=tell(p.get,'display/frame');d=d or {}
+    ok,t,d=show('display/frame')
     r.line('display frame',ok and drawn(d) and d.get('hardware_active') is False,t+' screen=%d ring=%d'%(size(d.get('screen')),size(d.get('ring'))))
     got=[]
     for x in states:
@@ -86,6 +111,7 @@ def main(argv):
         good=ok and d.get('state')==x and d.get('hardware_active') is False and len(f)==1 and drawn(f[0]);got.append(good)
         if not good:r.line('preview '+x,False,t)
     r.line('preview states',bool(got) and all(got),'%d/%d'%(sum(got),len(states)))
+    r.line('words',not found,','.join(sorted(found)) or '-')
     m=st.get('meta') or {}
     r.line('oauth',bool(m.get('configured')) and m.get('ttl',0)>0,'ttl=%s refresh=%s'%(m.get('ttl'),m.get('refresh')))
     print('     piperHTTP=%s ca=%s testProfile=%s mic=%s'%tuple(st.get(k) for k in ('piperHTTP','ca','testProfile','mic')))

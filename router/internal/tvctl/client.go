@@ -18,7 +18,8 @@ import (
 	"time"
 )
 
-const path = "/data/local/jarvis-media/control-pipe.jar"
+var path = "/data/local/jarvis-media/control-pipe.jar"
+
 const expected = "65d40e9ced80b8af61a10f39863ac21d742a20043851f9c5af8047c1f4650f2d"
 const header = "JCTRL1 "
 const idle = 90 * time.Second
@@ -59,6 +60,9 @@ type session struct {
 func New() *Client { return &Client{newCmd: android, ttl: idle} }
 
 func android() (*exec.Cmd, error) {
+	if !filepath.IsAbs(path) || strings.Contains(path, "..") {
+		return nil, errors.New("invalid helper file")
+	}
 	// The JAR is accessible only in a root-owned, private directory. Do not
 	// execute arbitrary contents from a configuration value or from the request.
 	for _, name := range []string{filepath.Dir(path), path} {

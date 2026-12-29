@@ -28,7 +28,7 @@ const (
 	nodeAux       = "aux-server"
 	nodePanelPort = 18181
 	nodeCacheTTL  = 10 * time.Second
-	nodeBodyLimit = 16 << 10
+	nodeBodyLimit = 32 << 10
 	nodeMaxCount  = 1<<40 - 1
 	nodeMaxSmall  = 1<<31 - 1
 )
@@ -37,6 +37,7 @@ type nodeProbe struct {
 	Type      string `json:"type"`
 	URL       string `json:"url,omitempty"`
 	TimeoutMS int    `json:"timeout_ms,omitempty"`
+	Auth      string `json:"auth,omitempty"`
 }
 type nodeSpec struct {
 	ID        string    `json:"id"`
@@ -64,6 +65,8 @@ type nodeMetrics struct {
 	Load       *float64 `json:"load"`
 	DiskFree   *int64   `json:"disk_free_mib"`
 	DiskTotal  *int64   `json:"disk_total_mib"`
+	NetRX      *float64 `json:"net_rx_kib_s"`
+	NetTX      *float64 `json:"net_tx_kib_s"`
 }
 type nodeService struct {
 	ID      string `json:"id"`
@@ -97,6 +100,7 @@ var nodeLabelRx = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
 var nodePathRx = regexp.MustCompile(`^/[A-Za-z0-9._/-]{0,63}$`)
 var nodeHostRx = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+(local|lan|internal|ts\.net)$`)
 var nodeServiceRx = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,31}$`)
+var nodeTokenRx = regexp.MustCompile(`^[0-9a-fA-F]{64}\n?$`)
 var nodeSharedNet = netip.MustParsePrefix("100.64.0.0/10")
 var errNodeAddr = errors.New("адрес узла запрещён")
 
@@ -224,6 +228,9 @@ func checkProbe(p nodeProbe) (string, string) {
 		if p.TimeoutMS != 0 {
 			return "probe.timeout_ms", "допускается только для http"
 		}
+		if p.Auth != "" {
+			return "probe.auth", "допускается только для http"
+		}
 		return "", ""
 	}
 	if s := checkNodeURL(p.URL); s != "" {
@@ -231,6 +238,9 @@ func checkProbe(p nodeProbe) (string, string) {
 	}
 	if p.TimeoutMS < 300 || p.TimeoutMS > 3000 {
 		return "probe.timeout_ms", "от 300 до 3000"
+	}
+	if p.Auth != "" && p.Auth != "token" {
+		return "probe.auth", "поддерживается только token"
 	}
 	return "", ""
 }
@@ -338,6 +348,8 @@ func rawNodeMetrics(m object) nodeMetrics {
 		Load:      nodeFloat(m["load"], 0, nodeMaxCount),
 		DiskFree:  nodeCount[int64](m["disk"], 0, nodeMaxCount),
 		DiskTotal: nodeCount[int64](m["diskTotal"], 1, nodeMaxCount),
+		NetRX:     nodeFloat(m["rx"], 0, nodeMaxCount),
+		NetTX:     nodeFloat(m["tx"], 0, nodeMaxCount),
 	}
 	if x.RAMTotal != nil && x.RAMAvail != nil && *x.RAMTotal >= *x.RAMAvail {
 		x.RAMUsed = new(*x.RAMTotal - *x.RAMAvail)
@@ -437,9 +449,10 @@ type probeEntry struct {
 	view  nodeView
 }
 type prober struct {
-	mu    sync.Mutex
-	cache map[string]probeEntry
-	done  chan struct{}
+	mu     sync.Mutex
+	cache  map[string]probeEntry
+	done   chan struct{}
+	tokens string
 }
 
 func (p *prober) latest(cfg nodeConfig, wait time.Duration) map[string]nodeView {
@@ -517,7 +530,7 @@ func (p *prober) collect(cfg nodeConfig) map[string]nodeView {
 	views := make([]nodeView, len(due))
 	var wg sync.WaitGroup
 	for i, n := range due {
-		wg.Go(func() { views[i] = probeNode(n.Probe) })
+		wg.Go(func() { views[i] = p.probe(n) })
 	}
 	wg.Wait()
 	p.mu.Lock()
@@ -535,7 +548,7 @@ func (p *prober) collect(cfg nodeConfig) map[string]nodeView {
 	}
 	return out
 }
-func probeKey(n nodeSpec) string { return n.ID + "\x00" + n.Probe.URL }
+func probeKey(n nodeSpec) string { return n.ID + "\x00" + n.Probe.URL + "\x00" + n.Probe.Auth }
 func probeFailure(e error) nodeView {
 	v := nodeView{Status: "offline", Reason: "unreachable"}
 	var t net.Error
@@ -544,7 +557,27 @@ func probeFailure(e error) nodeView {
 	}
 	return v
 }
-func probeNode(p nodeProbe) nodeView {
+func readNodeToken(dir, id string) string {
+	if dir == "" {
+		return ""
+	}
+	b, e := safeRead(dir+"/"+id+".token", 65, 0600)
+	if e != nil || !nodeTokenRx.Match(b) {
+		return ""
+	}
+	return string(b[:64])
+}
+func (p *prober) probe(n nodeSpec) nodeView {
+	if n.Probe.Auth == "" {
+		return probeNode(n.Probe, "")
+	}
+	token := readNodeToken(p.tokens, n.ID)
+	if token == "" {
+		return nodeView{Status: "offline", Reason: "no_token"}
+	}
+	return probeNode(n.Probe, token)
+}
+func probeNode(p nodeProbe, token string) nodeView {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(p.TimeoutMS)*time.Millisecond)
 	defer cancel()
 	q, e := http.NewRequestWithContext(ctx, http.MethodGet, p.URL, nil)
@@ -552,6 +585,9 @@ func probeNode(p nodeProbe) nodeView {
 		return probeFailure(e)
 	}
 	q.Header.Set("Accept", "application/json")
+	if token != "" {
+		q.Header.Set("Authorization", "Bearer "+token)
+	}
 	start := time.Now()
 	r, e := nodeClient.Do(q)
 	if e != nil {
@@ -645,6 +681,8 @@ func remoteNodeMetrics(m object) nodeMetrics {
 		Load:      nodeFloat(m["load"], 0, nodeMaxCount),
 		DiskFree:  size("disk_free_mib"),
 		DiskTotal: size("disk_total_mib"),
+		NetRX:     nodeFloat(m["net_rx_kib_s"], 0, nodeMaxCount),
+		NetTX:     nodeFloat(m["net_tx_kib_s"], 0, nodeMaxCount),
 	}
 	if s, _ := m["temp_source"].(string); x.Temp != nil && (s == "soc" || s == "battery") {
 		x.TempSource = s

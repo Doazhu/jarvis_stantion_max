@@ -12,15 +12,18 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 )
 
+var routerSocket = jarDir + "/jarvis-control.sock"
 var unixClient = &http.Client{Transport: &http.Transport{Proxy: nil, MaxIdleConns: 1, IdleConnTimeout: 8 * time.Second, DisableCompression: true, DialContext: func(c context.Context, _, _ string) (net.Conn, error) {
 	var d net.Dialer
-	return d.DialContext(c, "unix", jarDir+"/jarvis-control.sock")
+	return d.DialContext(c, "unix", routerSocket)
 }}, Timeout: 4 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 type Private struct {
@@ -53,6 +56,10 @@ func init() {
 	}
 }
 
+func socketReady() bool {
+	i, e := os.Lstat(routerSocket)
+	return e == nil && i.Mode()&os.ModeSocket != 0 && owned(i) && i.Mode().Perm() == 0600
+}
 func private(op string, b []byte) (Private, error) {
 	var data Private
 	meth := "POST"
@@ -63,8 +70,7 @@ func private(op string, b []byte) (Private, error) {
 	default:
 		return data, errLimits
 	}
-	sock, err := os.Lstat(jarDir + "/jarvis-control.sock")
-	if err != nil || sock.Mode()&os.ModeSocket == 0 || !owned(sock) || sock.Mode().Perm() != 0600 {
+	if !socketReady() {
 		return data, errPerm
 	}
 	req, _ := http.NewRequest(meth, "http://control.internal/"+op, bytes.NewReader(b))
@@ -168,18 +174,50 @@ func (s *Store) applyFile(k string, before, full []byte) error {
 	}
 	return errLimits
 }
-func hashOK(file, want string) bool {
-	if len(want) != 64 {
-		return false
+func hashOK(file string, want ...string) bool {
+	got := digestChecked(file)
+	return len(got) == 64 && slices.Contains(want, got)
+}
+func bridgeFile() string { return qbDir + "/quasar-bridge" }
+func routerFile() string { return jarDir + "/jarvis-router" }
+func refused(title, path string, sums ...string) error {
+	switch {
+	case digestChecked(path) == "":
+		return errPerm
+	case !hashOK(path, sums...):
+		return userError(title + " другой сборки. Действие отменено, обновите агента Станции")
 	}
-	return digestChecked(file) == want
+	return userError(title + " не запущен или не перезапущен после замены. Действие отменено")
+}
+func bridgeProcess() (procEntry, error) {
+	p, ok := running("quasar-bridge", bridgeFile(), qbHash, previousBridge)
+	if !ok {
+		return p, refused("Мост", bridgeFile(), qbHash, previousBridge)
+	}
+	return p, nil
+}
+func routerProcess() (procEntry, error) {
+	p, ok := running("jarvis-router", routerFile(), approvedRouter, previousRouter)
+	if !ok {
+		return p, refused("Роутер", routerFile(), approvedRouter, previousRouter)
+	}
+	return p, nil
+}
+func (s *Store) validateEdit(data []byte) error {
+	if _, e := bridgeProcess(); e != nil {
+		return e
+	}
+	return s.validateLive(data)
 }
 func (s *Store) validateLive(data []byte) error {
 	if _, e := bridgeDoc(data); e != nil {
 		return e
 	}
-	if !privateDir(qbDir) || !hashOK(qbDir+"/quasar-bridge", qbHash) {
+	if !privateDir(qbDir) {
 		return errPerm
+	}
+	if !hashOK(bridgeFile(), qbHash, previousBridge) {
+		return refused("Мост", bridgeFile(), qbHash, previousBridge)
 	}
 	tmp := s.dir + "/.check-" + nonce()[:16] + ".json"
 	if e := atomicFile(tmp, data); e != nil {
@@ -188,7 +226,7 @@ func (s *Store) validateLive(data []byte) error {
 	defer os.Remove(tmp)
 	ctx, stop := context.WithTimeout(context.Background(), 6*time.Second)
 	defer stop()
-	c := exec.CommandContext(ctx, qbDir+"/quasar-bridge", "-config", tmp, "-check-config")
+	c := exec.CommandContext(ctx, bridgeFile(), "-config", tmp, "-check-config")
 	c.Dir = "/data/quasar-bridge"
 	c.Env = envStation()
 	if c.Run() != nil {
@@ -211,9 +249,9 @@ func until(d time.Duration, f func() bool) bool {
 func envStation() []string {
 	return []string{"LANG=C", "PATH=/system/bin:/vendor/bin:/system/xbin", "ANDROID_DATA=/data", "ANDROID_ROOT=/system", "ANDROID_ASSETS=/system/app", "ANDROID_STORAGE=/storage", "QUASAR_LLM_STREAM=1"}
 }
-func running(name, path, hash string) (procEntry, bool) {
+func running(name, path string, sums ...string) (procEntry, bool) {
 	p := oneProcess(name)
-	if p.pid <= 1 || !sameExe(p, path) || !hashOK(path, hash) {
+	if p.pid <= 1 || !sameExe(p, path) || !hashOK(path, sums...) {
 		return p, false
 	}
 	var a syscall.Stat_t
@@ -238,9 +276,9 @@ func (s *Store) hup(data []byte) error {
 	if e != nil {
 		return errInvalid
 	}
-	proc, ok := running("quasar-bridge", qbDir+"/quasar-bridge", qbHash)
-	if !ok {
-		return errConflict
+	proc, e := bridgeProcess()
+	if e != nil {
+		return e
 	}
 	if !bytes.Contains(cmdline(proc.pid), []byte(qbDir+"/config.test.json\x00")) {
 		return errConflict
@@ -249,7 +287,7 @@ func (s *Store) hup(data []byte) error {
 	if !ok {
 		return errConflict
 	}
-	if signalChecked(proc, qbDir+"/quasar-bridge", syscall.SIGHUP) != nil {
+	if signalChecked(proc, bridgeFile(), syscall.SIGHUP) != nil {
 		return errConflict
 	}
 	if !until(6*time.Second, func() bool {
@@ -276,9 +314,12 @@ func (s *Store) reloadNow() error {
 
 // Leave restart ownership to the verified local watcher. Never race a second process.
 func (s *Store) restartRouter() error {
-	p, ok := running("jarvis-router", jarDir+"/jarvis-router", approvedRouter)
-	if !ok || !goodDir(jarDir) {
-		return errConflict
+	p, e := routerProcess()
+	if e != nil {
+		return e
+	}
+	if !goodDir(jarDir) {
+		return errPerm
 	}
 	if !watchOK() {
 		return userError("Наблюдатель роутера не найден. Перезапуск отменён")
@@ -290,12 +331,12 @@ func (s *Store) restartRouter() error {
 	if _, e = s.backup("policy", "restart", d.Full); e != nil {
 		return e
 	}
-	if signalChecked(p, jarDir+"/jarvis-router", syscall.SIGTERM) != nil {
+	if signalChecked(p, routerFile(), syscall.SIGTERM) != nil {
 		return errConflict
 	}
 	if !until(38*time.Second, func() bool {
 		q := oneProcess("jarvis-router")
-		if q.pid == p.pid || q.pid < 2 || !sameExe(q, jarDir+"/jarvis-router") || get(8090, "/healthz", nil) != 200 {
+		if q.pid == p.pid || q.pid < 2 || !sameExe(q, routerFile()) || get(8090, "/healthz", nil) != 200 {
 			return false
 		}
 		a, e := private("meta", nil)
@@ -305,7 +346,14 @@ func (s *Store) restartRouter() error {
 	}
 	return nil
 }
+func onlyPiper() bool {
+	found, e := filepath.Glob(home + "/.jarvis-piper*/control.py")
+	return e == nil && len(found) == 1 && found[0] == piperDir+"/control.py"
+}
 func piperRestart(dir string) error {
+	if !onlyPiper() {
+		return userError("Каталог Piper не найден, не тот или их несколько. Перезапуск отменён")
+	}
 	if !privateDir(piperDir) || !privateDir(home+"/.ssh") || !hashOK(dir+"/../piper-reload.py", reloadPyHash) {
 		return errPerm
 	}
@@ -341,9 +389,8 @@ func (n *Node) spotify(q Request) Reply {
 	if !ok || spotifyAction(text) == 0 {
 		return outcome(errLimits)
 	}
-	proc, ready := running("jarvis-router", jarDir+"/jarvis-router", approvedRouter)
-	if !ready || proc.pid == 0 {
-		return outcome(errConflict)
+	if _, e := routerProcess(); e != nil {
+		return outcome(e)
 	}
 	data := packed(object{"messages": []object{{"role": "system", "content": "JARVIS_LOCAL_EXEC"}, {"role": "user", "content": text}}, "stream": false})
 	c := &http.Client{Timeout: 9 * time.Second, Transport: localClient.Transport, CheckRedirect: localClient.CheckRedirect}

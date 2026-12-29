@@ -19,7 +19,7 @@ const nodeTestURL = "http://edge-02.local:9180/healthz"
 
 func nodeTestConfig(url string, ms int) nodeConfig {
 	c := defaultNodes()
-	c.Nodes = append(c.Nodes, nodeSpec{"edge-02", "edge-02", "Доп. сервер 02", nodeAux, []string{"tts"}, "edge-02.local", nodeProbe{"http", url, ms}})
+	c.Nodes = append(c.Nodes, nodeSpec{"edge-02", "edge-02", "Доп. сервер 02", nodeAux, []string{"tts"}, "edge-02.local", nodeProbe{Type: "http", URL: url, TimeoutMS: ms}})
 	return c
 }
 func nodeTestServer(t *testing.T, h http.HandlerFunc) string {
@@ -133,7 +133,7 @@ func TestNodeProbeURL(t *testing.T) {
 		"http://10." + "0.0.1:1/a":                    true,
 		"http://172." + "16.0.1:1/a":                  true,
 		"http://192." + "168.0.1:65535/a":             true,
-		"http://100.64.0.1:1/a":                       true,
+		"http://100." + "64.0.1:1/a":                  true,
 		"http://[fd00::1]:1/a":                        true,
 		"http://[::ffff:10." + "0.0.1]:1/a":           true,
 		"":                                            false,

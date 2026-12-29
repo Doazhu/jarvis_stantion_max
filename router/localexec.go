@@ -1,11 +1,13 @@
 package main
 
 import (
-	"fmt"
+	"bytes"
 	"net"
 	"net/http"
-	"os/exec"
+	"os"
+	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -73,47 +75,92 @@ func mediaDaemon(cmd string) bool {
 	return n > 0
 }
 
-func spotifyPIDs() []int {
-	out, err := exec.Command("sh", "-c", "pgrep -x librespot 2>/dev/null").Output()
-	if err != nil || strings.TrimSpace(string(out)) == "" {
+var procDir = "/proc"
+
+type process struct {
+	pid, parent int
+	name        string
+	state       byte
+}
+
+func processes() []process {
+	entries, err := os.ReadDir(procDir)
+	if err != nil {
 		return nil
 	}
-	var pids []int
-	for _, line := range strings.Fields(string(out)) {
-		var pid int
-		if _, err := fmt.Sscanf(line, "%d", &pid); err == nil {
-			pids = append(pids, pid)
+	var list []process
+	for _, entry := range entries {
+		pid, err := strconv.Atoi(entry.Name())
+		if err != nil || pid < 2 {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(procDir, entry.Name(), "stat"))
+		if err != nil {
+			continue
+		}
+		left, right := bytes.IndexByte(b, '('), bytes.LastIndexByte(b, ')')
+		if left < 0 || right < left {
+			continue
+		}
+		fields := strings.Fields(string(b[right+1:]))
+		if len(fields) < 2 {
+			continue
+		}
+		parent, err := strconv.Atoi(fields[1])
+		if err != nil {
+			continue
+		}
+		list = append(list, process{pid, parent, string(b[left+1 : right]), fields[0][0]})
+	}
+	return list
+}
+
+func spotifyProcesses() []process {
+	var list []process
+	for _, p := range processes() {
+		if p.name == "librespot" {
+			list = append(list, p)
 		}
 	}
-	return pids
+	return list
 }
 
 func librespotAlive() bool {
-	return spotifyPIDs() != nil
+	return len(spotifyProcesses()) > 0
 }
 
 func spotifyState() string {
-	if !librespotAlive() {
+	list := spotifyProcesses()
+	if len(list) == 0 {
 		return "not_running"
 	}
-	for _, pid := range spotifyPIDs() {
-		out, err := exec.Command("sh", "-c", fmt.Sprintf("grep -m1 State /proc/%d/status 2>/dev/null", pid)).Output()
-		if err == nil && strings.Contains(string(out), "T (stopped)") {
+	for _, p := range list {
+		if p.state == 'T' {
 			return "paused"
 		}
 	}
 	return "playing"
 }
 
-func signalSpotify(sig syscall.Signal) {
-	for _, pid := range spotifyPIDs() {
-		syscall.Kill(pid, sig)
-		children, _ := exec.Command("sh", "-c", fmt.Sprintf("pgrep -P %d 2>/dev/null", pid)).Output()
-		for _, line := range strings.Fields(string(children)) {
-			var cpid int
-			if _, err := fmt.Sscanf(line, "%d", &cpid); err == nil {
-				syscall.Kill(cpid, sig)
+func spotifyTargets() []int {
+	list := processes()
+	var pids []int
+	for _, p := range list {
+		if p.name != "librespot" {
+			continue
+		}
+		pids = append(pids, p.pid)
+		for _, child := range list {
+			if child.parent == p.pid && child.name != "librespot" {
+				pids = append(pids, child.pid)
 			}
 		}
+	}
+	return pids
+}
+
+func signalSpotify(sig syscall.Signal) {
+	for _, pid := range spotifyTargets() {
+		syscall.Kill(pid, sig)
 	}
 }
