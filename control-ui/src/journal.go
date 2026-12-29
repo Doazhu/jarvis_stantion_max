@@ -35,6 +35,7 @@ type Metric struct {
 }
 type playback struct {
 	Broken *bool `json:"interruption_spotted,omitempty"`
+	Lead   *int  `json:"player_start_after_first_chunk,omitempty"`
 	Lag    *int  `json:"player_start_after_last_chunk,omitempty"`
 }
 type period struct {
@@ -156,16 +157,20 @@ func playbackLine(line []byte) (string, playback, bool) {
 	var v struct {
 		Request string
 		Broken  *bool    `json:"interruption_spotted"`
+		Lead    *float64 `json:"player_start_after_first_chunk"`
 		Lag     *float64 `json:"player_start_after_last_chunk"`
 	}
 	if len(line) > 2400 || !bytes.Contains(line, []byte(`"msg":"native_playback_status"`)) || json.Unmarshal(line, &v) != nil || v.Request == "" {
 		return "", playback{}, false
 	}
-	return v.Request, playback{v.Broken, within(v.Lag, -3600000)}, true
+	return v.Request, playback{v.Broken, within(v.Lead, -3600000), within(v.Lag, -3600000)}, true
 }
 func (p playback) join(q playback) playback {
 	if q.Broken != nil && (p.Broken == nil || *q.Broken) {
 		p.Broken = q.Broken
+	}
+	if q.Lead != nil {
+		p.Lead = q.Lead
 	}
 	if q.Lag != nil {
 		p.Lag = q.Lag

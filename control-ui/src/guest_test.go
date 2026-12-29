@@ -223,7 +223,7 @@ func TestSpeechDetails(t *testing.T) {
 	}
 	addLog(t, bridgeLog(), speech("00000001", `,"chunks":2`)+
 		status("00000001", `,"playback_reported":true`)+
-		status("00000002", `,"interruption_spotted":true,"player_start_after_last_chunk":-7850`)+
+		status("00000002", `,"interruption_spotted":true,"player_start_after_first_chunk":150,"player_start_after_last_chunk":-7850`)+
 		speech("00000002", `,"chunks":64,"segments":3,"first_audio_ms":1430.5,"underruns":0,"played_ms":9100,"end":"cancelled"`)+
 		status("00000002", `,"interruption_spotted":false`)+
 		speech("00000003", `,"chunks":5,"first_audio_ms":null,"underruns":2,"played_ms":0,"end":"private-test"`)+
@@ -235,12 +235,12 @@ func TestSpeechDetails(t *testing.T) {
 	var v struct{ Events []json.RawMessage }
 	mustOK(t, json.Unmarshal(r.Data, &v))
 	expect(t, r.OK && len(v.Events) == 4 && !bytes.Contains(r.Data, []byte("private-test")) && !bytes.Contains(r.Data, []byte("0000000")))
-	keys := []string{"first_audio_ms", "underruns", "played_ms", "end", "interruption_spotted", "player_start_after_last_chunk"}
+	keys := []string{"first_audio_ms", "underruns", "played_ms", "end", "interruption_spotted", "player_start_after_first_chunk", "player_start_after_last_chunk"}
 	for i, want := range []string{
-		"[null,null,null,null,null,null]",
-		`[1430,0,9100,"cancelled",true,-7850]`,
-		"[null,2,0,null,null,null]",
-		`[null,null,null,"cut",null,null]`,
+		"[null,null,null,null,null,null,null]",
+		`[1430,0,9100,"cancelled",true,150,-7850]`,
+		"[null,2,0,null,null,null,null]",
+		`[null,null,null,"cut",null,null,null]`,
 	} {
 		var row map[string]any
 		mustOK(t, json.Unmarshal(v.Events[i], &row))
