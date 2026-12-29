@@ -95,15 +95,79 @@ func TestGuestLeavesOldBridge(t *testing.T) {
 		expect(t, k == "options")
 		return nil
 	}
-	for _, v := range []any{nil, object{"enabled": false}, object{"enabled": false, "guest_mode": true}} {
+	for _, v := range []any{nil, json.RawMessage("null")} {
 		before := followups(t, n, v)
 		for _, mode := range []string{"guest", "normal"} {
 			r := pressMode(t, n, mode)
 			now, e := os.ReadFile(n.store.files["rules"])
 			mustOK(t, e)
-			expect(t, r.OK && bytes.Equal(before, now))
+			expect(t, r.OK && bytes.Equal(before, now) && !bytes.Contains(r.Data, []byte("notice")))
 		}
 	}
+}
+func TestGuestWithFollowupsOff(t *testing.T) {
+	const on, off = `{"enabled":false,"guest_mode":true}`, `{"enabled":false,"guest_mode":false}`
+	n := envTest(t)
+	check, apply := n.store.validator, n.store.apply
+	step := func(mode, bridge string, warned bool) {
+		t.Helper()
+		r := pressMode(t, n, mode)
+		d, e := n.store.read("options")
+		mustOK(t, e)
+		if !r.OK || bridgeGuest(t, n) != bridge || guestOn(d.Full) != (mode == "guest") || bytes.Contains(r.Data, []byte("Мост не переключён")) != warned {
+			t.Fatalf("%s: мост=%s %s %s", mode, bridgeGuest(t, n), r.Data, r.Error)
+		}
+	}
+	followups(t, n, object{"enabled": false})
+	step("guest", on, false)
+	step("normal", off, false)
+	n.store.validator = func([]byte) error { return userError("Мост не запущен") }
+	step("guest", off, true)
+	step("guest", off, true)
+	list, e := n.store.snapshots()
+	mustOK(t, e)
+	count := map[string]int{}
+	for _, v := range list {
+		count[v.Key]++
+	}
+	expect(t, count["rules"] == 2 && count["options"] == 3)
+	n.store.validator = check
+	step("guest", on, false)
+	n.store.apply = func(k string, a, b []byte) error {
+		if k == "rules" {
+			return errConflict
+		}
+		return apply(k, a, b)
+	}
+	step("night", on, true)
+	n.store.apply = apply
+	step("night", off, false)
+
+	broken := []byte("{")
+	mustOK(t, atomicFile(n.store.files["rules"], broken))
+	r := pressMode(t, n, "guest")
+	now, e := os.ReadFile(n.store.files["rules"])
+	mustOK(t, e)
+	expect(t, r.OK && bytes.Equal(now, broken) && bytes.Contains(r.Data, []byte("Мост не переключён")))
+	mustOK(t, os.Remove(n.store.files["rules"]))
+	r = pressMode(t, n, "normal")
+	expect(t, r.OK && bytes.Contains(r.Data, []byte("Мост не переключён")))
+
+	before := followups(t, n, object{"enabled": false})
+	moved := false
+	n.store.apply = func(k string, _, full []byte) error {
+		moved = moved || k == "rules" && bridgeGuest(t, n) == on
+		if k == "options" && guestOn(full) {
+			return errConflict
+		}
+		return nil
+	}
+	r = pressMode(t, n, "guest")
+	d, e := n.store.read("options")
+	mustOK(t, e)
+	now, e = os.ReadFile(n.store.files["rules"])
+	mustOK(t, e)
+	expect(t, moved && !r.OK && !guestOn(d.Full) && bytes.Equal(before, now))
 }
 func TestGuestRefusedTogether(t *testing.T) {
 	n := envTest(t)

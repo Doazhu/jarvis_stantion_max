@@ -222,27 +222,27 @@ func guestOn(b []byte) bool {
 	v, e := options.Parse(b, options.All)
 	return e == nil && v.Guest.Enabled
 }
-func followGuest(bridge []byte, guest bool) ([]byte, error) {
+func followGuest(bridge []byte, guest bool) ([]byte, bool, error) {
 	var m, f rawMap
 	var v struct {
 		Enabled bool `json:"enabled"`
 		Guest   bool `json:"guest_mode"`
 	}
 	if json.Unmarshal(bridge, &m) != nil || m == nil {
-		return nil, errInvalid
+		return nil, false, errInvalid
 	}
 	if len(m["voice_followups"]) == 0 {
-		return nil, nil
+		return nil, false, nil
 	}
 	if json.Unmarshal(m["voice_followups"], &v) != nil || json.Unmarshal(m["voice_followups"], &f) != nil {
-		return nil, errInvalid
+		return nil, false, errInvalid
 	}
-	if !v.Enabled || v.Guest == guest {
-		return nil, nil
+	if f == nil || v.Guest == guest {
+		return nil, v.Enabled, nil
 	}
 	f["guest_mode"] = packed(guest)
 	m["voice_followups"] = packed(f)
-	return packed(m), nil
+	return packed(m), v.Enabled, nil
 }
 func packed(v any) []byte { b, _ := json.MarshalIndent(v, "", "  "); return append(b, '\n') }
 func merge(m rawMap, v any) {
@@ -254,14 +254,21 @@ func merge(m rawMap, v any) {
 }
 func patch(k string, old, input []byte) ([]byte, error) {
 	if !jsonValid(input) {
-		return nil, errInvalid
+		return nil, errData
 	}
 	if strings.HasPrefix(k, "persona-") && resourceName(k) {
 		var v string
-		if !strict(input, &v) || !safeText(v) || len(strings.TrimSpace(v)) < 1 || len(v) > 65535 {
+		if !strict(input, &v) {
+			return nil, errData
+		}
+		if !safeText(v) || len(strings.TrimSpace(v)) < 1 || len(v) > 65535 {
 			return nil, userError("Проверьте размер промпта и отсутствие приватных данных")
 		}
 		return []byte(v), nil
+	}
+	var fields, m rawMap
+	if json.Unmarshal(input, &fields) != nil || fields == nil {
+		return nil, errData
 	}
 	if k == "nodes" {
 		v, e := parseNodes(input)
@@ -270,7 +277,6 @@ func patch(k string, old, input []byte) ([]byte, error) {
 		}
 		return packed(v), nil
 	}
-	var m rawMap
 	if json.Unmarshal(old, &m) != nil || m == nil {
 		return nil, errInvalid
 	}
@@ -293,25 +299,34 @@ func patch(k string, old, input []byte) ([]byte, error) {
 			Profanity string `json:"profanity"`
 		}
 		if !requireExact(input, &v) || !validLanguage(v.Profanity) {
-			return nil, errInvalid
+			return nil, errData
 		}
 		merge(m, v)
 	case "policy":
 		var v Policy
-		if !requireExact(input, &v) || !validPolicy(v) {
+		if !requireExact(input, &v) {
+			return nil, errData
+		}
+		if !validPolicy(v) {
 			return nil, userError("Проверьте бюджет времени, режим рассуждения и длительность зеркала")
 		}
 		merge(m, v)
 	case "voice":
 		var v Voice
-		if !requireExact(input, &v) || !validVoice(v) {
+		if !requireExact(input, &v) {
+			return nil, errData
+		}
+		if !validVoice(v) {
 			return nil, userError("Неизвестный голос или неверный диапазон настроек")
 		}
 		merge(m, v)
 	case "external":
 		var v Ext
 		var f rawMap
-		if !requireExact(input, &v) || !validExternal(v) || json.Unmarshal(m["external_tts"], &f) != nil || f == nil {
+		if !requireExact(input, &v) {
+			return nil, errData
+		}
+		if !validExternal(v) || json.Unmarshal(m["external_tts"], &f) != nil || f == nil {
 			return nil, userError("Неверные лимиты синтеза")
 		}
 		merge(f, v)
@@ -319,8 +334,11 @@ func patch(k string, old, input []byte) ([]byte, error) {
 	case "rules":
 		var v Rules
 		cfg, e := bridgeDoc(old)
-		if e != nil || !requireExact(input, &v) || len(v.Items) != 12 {
+		if e != nil {
 			return nil, errInvalid
+		}
+		if !requireExact(input, &v) || len(v.Items) != 12 {
+			return nil, errData
 		}
 		var f rawMap
 		var rows []rawMap
@@ -337,7 +355,7 @@ func patch(k string, old, input []byte) ([]byte, error) {
 					return nil, userError("Защищённое правило")
 				}
 				if len(r.Regex) > 6000 || r.Regex == "" || !safeText(r.Regex) {
-					return nil, errInvalid
+					return nil, errData
 				}
 				if _, e := regexp.Compile("(?i)" + r.Regex); e != nil {
 					return nil, userError("Ошибка регулярного выражения в правиле " + strconv.Itoa(i))

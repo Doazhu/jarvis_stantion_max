@@ -215,8 +215,11 @@ func (s *Store) backup(k, why string, b []byte) (snapshot, error) {
 	return snap, syncDir(s.dir)
 }
 func (s *Store) past(k, id string) ([]byte, error) {
-	if !snapID.MatchString(id) || s.files[k] == "" {
+	if s.files[k] == "" {
 		return nil, errLimits
+	}
+	if !snapID.MatchString(id) {
+		return nil, errSnap
 	}
 	all, e := s.snapshots()
 	if e != nil {
@@ -231,7 +234,7 @@ func (s *Store) past(k, id string) ([]byte, error) {
 			return b, nil
 		}
 	}
-	return nil, userError("Снимок уже недоступен")
+	return nil, errSnap
 }
 func (s *Store) read(k string) (document, error) {
 	if !resourceName(k) || s.files[k] == "" {
@@ -270,7 +273,7 @@ func (s *Store) commit(k string, expected string, input json.RawMessage, why str
 	if why == "restore" {
 		var id string
 		if !strict(input, &id) {
-			return empty, errInvalid
+			return empty, errData
 		}
 		saved, e := s.past(k, id)
 		if e != nil {
@@ -353,6 +356,9 @@ func (s *Store) commit(k string, expected string, input json.RawMessage, why str
 		if e = s.turnGuest(turn); e != nil {
 			return empty, e
 		}
+		if turn != nil {
+			old.Notice = turn.notice()
+		}
 		return old, nil
 	}
 	if k == "display" && hasPanel(full) {
@@ -376,7 +382,7 @@ func (s *Store) commit(k string, expected string, input json.RawMessage, why str
 			return empty, e
 		}
 		if e = s.swap(k, old.Full, full); e != nil {
-			if turn != nil && s.swap("rules", turn.next, turn.old) != nil {
+			if turn != nil && !turn.failed && s.swap("rules", turn.next, turn.old) != nil {
 				return empty, userError("Гостевой режим моста не возвращён. Проверьте мост и последний снимок")
 			}
 			return empty, e
@@ -391,6 +397,9 @@ func (s *Store) commit(k string, expected string, input json.RawMessage, why str
 	}
 	if k == "language" && !bytes.Equal(after.Public, candidate) {
 		return empty, userError("Память обновилась одновременно. Перечитайте настройки")
+	}
+	if turn != nil {
+		after.Notice = turn.notice()
 	}
 	return after, nil
 }
@@ -413,31 +422,54 @@ func (s *Store) swap(k string, old, full []byte) error {
 	return nil
 }
 
-type guestTurn struct{ old, next []byte }
+type guestTurn struct {
+	old, next      []byte
+	strict, failed bool
+}
 
-func (s *Store) guestPlan(guest bool) (*guestTurn, error) {
-	d, e := s.read("rules")
-	if e != nil {
-		return nil, e
+func (t *guestTurn) notice() string {
+	if !t.failed {
+		return ""
 	}
-	next, e := followGuest(d.Full, guest)
-	if e != nil || next == nil {
-		return nil, e
+	return "Режим изменён только в роутере. Мост не переключён: он остановлен, другой сборки или не подтвердил изменение. Когда мост заработает, выберите режим ещё раз"
+}
+func (s *Store) guestPlan(guest bool) (*guestTurn, error) {
+	old, e := safeRead(s.files["rules"], maxInput, 0600)
+	if e != nil {
+		return &guestTurn{failed: true}, nil
+	}
+	next, enabled, e := followGuest(old, guest)
+	if e != nil {
+		return &guestTurn{failed: true}, nil
+	}
+	if next == nil {
+		return nil, nil
 	}
 	if e = s.validator(next); e != nil {
-		return nil, e
+		if enabled {
+			return nil, e
+		}
+		return &guestTurn{failed: true}, nil
 	}
-	return &guestTurn{d.Full, next}, nil
+	return &guestTurn{old: old, next: next, strict: enabled}, nil
 }
 func (s *Store) turnGuest(t *guestTurn) error {
-	if t == nil {
+	if t == nil || t.failed {
 		return nil
 	}
+	e := s.sendGuest(t)
+	if e != nil && !t.strict {
+		t.failed = true
+		return nil
+	}
+	return e
+}
+func (s *Store) sendGuest(t *guestTurn) error {
 	if _, e := s.backup("rules", "mode", t.old); e != nil {
 		return e
 	}
-	d, e := s.read("rules")
-	if e != nil || !bytes.Equal(d.Full, t.old) {
+	now, e := safeRead(s.files["rules"], maxInput, 0600)
+	if e != nil || !bytes.Equal(now, t.old) {
 		return errConflict
 	}
 	return s.swap("rules", t.old, t.next)
@@ -458,7 +490,7 @@ func (n *Node) manage(q Request) Reply {
 	case "diff":
 		var id string
 		if !strict(q.Data, &id) {
-			return outcome(errInvalid)
+			return outcome(errData)
 		}
 		raw, x := n.store.past(k, id)
 		if x != nil {
@@ -560,7 +592,7 @@ func (n *Node) mode(q Request) Reply {
 	if k == "rules" {
 		var v bool
 		if !strict(q.Data, &v) {
-			return outcome(errInvalid)
+			return outcome(errData)
 		}
 		m["eco"], _ = json.Marshal(v)
 	} else {

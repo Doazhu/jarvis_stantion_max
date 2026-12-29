@@ -47,6 +47,8 @@ var (
 )
 var packagedPlayer = ""
 var errInvalid = errors.New("недопустимые данные")
+var errData = errors.New("Неверный формат данных. Проверьте тип и список полей")
+var errSnap = userError("Снимок не найден")
 var errPerm = errors.New("Проверьте владельца, имя и права файла")
 var errConflict = errors.New("Файл уже изменился. Обновите данные перед сохранением")
 var errUnavailable = errors.New("Станция недоступна. Проверьте защищённое соединение")
@@ -95,7 +97,7 @@ func outcome(e error) Reply {
 		return fail("Не удалось безопасно прочитать или записать файл")
 	}
 	var v userError
-	if errors.As(e, &v) || e == errInvalid || e == errPerm || e == errConflict || e == errUnavailable || e == errLimits || e == errBusy {
+	if errors.As(e, &v) || e == errInvalid || e == errData || e == errPerm || e == errConflict || e == errUnavailable || e == errLimits || e == errBusy {
 		return fail(e.Error())
 	}
 	return fail("Проверка операции не прошла")

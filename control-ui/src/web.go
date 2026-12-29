@@ -280,6 +280,13 @@ func (a *web) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reject(w, 429, "Уже идёт проверка")
 			return
 		}
+		a.mu.Lock()
+		wait := time.Now().Before(a.cooldown)
+		a.mu.Unlock()
+		if wait {
+			reject(w, 429, "Много попыток. Подождите минуту")
+			return
+		}
 		calc, e := derive(x.Password, pass[:24])
 		good := e == nil && subtle.ConstantTimeCompare(calc, pass[24:]) == 1
 		clear(calc)
@@ -324,6 +331,15 @@ func (a *web) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	a.answer(w, r, q)
 }
+func failCode(text string, other int) int {
+	switch text {
+	case errData.Error(), errNodes.Error(), errPanel.Error():
+		return 400
+	case errConflict.Error():
+		return 409
+	}
+	return other
+}
 func (a *web) answer(w http.ResponseWriter, r *http.Request, list ...Request) {
 	select {
 	case a.slots <- struct{}{}:
@@ -338,17 +354,13 @@ func (a *web) answer(w http.ResponseWriter, r *http.Request, list ...Request) {
 	q := list[len(list)-1]
 	for _, first := range list[:len(list)-1] {
 		if v := a.call(first); !v.OK {
-			code := 503
-			if v.Error == errConflict.Error() {
-				code = 409
-			}
-			reject(w, code, v.Error)
+			reject(w, failCode(v.Error, 503), v.Error)
 			return
 		}
 	}
 	v := a.call(q)
 	if !v.OK {
-		reject(w, 409, v.Error)
+		reject(w, failCode(v.Error, 409), v.Error)
 		return
 	}
 	if q.Op == "wav" && len(v.Audio) > 0 {
