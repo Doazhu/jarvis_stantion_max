@@ -171,6 +171,15 @@ func (a *App) panelMux() http.Handler {
 		_ = json.NewEncoder(w).Encode(a.meta())
 	}
 	mux.HandleFunc("GET /meta", func(w http.ResponseWriter, r *http.Request) { reply(w, true) })
+	mux.HandleFunc("GET /tools", func(w http.ResponseWriter, r *http.Request) {
+		raw, err := json.Marshal(a.tools.Status(r.Context()))
+		if err != nil || len(raw) > 32<<10 {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(raw)
+	})
 	mux.HandleFunc("POST /reload", func(w http.ResponseWriter, r *http.Request) { reply(w, a.policyUpdate()) })
 	mux.HandleFunc("POST /refresh", func(w http.ResponseWriter, r *http.Request) {
 		s := a.persona
@@ -181,6 +190,7 @@ func (a *App) panelMux() http.Handler {
 			_, e := a.settings.Load()
 			ok = ok && e == nil
 		}
+		a.tools.Reload()
 		reply(w, ok)
 	})
 	mux.HandleFunc("POST /state", func(w http.ResponseWriter, r *http.Request) {

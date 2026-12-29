@@ -16,6 +16,7 @@ import (
 
 	"jarvis-router/internal/options"
 	"jarvis-router/internal/providers"
+	"jarvis-router/internal/tools"
 )
 
 const stationDir = "/data/jarvis"
@@ -51,6 +52,7 @@ type App struct {
 	persona    *personaStore
 	metrics    *Metrics
 	client     chatProvider
+	tools      *tools.Runtime
 	started    time.Time
 }
 
@@ -166,6 +168,8 @@ func main() {
 		app.settings = options.New(options.Dir, scope)
 		_, _ = app.settings.Load() // prime the last good policy before the first turn
 	}
+	app.tools = tools.Load(filepath.Join(cfg.DataDir, "tools.json"))
+	defer app.tools.Close()
 	app.privateControl()
 	srv := &http.Server{Addr: cfg.Listen, Handler: app.mux(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 8 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 64 << 10, WriteTimeout: 52 * time.Second, ErrorLog: log.New(io.Discard, "", 0)}
 	log.Printf("jarvis-router persona_disk=%t providers_ready=%t primary=%s think=%s voice_budget_ms=%d", loaded, app.client != nil, cfg.PrimaryModel, cfg.ThinkModel, cfg.VoiceBudgetMS)
