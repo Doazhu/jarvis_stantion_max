@@ -4,11 +4,16 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::thread::sleep;
 
+pub(super) fn publish_port(server: &TcpListener) -> io::Result<()> {
+    fs::write("run/port.tmp", server.local_addr()?.port().to_string())?;
+    fs::rename("run/port.tmp", "run/port")
+}
+
 #[test]
 fn daemon_fixture() {
-    let Ok(port) = std::env::var("TTS_RS_TEST_PORT") else {
+    if std::env::var_os("TTS_RS_TEST_DAEMON").is_none() {
         return;
-    };
+    }
     let c = serde_json::from_value(json!({
         "voice":"puriso","models":{},"port":18095,"threads":1,"max_chars":320,
         "sentence_silence_ms":140,"keep_leading_ms":25,"max_audio_s":12,
@@ -22,7 +27,7 @@ fn daemon_fixture() {
         .arg("-I")
         .arg("-B")
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/api/fixture.py"));
-    listen(c, port.parse().unwrap(), worker, |_| "proc/status".into()).unwrap();
+    listen(c, 0, worker, |_| "proc/status".into()).unwrap();
 }
 
 fn until(mut done: impl FnMut() -> bool, timeout: Duration) {
@@ -58,13 +63,9 @@ impl Daemon {
         )
         .unwrap();
         fs::write(dir.join("run/ids.json.tmp"), "partial").unwrap();
-        let addr = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-            .unwrap()
-            .local_addr()
-            .unwrap();
         let child = Command::new(std::env::current_exe().unwrap())
             .current_dir(&dir)
-            .env("TTS_RS_TEST_PORT", addr.port().to_string())
+            .env("TTS_RS_TEST_DAEMON", "1")
             .args([
                 "--exact",
                 "api::lifecycle::daemon_fixture",
@@ -74,14 +75,23 @@ impl Daemon {
             .stdout(File::create(dir.join("events")).unwrap())
             .spawn()
             .unwrap();
-        let mut d = Self { child, dir, addr };
+        let mut d = Self {
+            child,
+            dir,
+            addr: (Ipv4Addr::LOCALHOST, 0).into(),
+        };
+        let port_file = d.dir.join("run/port");
         until(
             || {
                 assert!(d.child.try_wait().unwrap().is_none());
-                d.dir.join("run/ids.json").is_file()
+                port_file.is_file() && d.dir.join("run/ids.json").is_file()
             },
             Duration::from_secs(5),
         );
+        let port = fs::read_to_string(port_file).unwrap().parse().unwrap();
+        assert_ne!(port, 0);
+        assert!(!d.dir.join("run/port.tmp").exists());
+        d.addr.set_port(port);
         let ids: Value =
             serde_json::from_slice(&fs::read(d.dir.join("run/ids.json")).unwrap()).unwrap();
         assert_eq!(ids["http"], d.child.id());
