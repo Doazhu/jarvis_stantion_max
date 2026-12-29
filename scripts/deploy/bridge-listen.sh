@@ -22,7 +22,7 @@ prepare_one() {
   idx=$2
   check_path "$cfg"
   [ -f "$cfg" ] && [ ! -L "$cfg" ] || die "not a regular file: $cfg"
-  lc=$(grep -c 'listen' "$cfg" 2>/dev/null || :)
+  lc=$(grep -c '"listen"' "$cfg" 2>/dev/null || :)
   [ "$lc" = 1 ] || die "listen occurrences not 1: $cfg"
   c1=$(grep -c '^  "listen": "[^"]*:8443",$' "$cfg" 2>/dev/null || :)
   c2=$(grep -c '^  "listen": "[^"]*:8443"$' "$cfg" 2>/dev/null || :)
@@ -136,7 +136,7 @@ if [ "$cmd" = check ]; then
   for f in "$@"; do
     check_path "$f"
     [ -f "$f" ] && [ ! -L "$f" ] || die "not a regular file: $f"
-    lc=$(grep -c 'listen' "$f" 2>/dev/null || :)
+    lc=$(grep -c '"listen"' "$f" 2>/dev/null || :)
     [ "$lc" = 1 ] || die "listen occurrences not 1: $f"
     v=$(sed -n 's|.*"listen": "\([^"]*\)".*|\1|p' "$f")
     [ -n "$v" ] || die "cannot read listen value: $f"
