@@ -214,7 +214,7 @@ func (l *Link) Call(q Request) Reply {
 	c.SetDeadline(time.Time{})
 	return r
 }
-func stationLoop(ctx context.Context, cfg *tls.Config, fn Invoke) {
+func stationLoop(ctx context.Context, cfg *tls.Config, fn Invoke, disconnected func()) {
 	pause := time.Second
 	for ctx.Err() == nil {
 		d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 4 * time.Second}, Config: cfg}
@@ -240,6 +240,7 @@ func stationLoop(ctx context.Context, cfg *tls.Config, fn Invoke) {
 			}
 			stop()
 			c.Close()
+			disconnected()
 		}
 		select {
 		case <-ctx.Done():

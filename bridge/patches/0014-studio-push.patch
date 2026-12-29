@@ -1,0 +1,437 @@
+diff --git a/cmd/quasar-bridge/main.go b/cmd/quasar-bridge/main.go
+index 65d8710..d8bb482 100644
+--- a/cmd/quasar-bridge/main.go
++++ b/cmd/quasar-bridge/main.go
+@@ -351,6 +351,14 @@ func main() {
+ 			return n
+ 		}
+ 	}
++	if cfg.Mode == "hybrid" && os.Geteuid() == 0 {
++		studio, err := startStudio(*path, http.HandlerFunc(subscriptions.Studio))
++		if err != nil {
++			slog.Warn("studio_unavailable")
++		} else {
++			defer studio.Close()
++		}
++	}
+ 	mux := http.NewServeMux()
+ 	registerDiagnostics(mux, diagnosticLogs, func() map[string]any { return airPlayHealth(airPlay) })
+ 	if musicQueue != nil {
+diff --git a/cmd/quasar-bridge/studio.go b/cmd/quasar-bridge/studio.go
+new file mode 100644
+index 0000000..0b9cf89
+--- /dev/null
++++ b/cmd/quasar-bridge/studio.go
+@@ -0,0 +1,54 @@
++package main
++
++import (
++	"errors"
++	"net"
++	"net/http"
++	"os"
++	"path/filepath"
++	"syscall"
++	"time"
++)
++
++func studioOwned(info os.FileInfo) bool {
++	stat, ok := info.Sys().(*syscall.Stat_t)
++	return ok && int(stat.Uid) == os.Geteuid()
++}
++
++func startStudio(configPath string, handler http.Handler) (*http.Server, error) {
++	dir := filepath.Dir(configPath)
++	info, err := os.Lstat(dir)
++	if err != nil || !filepath.IsAbs(dir) || !info.IsDir() || info.Mode().Perm() != 0700 || !studioOwned(info) {
++		return nil, os.ErrPermission
++	}
++	path := filepath.Join(dir, "studio.sock")
++	if old, err := os.Lstat(path); err == nil {
++		if old.Mode()&os.ModeSocket == 0 || !studioOwned(old) || old.Mode().Perm() != 0600 {
++			return nil, os.ErrExist
++		}
++		c, err := net.DialTimeout("unix", path, 200*time.Millisecond)
++		if err == nil {
++			c.Close()
++			return nil, os.ErrExist
++		}
++		if !errors.Is(err, syscall.ECONNREFUSED) {
++			return nil, err
++		}
++		if err := os.Remove(path); err != nil {
++			return nil, err
++		}
++	} else if !os.IsNotExist(err) {
++		return nil, err
++	}
++	l, err := net.Listen("unix", path)
++	if err != nil {
++		return nil, err
++	}
++	if err := os.Chmod(path, 0600); err != nil {
++		l.Close()
++		return nil, err
++	}
++	server := &http.Server{Handler: handler, ReadTimeout: 2 * time.Second, WriteTimeout: 3 * time.Second, IdleTimeout: 4 * time.Second, MaxHeaderBytes: 2048}
++	go server.Serve(l)
++	return server, nil
++}
+diff --git a/cmd/quasar-bridge/studio_test.go b/cmd/quasar-bridge/studio_test.go
+new file mode 100644
+index 0000000..4a73c92
+--- /dev/null
++++ b/cmd/quasar-bridge/studio_test.go
+@@ -0,0 +1,153 @@
++package main
++
++import (
++	"bytes"
++	"context"
++	"net"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strconv"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/coder/websocket"
++
++	"quasarbridge/internal/bridge"
++	"quasarbridge/internal/wire"
++)
++
++func TestStudioSocketAndProxy(t *testing.T) {
++	dir, err := os.MkdirTemp("", "led")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer os.Remove(dir)
++	path := filepath.Join(dir, "studio.sock")
++	configPath := filepath.Join(dir, "config.json")
++	var monitor bridge.SubscriptionMonitor
++	listen := func() (*http.Server, error) { return startStudio(configPath, http.HandlerFunc(monitor.Studio)) }
++	stale, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
++	if err != nil {
++		t.Fatal(err)
++	}
++	stale.SetUnlinkOnClose(false)
++	stale.Close()
++	if err := os.Chmod(path, 0600); err != nil {
++		t.Fatal(err)
++	}
++	svc, err := listen()
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer svc.Close()
++	if fi, err := os.Lstat(path); err != nil || fi.Mode()&os.ModeSocket == 0 || fi.Mode().Perm() != 0600 {
++		t.Fatal("invalid socket permissions")
++	}
++	if duplicate, err := listen(); err == nil {
++		duplicate.Close()
++		t.Fatal("replaced live socket")
++	}
++	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
++	defer cancel()
++	c := http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
++		return (&net.Dialer{}).DialContext(ctx, "unix", path)
++	}}}
++	defer c.CloseIdleConnections()
++	check := func(method, body string, want int) {
++		t.Helper()
++		req, err := http.NewRequestWithContext(ctx, method, "http://unix/studio", strings.NewReader(body))
++		if err != nil {
++			t.Fatal(err)
++		}
++		resp, err := c.Do(req)
++		if err != nil {
++			t.Fatal(err)
++		}
++		resp.Body.Close()
++		if resp.StatusCode != want {
++			t.Fatalf("got %d want %d", resp.StatusCode, want)
++		}
++	}
++	check("GET", "", 503)
++	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		socket, err := websocket.Accept(w, r, nil)
++		if err != nil {
++			return
++		}
++		defer socket.CloseNow()
++		for {
++			kind, b, err := socket.Read(ctx)
++			if err != nil || socket.Write(ctx, kind, b) != nil {
++				return
++			}
++		}
++	}))
++	defer upstream.Close()
++	proxy := httptest.NewServer(&bridge.Proxy{
++		Upstream:      "ws" + strings.TrimPrefix(upstream.URL, "http"),
++		Subscriptions: &monitor,
++		NewSession: func(ctx context.Context, up, down bridge.Sender) bridge.Session {
++			return bridge.NewNative(ctx, up, down, nil)
++		},
++	})
++	defer proxy.Close()
++	sdk, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(proxy.URL, "http"), nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer sdk.CloseNow()
++	read := func() []byte {
++		t.Helper()
++		kind, b, err := sdk.Read(ctx)
++		if err != nil || kind != websocket.MessageBinary {
++			t.Fatalf("read failed: %v", err)
++		}
++		return b
++	}
++	passthrough := func(seq byte) {
++		frame := []byte{0, 0, 0, 9, seq, 2, 3, 4}
++		if sdk.Write(ctx, websocket.MessageBinary, frame) != nil || !bytes.Equal(read(), frame) {
++			t.Fatal("stream changed")
++		}
++	}
++	passthrough(0)
++	check("GET", "", 204)
++	url := "http://127.0.0.1:42424/" + strings.Repeat("d", 64) + ".gif"
++	for i, endless := range []bool{true, false} {
++		check("POST", `{"url":"`+url+`","endless":`+strconv.FormatBool(endless)+`}`, 204)
++		f := wire.Decode(read(), wire.ServerToClient)
++		e := f.Server.GetEvent()
++		dirs := e.GetPush().GetDirectives()
++		if string(f.Prefix) != "AAPI" || f.Kind() != "Push" || e.GetHeader().GetMessageId() == "" || e.GetHeader().GetRefMessageId() != "" || len(dirs) != 1 {
++			t.Fatal("expected standalone push")
++		}
++		d := dirs[0]
++		seq := d.GetPayload().GetFields()["animation_sequence"].GetListValue().GetValues()
++		if d.GetType() != "client_action" || d.GetName() != "draw_led_screen" || !d.GetIsParallel() || len(seq) != 1 {
++			t.Fatal("invalid LED action")
++		}
++		img := seq[0].GetStructValue().GetFields()
++		if img["frontal_led_image"].GetStringValue() != url || img["endless"].GetBoolValue() != endless || (!endless && img["endless"] != nil) {
++			t.Fatal("invalid image")
++		}
++		passthrough(byte(i + 1))
++	}
++}
++
++func TestStudioProtectsExistingFiles(t *testing.T) {
++	dir := t.TempDir()
++	path := filepath.Join(dir, "studio.sock")
++	if err := os.WriteFile(path, []byte("keep"), 0600); err != nil {
++		t.Fatal(err)
++	}
++	if s, err := startStudio(filepath.Join(dir, "cfg"), nil); err == nil {
++		s.Close()
++		t.Fatal("overwrote a file")
++	}
++	if b, err := os.ReadFile(path); err != nil || string(b) != "keep" {
++		t.Fatal("file changed")
++	}
++}
+diff --git a/internal/bridge/native.go b/internal/bridge/native.go
+index 4cee0ce..f752cfa 100644
+--- a/internal/bridge/native.go
++++ b/internal/bridge/native.go
+@@ -110,6 +110,7 @@ type voicedReply struct {
+ 	canceled bool
+ }
+ type Native struct {
++	studioLocal        bool
+ 	speaking           *nativeRequest
+ 	voiced             voicedReply
+ 	yVoice             ySpeechGate
+diff --git a/internal/bridge/proxy.go b/internal/bridge/proxy.go
+index 8bd8d3c..46770f5 100644
+--- a/internal/bridge/proxy.go
++++ b/internal/bridge/proxy.go
+@@ -127,8 +127,11 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+ 	}
+ 	if p.NewSession != nil {
+ 		session = p.NewSession(ctx, up.Write, downSend)
+-		if n, ok := session.(*Native); ok && trace != nil {
+-			n.OnRoute = trace.route
++		if n, ok := session.(*Native); ok {
++			n.studioLocal = hostClass(r.RemoteAddr, "") == "loopback"
++			if trace != nil {
++				n.OnRoute = trace.route
++			}
+ 		}
+ 	}
+ 	if p.Subscriptions != nil {
+diff --git a/internal/bridge/studio.go b/internal/bridge/studio.go
+new file mode 100644
+index 0000000..a579ae7
+--- /dev/null
++++ b/internal/bridge/studio.go
+@@ -0,0 +1,102 @@
++package bridge
++
++import (
++	"context"
++	"encoding/json/v2"
++	"io"
++	"net/http"
++	"regexp"
++	"strconv"
++	"time"
++
++	"github.com/coder/websocket"
++	"github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/directives"
++	header "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/events/common/event_header"
++	"github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/events/push"
++	server "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/protocol/server"
++	"google.golang.org/protobuf/types/known/structpb"
++
++	"quasarbridge/internal/wire"
++)
++
++var studioGIF = regexp.MustCompile(`^http://127\.0\.0\.1:([1-9][0-9]{3,4})/[0-9a-f]{64}\.gif$`)
++
++func (m *SubscriptionMonitor) studioStation() *Native {
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	if len(m.sessions) == 1 {
++		for _, s := range m.sessions {
++			if n, ok := s.delegate.(*Native); ok && n.studioLocal && n.ctx.Err() == nil {
++				return n
++			}
++		}
++	}
++	return nil
++}
++
++func (m *SubscriptionMonitor) Studio(w http.ResponseWriter, r *http.Request) {
++	if r.RequestURI != "/studio" {
++		w.WriteHeader(http.StatusNotFound)
++		return
++	}
++	switch r.Method {
++	case http.MethodGet:
++		if m.studioStation() == nil {
++			w.WriteHeader(http.StatusServiceUnavailable)
++			return
++		}
++	case http.MethodPost:
++		var x struct {
++			URL     string `json:"url"`
++			Endless *bool  `json:"endless"`
++		}
++		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 192))
++		if err != nil || json.Unmarshal(raw, &x, json.RejectUnknownMembers(true)) != nil || x.Endless == nil {
++			w.WriteHeader(http.StatusBadRequest)
++			return
++		}
++		match := studioGIF.FindStringSubmatch(x.URL)
++		if match == nil {
++			w.WriteHeader(http.StatusBadRequest)
++			return
++		}
++		port, _ := strconv.Atoi(match[1])
++		if port < 1024 || port > 65535 {
++			w.WriteHeader(http.StatusBadRequest)
++			return
++		}
++		n := m.studioStation()
++		if n == nil || n.drawStudio(r.Context(), x.URL, *x.Endless) != nil {
++			w.WriteHeader(http.StatusServiceUnavailable)
++			return
++		}
++	default:
++		w.WriteHeader(http.StatusMethodNotAllowed)
++		return
++	}
++	w.WriteHeader(http.StatusNoContent)
++}
++
++func (n *Native) drawStudio(ctx context.Context, url string, endless bool) error {
++	image := map[string]any{"frontal_led_image": url}
++	if endless {
++		image["endless"] = true
++	}
++	payload, err := structpb.NewStruct(map[string]any{"animation_sequence": []any{image}})
++	if err != nil {
++		return err
++	}
++	d := &directives.TDirective{Type: "client_action", Name: "draw_led_screen", AnalyticsType: "draw_led_screen", IsParallel: true, PayloadType: &directives.TDirective_Payload{Payload: payload}}
++	event := &server.TServerMessage_TEvent{
++		Header: &header.TEventHeader{MessageId: newID()},
++		Event:  &server.TServerMessage_TEvent_Push{Push: &push.TPush{Directives: []*directives.TDirective{d}}},
++	}
++	msg := &server.TServerMessage{Message: &server.TServerMessage_Event{Event: event}}
++	b, err := (wire.Frame{Server: msg, Prefix: []byte("AAPI")}).Marshal()
++	if err != nil {
++		return err
++	}
++	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
++	defer cancel()
++	return n.sendDown(ctx, websocket.MessageBinary, b)
++}
+diff --git a/internal/bridge/studio_test.go b/internal/bridge/studio_test.go
+new file mode 100644
+index 0000000..781aad8
+--- /dev/null
++++ b/internal/bridge/studio_test.go
+@@ -0,0 +1,55 @@
++package bridge
++
++import (
++	"context"
++	"net/http/httptest"
++	"strings"
++	"testing"
++
++	"github.com/coder/websocket"
++)
++
++func TestStudioGuard(t *testing.T) {
++	var monitor SubscriptionMonitor
++	var sends int
++	station := NewNative(t.Context(), nil, func(context.Context, websocket.MessageType, []byte) error { sends++; return nil }, nil)
++	local := monitor.NewSession(nil, nil, station)
++	defer local.Close()
++	valid := `{"url":"http://127.0.0.1:1024/` + strings.Repeat("a", 64) + `.gif","endless":false}`
++	check := func(method, path, body string, want int) {
++		t.Helper()
++		resp := httptest.NewRecorder()
++		monitor.Studio(resp, httptest.NewRequest(method, path, strings.NewReader(body)))
++		if resp.Code != want {
++			t.Fatalf("got %d want %d", resp.Code, want)
++		}
++	}
++	post := func(body string, want int) { t.Helper(); check("POST", "/studio", body, want) }
++	post(valid, 503)
++	station.studioLocal = true
++	second := monitor.NewSession(nil, nil, nil)
++	check("GET", "/studio", "", 503)
++	post(valid, 503)
++	second.Close()
++	check("GET", "/studio", "", 204)
++	check("DELETE", "/studio", "", 405)
++	check("POST", "/studio?cmd=other", valid, 404)
++	for _, pair := range [][2]string{
++		{"127.0.0.1", "localhost"}, {"127.0.0.1", "127.0.0.2"}, {"127.0.0.1", "user@127.0.0.1"},
++		{":1024", ":1023"}, {":1024", ":65536"}, {":1024", ":08080"}, {".gif", ".gif?x"}, {".gif", ".gif/.."},
++		{"aaa", "aA"}, {"aaa", "AAA"}, {"http:", "https:"},
++		{`,"endless":false`, ""}, {`"endless"`, `"unknown"`}, {"false", "0"}, {"false", "null"}, {"false", `true,"url":""`},
++		{"}", `,"command":"other"}`}, {"}", `}{}`}, {"}", "}" + strings.Repeat(" ", 200)},
++	} {
++		post(strings.Replace(valid, pair[0], pair[1], 1), 400)
++	}
++	if sends != 0 {
++		t.Fatal("sent invalid request")
++	}
++	post(strings.Replace(valid, "1024", "65535", 1), 204)
++	station.cancel()
++	post(valid, 503)
++	if sends != 1 {
++		t.Fatal("session selection failed")
++	}
++}

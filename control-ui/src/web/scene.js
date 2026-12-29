@@ -190,12 +190,24 @@ const paint={
 function stampAdd(a,b,x,y,k){for(let j=0;j<b.h;j++)for(let i=0;i<b.w;i++)if(b.v[j*b.w+i])screen(a,Math.round(x)+i,Math.round(y)+j,b.v[j*b.w+i]*k)}
 function disc(a,x,y,f){for(let j=0;j<H;j++)for(let i=0;i<W;i++)screen(a,i,j,f(Math.hypot(i+.5-x,j+.5-y)))}
 
+const timerFont=[[15,9,9,9,15],[2,6,2,2,7],[15,1,15,8,15],[15,1,7,1,15],[9,9,15,1,1],[15,8,15,1,15],[15,8,15,9,15],[15,1,2,4,4],[15,9,15,9,15],[15,9,15,1,15]]
+function themeClock(a,left){
+ const n=Math.max(0,Math.ceil(left)),hours=n>=6000,v=hours?Math.floor(n/60):n
+ const str=two(Math.min(99,Math.floor(v/60)))+two(v%60)
+ a.fill(0,225)
+ for(let j=0;j<4;j++)for(let y=0;y<5;y++)for(let x=0;x<4;x++){
+  if(timerFont[str[j]][y]&(8>>x))a[(10+y)*25+[1,6,15,20][j]+x]=1
+ }
+ a[287]=a[337]=1
+ if(hours)a[399]=1
+}
 export function drawScene(a,scene,t,c,m,dt=0){
  a.fill(0)
  for(const l of scene.layers){
   const k=(l.level??100)/100*envelope(l.mod,t,c),f=paint[l.type]
   if(k>.002&&f)f(a,l,k,t,c,m,dt)
  }
+ if(scene.id==='timer'&&scene.pack?.startsWith('jc-')&&c.timer)themeClock(a,c.timer.left)
 }
 
 function lineOf(name,cfg,c,w){return name==='text'?cfg.text.value||'':value(name,c,w)}
@@ -240,7 +252,7 @@ export const unpack=s=>{const raw=atob(s),v=new Float32Array(N);for(let i=0;i<N;
 export const pack=v=>{let s='';for(let i=0;i<N;i++)s+=String.fromCharCode(Math.round(clamp(v[i])*100));return btoa(s)}
 export function drawFrames(a,f,t){
  if(!f.list.length){a.fill(0);return}
- const p=t*f.fps,n=f.list.length,i=Math.floor(p)%n,part=f.fade/100,k=part?ease(clamp((mod1(p)-(1-part))/part)):0,x=f.list[i],y=f.list[(i+1)%n]
+ const p=t*f.fps+1e-8,n=f.list.length,i=Math.floor(p)%n,part=f.fade/100,k=part?ease(clamp((mod1(p)-(1-part))/part)):0,x=f.list[i],y=f.list[(i+1)%n]
  for(let q=0;q<N;q++)a[q]=x[q]+(y[q]-x[q])*(n>1?k:0)
 }
 

@@ -6,7 +6,7 @@ import {compare,WHY} from '/system.js'
 const DRAFT='jc.lab.draft'
 const TABS={scenes:'Сцены',editor:'Редактор',ring:'Кольцо',night:'Яркость и ночь'}
 const FIELDS={model:'Модель',tts:'Голос',spotify:'Spotify'}
-const OUTPUT={preview:'Предпросмотр',sdk_native:'Штатный экран Алисы',hardware_disabled:'Вывод выключен'}
+const OUTPUT={preview:'Предпросмотр',sdk_native:'Штатный экран Алисы',hardware_disabled:'Макет выключен'}
 const sceneChoices=Object.fromEntries(Object.entries(SCENES).filter(([k])=>k!=='off'))
 let tab='scenes',sceneFocus='clock',ringState='idle'
 
@@ -45,7 +45,7 @@ export async function lab(root,{alive}){
  function status(){
   const d=dirty()
   clear(state,h('span',{},d?'Черновик: только в этом браузере':base.configured?'Сохранено на Станции':'Настройка по умолчанию'),
-   h('span',{},base.hardware_active?'Экран Станции: выводит панель':'Экран Станции: штатная прошивка'))
+   h('span',{},'Макет экрана и кольца'))
   state.classList.toggle('dirty',d)
   saveKey.disabled=!d;revertKey.disabled=!d
   const stale=d&&draftRev!==base.rev
@@ -100,7 +100,7 @@ export async function lab(root,{alive}){
  function scenes(){
   return h('div',{},
    h('div',{class:'form-grid'},
-    select('Что показывать',d().output_mode,OUTPUT,v=>{d().output_mode=v;changed()}),
+    select('Что показывать в макете',d().output_mode,OUTPUT,v=>{d().output_mode=v;changed()}),
     toggle('Экран включён',d().enabled,v=>{d().enabled=v;changed()}),
     toggle('Сцена по состоянию',d().auto_scene,v=>{d().auto_scene=v;changed(true)},'Для каждого состояния Джарвиса своя сцена.')),
    d().auto_scene?h('div',{class:'state-map'},Object.entries(STATES).map(([k,name])=>select(name,d().states[k],sceneChoices,v=>{d().states[k]=v;changed()})))
@@ -163,7 +163,7 @@ export async function lab(root,{alive}){
   }
   try{
    if(d().custom_bitmap.frames.length)checkBitmap(d().custom_bitmap)
-   if(!await app.confirm({title:'Сохранить настройку?',message:'Изменятся сцены и кольцо в предпросмотре. На экран Станции панель не выводит. Прошлая версия сохранится, к ней можно вернуться.',ok:'Сохранить'}))return
+   if(!await app.confirm({title:'Сохранить настройку?',message:'Изменится только макет в разделе «Экран». Показ из Студии не изменится. Прошлая версия сохранится, к ней можно вернуться.',ok:'Сохранить'}))return
    await app.api('display/config',{rev:draftRev,config:cfg})
   }catch(e){
    if(e.status===409){await refreshBase();status();throw Error('Настройка уже изменилась на Станции. Черновик сохранён — сравните и сохраните снова.')}
@@ -207,9 +207,9 @@ export async function lab(root,{alive}){
     h('section',{class:'panel'},h('div',{class:'panel-b'},body),h('div',{class:'savebar'},state,revertKey,saveKey)))),
   h('div',{class:'lab-low'},
    panel('Экран и кольцо Станции',{},
-    note(base.hardware_active?'Панель выводит на устройство.':'Экраном и кольцом управляет прошивка Станции. Всё, что вы видите здесь, — симуляция.'),
+    note('Здесь показан макет. Отправить сцену на экран 25×16 можно из Студии. Кольцом управляет прошивка.'),
     h('details',{class:'more'},h('summary',{},'Подробности'),
-     line('Экран',known(hw.screen)),line('Кольцо',known(hw.ring)),line('Устройства найдены',known(hw.present)),line('Владелец',known(hw.owner)),line('Занято только прошивкой',known(hw.exclusive)),line('Панель пишет в устройство',known(hw.writer)))),
+     line('Экран',known(hw.screen)),line('Кольцо',known(hw.ring)),line('Устройства найдены',known(hw.present)),line('Владелец',known(hw.owner)),line('Занято только прошивкой',known(hw.exclusive)),line('Прямая запись в устройство',known(hw.writer)))),
    panel('Прошлые версии',{aside:plain('Сбросить настройки',()=>app.act(reset),{kind:'quiet',disabled:!base.configured})},history)))
  render();status()
  return {

@@ -2,8 +2,10 @@ package main
 
 // Local, offline browser harness. This file is excluded from production builds.
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -37,8 +39,23 @@ func TestPreview(t *testing.T) {
 	h := hubTest(t, n)
 	s.files["audio"] = n.dir + "/smooth-audio.json"
 	loud := object{"ok": true, "configured": true, "enabled": true, "index": 42, "steps": 100, "percent": 42, "target": 42, "ceiling": 60, "db": -27.9, "register": 151, "ramping": false}
+	n.led = newStudioOutput(n.dir, func(url string, endless bool) bool {
+		if url == "" {
+			return true
+		}
+		r, e := localClient.Get(url)
+		if e != nil {
+			return false
+		}
+		defer r.Body.Close()
+		_, err := io.Copy(io.Discard, r.Body)
+		return err == nil && r.StatusCode == 200
+	})
+	n.led.watch = func(ctx context.Context, ch chan<- string) { ch <- "speaking"; <-ctx.Done() }
 	a := newWeb(n.dir, addr, func(q Request) Reply {
 		switch q.Op {
+		case "studio-show", "studio-auto", "studio-stop", "studio-status":
+			return h.handle(q)
 		case "board", "nodes", "display", "frame", "preview-state", "pack-check":
 			makeSvc := func(pid, rss, code int) object {
 				return service(procEntry{pid: pid, rss: rss * 1024, start: 50000 + pid*60}, 180400, code)

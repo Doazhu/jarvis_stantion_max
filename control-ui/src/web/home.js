@@ -1,5 +1,5 @@
 import {app,h,clear,patch,panel,readout,line,led,tag,key,plain,seg,note,meter,num,unit,text,span,clock,fin,NA,MODES} from '/kit.js'
-import {twin} from '/twin.js'
+import {studio} from '/studio.js'
 import {chart,bars} from '/charts.js'
 
 const AUDIO={'-1':NA,0:'нет сеанса',1:'остановлено',2:'пауза',3:'играет',6:'загрузка',7:'ошибка'}
@@ -101,7 +101,8 @@ function graphs(m){
 }
 
 export async function home(root,{alive}){
- const tw=twin({view:'iso'})
+ const el=h('div',{class:'studio'});let tw
+ try{tw=await studio(el,{alive,compact:true})}catch(e){clear(el,note('Предпросмотр недоступен. '+e.message))}
  const svc=h('div'),st=h('div'),sp=h('div'),sum=h('div'),modes=h('div'),hist=h('div',{class:'history'},note('Читаю историю…'))
  let fetched=0,loading=false
  async function metrics(signal){
@@ -120,7 +121,7 @@ export async function home(root,{alive}){
  const ranges=seg('Период графиков',{'1h':'1 час','24h':'24 часа'},range,v=>{range=v;clear(hist,note('Читаю историю…'));loading=false;metrics()})
  root.append(
   h('div',{class:'home-top'},
-   panel('Двойник Станции',{cls:'hero',aside:plain('Настроить экран',()=>app.go('lab'))},tw.el),
+   panel('Двойник Станции',{cls:'hero',aside:plain('Настроить экран',()=>app.go('lab'))},el),
    h('div',{class:'column'},
     panel('Службы',{aside:plain('Процессы',()=>app.go('servers'))},svc),
     panel('Режим',{},modes),
@@ -130,11 +131,11 @@ export async function home(root,{alive}){
    panel('История',{aside:ranges,cls:'history-panel'},hist),
    panel('Сводка',{},sum)))
  return {
-  mounted(){tw.load();metrics()},
+  mounted(){tw?.mounted();metrics()},
   async refresh(signal){
-   paint();paintStatic();tw.refresh()
+   paint();paintStatic();await tw?.refresh(signal)
    if(Date.now()-fetched>30000)await metrics(signal)
   },
-  destroy(){tw.destroy()}
+  destroy(){tw?.destroy()}
  }
 }
