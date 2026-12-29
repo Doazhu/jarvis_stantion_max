@@ -5,7 +5,9 @@ const REASON={pending:'первый опрос ещё не прошёл',unreach
 const ROLE={tts:'озвучка','home-assistant':'Home Assistant','control-ui':'панель',tunnel:'туннели'}
 let filter='all'
 
+const PROC={bridge:'Мост',router:'Роутер',wake:'Ключевое слово'}
 const node=id=>app.nodes().find(n=>n.id===id)
+const title=n=>n.title||n.name||n.id
 const root=()=>app.nodes().find(n=>n.kind==='primary-speaker'||n.id==='station')
 const status=n=>STATUS[n?.status]||['',NA]
 const ms=v=>unit(v,'мс',0)
@@ -13,7 +15,7 @@ const service=id=>app.nodes().flatMap(n=>n.services||[]).find(x=>x.id===id)
 
 function head(n){
  const [tone,label]=status(n)
- return h('div',{class:'node-head'},led(tone),h('div',{},h('h3',{},n.title||n.name||n.id),h('p',{class:'dim'},[n.host_label,(n.role||[]).map(x=>ROLE[x]||x).join(', ')].filter(Boolean).join(' · '))),h('span',{class:'node-status '+tone},label))
+ return h('div',{class:'node-head'},led(tone),h('div',{},h('h3',{},title(n)),h('p',{class:'dim'},[n.host_label,(n.role||[]).map(x=>ROLE[x]||x).join(', ')].filter(Boolean).join(' · '))),h('span',{class:'node-status '+tone},label))
 }
 function link(port,name,id,rtt){
  const x=id?service(id):null
@@ -29,12 +31,12 @@ function topology(){
  return h('div',{class:'topology'},
   h('div',{class:'topo-node root'},head(st)),
   hub?h('div',{class:'topo-branch'},
-   h('ul',{class:'links','aria-label':'Каналы SSH между Станцией и '+hub.id},
+   h('ul',{class:'links','aria-label':'Каналы SSH между Станцией и узлом «'+title(hub)+'»'},
     link('18090','Home Assistant','ha-tunnel'),
     link('18095','Piper TTS','tts-tunnel'),
-    link('18097','Панель, взаимный TLS','control-tunnel',st.latency_ms??panelLink?.latency_ms)),
+    link('18097','Панель, защищённая связь','control-tunnel',st.latency_ms??panelLink?.latency_ms)),
    h('div',{class:'topo-node'},head(hub)),
-   others.length?h('ul',{class:'topo-children'},others.map(n=>h('li',{},h('p',{class:'topo-via'},n.probe==='http'?'Проверка по HTTP с '+hub.id:'Проверка с '+hub.id,h('b',{class:fin(n.latency_ms)?'':'na'},fin(n.latency_ms)?ms(n.latency_ms):NA)),h('div',{class:'topo-node'},head(n))))):null):null)
+   others.length?h('ul',{class:'topo-children'},others.map(n=>h('li',{},h('p',{class:'topo-via'},(n.probe==='http'?'Проверка по HTTP':'Проверка')+' с узла «'+title(hub)+'»',h('b',{class:fin(n.latency_ms)?'':'na'},fin(n.latency_ms)?ms(n.latency_ms):NA)),h('div',{class:'topo-node'},head(n))))):null):null)
 }
 function card(n){
  const off=n.status==='offline',m=off?{}:n.metrics||{}
@@ -62,12 +64,12 @@ function processes(){
  if(!list.length)return empty('Процессов в этом фильтре нет.')
  const health={ok:['ok','работает'],down:['bad','не отвечает'],unknown:['','неизвестно']}
  return h('table',{class:'data procs'},
-  h('thead',{},h('tr',{},['Процесс','Узел','PID','Порт','RSS','Аптайм','Состояние'].map(x=>h('th',{scope:'col'},x)))),
+  h('thead',{},h('tr',{},['Процесс','Узел','PID','Порт','Память','Аптайм','Состояние'].map(x=>h('th',{scope:'col'},x)))),
   h('tbody',{},list.map(({n,x})=>{
    const [tone,label]=n.status==='offline'?['',NA]:health[x.health]||health.unknown
    return h('tr',{},
-    h('th',{scope:'row'},x.title||x.id),h('td',{'data-l':'Узел'},n.id),h('td',{'data-l':'PID'},x.pid?String(x.pid):NA),h('td',{'data-l':'Порт'},x.port?String(x.port):'—'),
-    h('td',{'data-l':'RSS'},unit(x.rss_mib,'МиБ')),h('td',{'data-l':'Аптайм'},span(x.uptime_s)),
+    h('th',{scope:'row'},PROC[x.id]||x.title||x.id),h('td',{'data-l':'Узел'},title(n)),h('td',{'data-l':'PID'},x.pid?String(x.pid):NA),h('td',{'data-l':'Порт'},x.port?String(x.port):'—'),
+    h('td',{'data-l':'Память'},unit(x.rss_mib,'МиБ')),h('td',{'data-l':'Аптайм'},span(x.uptime_s)),
     h('td',{'data-l':'Состояние'},led(tone),label,x.http_code>0?h('span',{class:'dim'},' HTTP '+x.http_code):null,fin(x.latency_ms)?h('span',{class:'dim'},' '+ms(x.latency_ms)):null))
   })))
 }
@@ -84,7 +86,7 @@ export async function servers(box){
    known=ids
    if(filter!=='all'&&!node(filter))filter='all'
    filters.textContent=''
-   filters.append(seg('Узел в таблице процессов',{all:'Все',...Object.fromEntries(app.nodes().map(n=>[n.id,n.id]))},filter,v=>{filter=v;patch(table,processes())}))
+   filters.append(seg('Узел в таблице процессов',{all:'Все',...Object.fromEntries(app.nodes().map(n=>[n.id,title(n)]))},filter,v=>{filter=v;patch(table,processes())}))
   }
  }
  paint()

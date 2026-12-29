@@ -23,7 +23,7 @@ export function twin({view='iso',draft=()=>undefined,onState}={}){
  function describe(x,frame){
   badge.hidden=x.hardware_active===true
   clear(simText,frame.screen?.data_status==='synthetic'?'Симуляция · тестовый сигнал':'Симуляция')
-  const off=x.output_mode==='sdk_native'?'Режим «Штатный SDK»: панель не знает, что на экране':x.output_mode==='hardware_disabled'?'Вывод выключен в настройке':''
+  const off=x.output_mode==='sdk_native'?'Режим «Штатный экран Алисы»: панель не знает, что на экране':x.output_mode==='hardware_disabled'?'Вывод выключен в настройке':''
   if(off){clear(info,off);return}
   const sc=frame.screen,ring=frame.ring
   clear(info,[x.state_source==='preview'?null:(STATES[x.state]||x.state),SCENES[sc.scene]||sc.scene||NA,'экран '+(fin(sc.brightness_pct)?sc.brightness_pct+'%':NA),'кольцо: '+(PATTERNS[ring.pattern]||ring.pattern||NA).toLowerCase(),sc.data_status==='synthetic'?'':DATA[sc.data_status]].filter(Boolean).join(' · '))
