@@ -5,10 +5,13 @@ import {lab} from '/lab.js'
 import {servers} from '/servers.js'
 import {voice,modes,persona,routes,models} from '/setup.js'
 import {log} from '/system.js'
+import {studio} from '/studio.js'
+import {sound} from '/sound.js'
 
 const SCREENS={
  home:['Обзор',home],lab:['Экран',lab],servers:['Доп. серверы',servers],voice:['Голос и TTS',voice],modes:['Режимы',modes],
- persona:['Личность и речь',persona],routes:['Маршруты и инструменты',routes],models:['Модели и бюджет',models],log:['Журнал и копии',log]
+ persona:['Личность и речь',persona],routes:['Маршруты и инструменты',routes],models:['Модели и бюджет',models],log:['Журнал и копии',log],
+ studio:['Студия 3D',studio],sound:['Звук 0–100',sound]
 }
 const DOCK={home:'Обзор',lab:'Экран',voice:'Голос',log:'Журнал'}
 let csrf='',signed=false,current='home',view=null,generation=0,pollTimer=0,foreground=null,busy=false,toastTimer=0

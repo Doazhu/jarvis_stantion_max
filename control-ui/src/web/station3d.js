@@ -2,9 +2,10 @@ const VIEWS={
  front:{yaw:0,pitch:.07,dist:6.4,y:1.22},
  ring:{yaw:0,pitch:1.12,dist:4.8,y:1.95},
  iso:{yaw:-.56,pitch:.36,dist:7.1,y:1.18},
+ back:{yaw:2.35,pitch:.3,dist:7.2,y:1.18},
  led:{yaw:0,pitch:0,dist:3.2,y:1.2}
 }
-export const VIEW_NAMES={front:'Фронт',ring:'Кольцо',iso:'Изо',led:'Крупно LED'}
+export const VIEW_NAMES={front:'Фронт',ring:'Кольцо',iso:'Изо',back:'Сзади',led:'Крупно LED'}
 const HALF=.705,RADIUS=.17,SEAM=2.2,DECK=2.185,TOP=2.31,DISC=.47,WELL=.53,FOOT=.07
 
 const VS=`#version 300 es
@@ -181,6 +182,7 @@ function meshes(){
  const inner=outline(HALF-.18,RADIUS-.06)
  band(base,inner,0,inner,FOOT)
  band(base,inner,FOOT,wall,FOOT,1)
+ for(let i=0;i<inner.length-1;i++)for(const p of [[0,0],inner[i+1],inner[i]])base.push(p[0],0,p[1],0,-1,0,p[0],p[1])
  const edge=outline(HALF-.012,RADIUS-.006),lip=outline(HALF-.045,RADIUS-.035)
  band(body,wall,SEAM-.03,edge,SEAM-.008,.55)
  band(body,edge,SEAM-.008,lip,SEAM,.92)
@@ -228,7 +230,7 @@ function camera(view,aspect,out){
  return eye
 }
 
-const level=(a,i)=>Math.max(a[i],a[i+1],a[i+2])/255
+const level=(a,i)=>Math.max(a[i],a[i+1],a[i+2])
 function webgl(canvas){
  const gl=canvas.getContext('webgl2',{antialias:true,alpha:false,powerPreference:'low-power'})
  if(!gl)return null
@@ -247,9 +249,9 @@ function webgl(canvas){
   for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,filter],[gl.TEXTURE_MAG_FILTER,filter===gl.NEAREST?gl.NEAREST:gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v)
   gl.uniform1i(loc(name),unit);return t
  }
- const data=(t,unit,w,hh,px)=>{gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB8,w,hh,0,gl.RGB,gl.UNSIGNED_BYTE,px)}
+ const data=(t,unit,w,hh,px)=>{gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB32F,w,hh,0,gl.RGB,gl.FLOAT,px)}
  const led=texture(0,'uLed',gl.NEAREST),ring=texture(1,'uRing',gl.NEAREST),icon=texture(2,'uIcon',gl.LINEAR_MIPMAP_LINEAR)
- data(led,0,25,16,new Uint8Array(1200));data(ring,1,24,1,new Uint8Array(72))
+ data(led,0,25,16,new Float32Array(1200));data(ring,1,24,1,new Float32Array(72))
  gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,icon)
  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,iconImage());gl.generateMipmap(gl.TEXTURE_2D)
  gl.enable(gl.DEPTH_TEST);gl.clearColor(.0745,.0784,.0902,1)
@@ -268,7 +270,7 @@ function webgl(canvas){
    gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
    const eye=camera(view,canvas.width/canvas.height,vp)
    gl.uniformMatrix4fv(u.vp,false,vp);gl.uniform3fv(u.eye,eye);gl.uniform3fv(u.spill,spill)
-   for(const p of parts){gl.uniform1i(u.mat,p.mat);gl.bindVertexArray(p.vao);gl.drawArrays(gl.TRIANGLES,0,p.count)}
+   for(const p of parts){if(p.mat===6&&eye[1]<.02)continue;gl.uniform1i(u.mat,p.mat);gl.bindVertexArray(p.vao);gl.drawArrays(gl.TRIANGLES,0,p.count)}
   },
   free(){gl.getExtension('WEBGL_lose_context')?.loseContext()}
  }
@@ -277,12 +279,12 @@ function webgl(canvas){
 function flat(canvas){
  const x=canvas.getContext('2d')
  if(!x)return null
- let screen=new Uint8Array(1200),ring=new Uint8Array(72),name='iso'
- const rgb=(a,i)=>`rgb(${a[i]},${a[i+1]},${a[i+2]})`
+ let screen=new Float32Array(1200),ring=new Float32Array(72),name='iso'
+ const tone=v=>Math.round(255*Math.min(1,v)**.6),rgb=(a,i)=>`rgb(${tone(a[i])},${tone(a[i+1])},${tone(a[i+2])})`
  const box=(l,t,w,hh,r,fill)=>{x.beginPath();x.roundRect(l,t,w,hh,r);x.fillStyle=fill;x.fill()}
  function matrix(cx,cy,pitch){
   for(let j=0;j<16;j++)for(let i=0;i<25;i++){
-   const y=level(screen,(j*25+i)*3),lit=y>.03,tone=`rgba(237,245,255,${y.toFixed(3)})`
+   const y=level(screen,(j*25+i)*3),lit=y>.012,tone=`rgba(237,245,255,${Math.min(1,y**.7).toFixed(3)})`
    x.shadowBlur=lit?pitch*1.4:0;x.shadowColor=lit?tone:'transparent'
    box(cx+(i-12.5)*pitch+pitch*.12,cy+(j-8)*pitch+pitch*.12,pitch*.76,pitch*.76,pitch*.38,lit?tone:'rgba(0,0,0,.22)')
   }
@@ -292,7 +294,7 @@ function flat(canvas){
   for(let i=0;i<24;i++){
    const o=i*3,a=Math.PI/2-i/24*Math.PI*2,b=a-Math.PI*2/24*.86
    x.beginPath();x.ellipse(cx,cy,rx,ry,0,a,b,true)
-   x.lineWidth=width;x.strokeStyle=ring[o]+ring[o+1]+ring[o+2]>12?rgb(ring,o):'#2d3138';x.stroke()
+   x.lineWidth=width;x.strokeStyle=ring[o]+ring[o+1]+ring[o+2]>.045?rgb(ring,o):'#2d3138';x.stroke()
   }
  }
  return {
@@ -327,57 +329,89 @@ function flat(canvas){
  }
 }
 
-export function createStation(host,{view='iso',onMode}={}){
+const unit=px=>px instanceof Float32Array?px:Float32Array.from(px,v=>v/255)
+function follow(size,put){
+ const now=new Float32Array(size),goal=new Float32Array(size)
+ let busy=false
+ return {
+  set(px){goal.set(unit(px));busy=true},
+  now(px){goal.set(px);now.set(px);busy=false;put(now)},
+  step(k){
+   if(!busy)return false
+   let rest=0
+   for(let i=0;i<size;i++){now[i]+=(goal[i]-now[i])*k;rest=Math.max(rest,Math.abs(goal[i]-now[i]))}
+   if(rest<.002){now.set(goal);busy=false}
+   put(now);return busy
+  }
+ }
+}
+
+export function createStation(host,{view='iso',onMode,free=false,label='Модель Станции Макс. Стрелки вращают, плюс и минус меняют масштаб, 0 возвращает вид.'}={}){
  let canvas=document.createElement('canvas'),gfx=null
  try{gfx=webgl(canvas)}catch(e){gfx=null;host.dataset.glError=String(e.message||e).slice(0,400)}
  if(!gfx){canvas=document.createElement('canvas');gfx=flat(canvas)}
  canvas.className='station-canvas'
  canvas.tabIndex=0
  canvas.setAttribute('role','img')
- canvas.setAttribute('aria-label','Модель Станции Макс. Стрелки вращают, плюс и минус меняют масштаб, 0 возвращает вид.')
+ canvas.setAttribute('aria-label',label)
  host.append(canvas)
- if(!gfx){host.append(document.createTextNode('Графика недоступна в этом браузере.'));return {setFrame(){},setView(){},destroy(){},mode:'none'}}
- const start=VIEWS[view]||VIEWS.iso
- const now={...start},goal={...start}
- let vx=0,vy=0,raf=0,last=0,dead=false,seen=true,name=view,fade=null,current=new Uint8Array(72),target=new Uint8Array(72)
+ if(!gfx){host.append(document.createTextNode('Графика недоступна в этом браузере.'));return {setFrame(){},setView(){},zoom(){},drive(){},orbit(){},hold(){},destroy(){},mode:'none'}}
+ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
+ const home=VIEWS[view]?view:'iso',now={...VIEWS[home]},goal={...now}
+ const screen=follow(1200,px=>gfx.screen(px)),ring=follow(72,px=>gfx.ring(px))
+ let vx=0,vy=0,raf=0,last=0,dead=false,seen=true,name=home,source=null,around=false,spin=0,rested=0
  const fitWidth=()=>name==='led'?1.22:name==='ring'?.95:.78
  const still=()=>matchMedia('(prefers-reduced-motion: reduce)').matches
- const awake=()=>!document.hidden&&document.hasFocus()
+ const awake=()=>!document.hidden&&(source||document.hasFocus())
  const kick=()=>{if(!raf&&!dead&&seen&&!document.hidden)raf=requestAnimationFrame(frame)}
+ const tilt=v=>{goal.pitch=free?goal.pitch+v:clamp(goal.pitch+v,-.04,1.38)}
+ const turned=()=>free&&Math.cos(goal.pitch)<0?-1:1
  function frame(t){
   raf=0
   if(dead||!seen||document.hidden)return
   const dt=Math.min(.05,last?(t-last)/1000:.016);last=t
   const instant=still()||!awake()
-  if(instant){vx=vy=0}
-  if(vx||vy){goal.yaw+=vx;goal.pitch=clamp(goal.pitch+vy,-.04,1.38);vx*=.92;vy*=.9;if(Math.abs(vx)+Math.abs(vy)<.0004)vx=vy=0}
+  let moving=false
+  if(instant)vx=vy=spin=0
+  if(!pointers.size&&(vx||vy)){
+   goal.yaw+=vx*dt;tilt(vy*dt)
+   const drag=Math.exp(-dt*3.4);vx*=drag;vy*=drag
+   if(Math.abs(vx)+Math.abs(vy)<.012)vx=vy=0
+   moving=true
+  }
+  if(around&&!instant){
+   const want=pointers.size||t-rested<1600?0:.24
+   spin+=(want-spin)*(1-Math.exp(-dt*2));goal.yaw+=spin*dt;moving=true
+  }
   const k=instant?1:1-Math.exp(-dt*11)
-  let moving=!!(vx||vy)
-  for(const p of ['yaw','pitch','dist','y']){const d=goal[p]-now[p];now[p]+=d*k;if(Math.abs(goal[p]-now[p])>.0015)moving=true;else now[p]=goal[p]}
-  if(fade){
-   const f=instant?1:1-Math.exp(-dt*14);let rest=0
-   for(let i=0;i<72;i++){fade[i]+=(target[i]-fade[i])*f;current[i]=Math.round(fade[i]);rest+=Math.abs(target[i]-current[i])}
-   gfx.ring(current)
-   if(!rest)fade=null;else moving=true
+  for(const p of ['yaw','pitch','dist','y']){const d=goal[p]-now[p];now[p]+=d*k;if(Math.abs(goal[p]-now[p])>.0008)moving=true;else now[p]=goal[p]}
+  if(source){
+   const x=source(dt)
+   if(x){screen.now(x.screen);ring.now(x.ring);moving=moving||x.moving!==false}
+  }else{
+   const f=instant?1:1-Math.exp(-dt*14)
+   if(screen.step(f))moving=true
+   if(ring.step(f))moving=true
   }
   gfx.view?.(name)
   gfx.draw({...now,fitW:fitWidth()})
   if(moving)kick();else last=0
  }
- const clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
- const zoom=f=>{goal.dist=clamp(goal.dist*f,name==='led'?2.4:name==='ring'?4.2:5.4,11);kick()}
- const rotate=(a,b)=>{goal.yaw+=a;goal.pitch=clamp(goal.pitch+b,-.04,1.38);kick()}
+ const zoom=f=>{goal.dist=clamp(goal.dist*f,name==='led'?2.4:name==='ring'?4.2:free?3.6:5.4,free?13:11);kick()}
+ const rotate=(a,b)=>{goal.yaw+=a*turned();tilt(b);kick()}
  function setView(v){
   if(!VIEWS[v])return
-  name=v;vx=vy=0
-  const next=VIEWS[v],turn=Math.round((now.yaw-next.yaw)/(Math.PI*2))*Math.PI*2
-  Object.assign(goal,next,{yaw:next.yaw+turn});kick()
+  name=v;vx=vy=0;rested=performance.now()
+  const next=VIEWS[v],full=Math.PI*2
+  now.yaw-=Math.round((now.yaw-next.yaw)/full)*full;now.pitch-=Math.round((now.pitch-next.pitch)/full)*full
+  Object.assign(goal,next);kick()
  }
  const pointers=new Map()
- let spread=0
+ let spread=0,at=0
  canvas.addEventListener('pointerdown',e=>{
+  if(e.button)return
   try{canvas.setPointerCapture(e.pointerId)}catch{}
-  pointers.set(e.pointerId,[e.clientX,e.clientY]);vx=vy=0;spread=0
+  pointers.set(e.pointerId,[e.clientX,e.clientY]);vx=vy=0;spread=0;at=e.timeStamp;kick()
  })
  canvas.addEventListener('pointermove',e=>{
   const p=pointers.get(e.pointerId);if(!p)return
@@ -385,22 +419,23 @@ export function createStation(host,{view='iso',onMode}={}){
   pointers.set(e.pointerId,[e.clientX,e.clientY])
   if(pointers.size===2){
    const [a,b]=[...pointers.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1])
-   if(spread)zoom(spread/d)
-   spread=d;return
+   if(spread&&d)zoom(spread/d)
+   spread=d;vx=vy=0;return
   }
+  const gap=Math.max(4,e.timeStamp-at)/1000;at=e.timeStamp
   rotate(-dx*.008,dy*.006)
-  if(!still()){vx=-dx*.0022;vy=dy*.0012}
+  if(!still()){vx=clamp(vx*.6-dx*.008*turned()/gap*.4,-7,7);vy=clamp(vy*.6+dy*.006/gap*.4,-5,5)}
  })
- const up=e=>{pointers.delete(e.pointerId);spread=0;kick()}
+ const up=e=>{if(!pointers.delete(e.pointerId))return;spread=0;rested=performance.now();if(e.timeStamp-at>90||e.type==='pointercancel')vx=vy=0;kick()}
  canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',up)
  canvas.addEventListener('wheel',e=>{
   if(!e.ctrlKey&&document.activeElement!==canvas)return
   e.preventDefault();zoom(Math.exp(e.deltaY*(e.ctrlKey?.01:.0015)))
  },{passive:false})
- canvas.addEventListener('dblclick',()=>setView('iso'))
+ canvas.addEventListener('dblclick',()=>host.dispatchEvent(new CustomEvent('station-reset'))&&setView(free?home:'iso'))
  canvas.addEventListener('keydown',e=>{
-  const k={ArrowLeft:()=>rotate(-.16,0),ArrowRight:()=>rotate(.16,0),ArrowUp:()=>rotate(0,.1),ArrowDown:()=>rotate(0,-.1),'+':()=>zoom(.85),'=':()=>zoom(.85),'-':()=>zoom(1.18),'0':()=>setView('iso')}[e.key]
-  if(k){e.preventDefault();k()}
+  const k={ArrowLeft:()=>rotate(-.16,0),ArrowRight:()=>rotate(.16,0),ArrowUp:()=>rotate(0,.1),ArrowDown:()=>rotate(0,-.1),'+':()=>zoom(.85),'=':()=>zoom(.85),'-':()=>zoom(1.18),'0':()=>{host.dispatchEvent(new CustomEvent('station-reset'));setView(free?home:'iso')}}[e.key]
+  if(k){e.preventDefault();rested=performance.now();k()}
  })
  const size=()=>{
   const dpr=Math.min(2,devicePixelRatio||1),r=host.getBoundingClientRect()
@@ -409,27 +444,32 @@ export function createStation(host,{view='iso',onMode}={}){
   kick()
  }
  const resize=new ResizeObserver(size);resize.observe(host)
- const watch=new IntersectionObserver(list=>{seen=list.at(-1).isIntersecting;seen?kick():sleep()});watch.observe(host)
- const wake=()=>kick()
  const sleep=()=>{cancelAnimationFrame(raf);raf=0;last=0;vx=vy=0}
+ const watch=new IntersectionObserver(list=>{seen=list.at(-1).isIntersecting;seen?kick():sleep()});watch.observe(host)
+ const wake=()=>kick(),blur=()=>{if(!source)sleep()}
  const visibility=()=>document.hidden?sleep():wake()
- document.addEventListener('visibilitychange',visibility);addEventListener('focus',wake);addEventListener('blur',sleep)
+ document.addEventListener('visibilitychange',visibility);addEventListener('focus',wake);addEventListener('blur',blur)
  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();sleep();host.dataset.lost='1'})
  onMode?.(gfx.kind)
  size()
  return {
   mode:gfx.kind,
   canvas,
-  setFrame(screen,ring){
-   if(screen?.length===1200)gfx.screen(screen)
-   if(ring?.length===72){target=ring;fade=Float32Array.from(current)}
+  setFrame(led,rim){
+   if(led?.length===1200)screen.set(led)
+   if(rim?.length===72)ring.set(rim)
    kick()
   },
   setView,
   zoom,
+  kick,
+  drive(fn){source=fn;kick()},
+  orbit(on){around=on;rested=0;kick()},
+  hold(on){canvas.classList.toggle('held',on)},
+  get running(){return raf!==0},
   destroy(){
    dead=true;cancelAnimationFrame(raf);resize.disconnect();watch.disconnect()
-   document.removeEventListener('visibilitychange',visibility);removeEventListener('focus',wake);removeEventListener('blur',sleep)
+   document.removeEventListener('visibilitychange',visibility);removeEventListener('focus',wake);removeEventListener('blur',blur)
    gfx.free();canvas.remove()
   }
  }

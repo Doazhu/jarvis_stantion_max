@@ -47,6 +47,7 @@ type Private struct {
 	BudgetMS   int    `json:"budget_ms"`
 	SafeModels bool   `json:"safe_models"`
 	PanelExt   bool   `json:"panel_ext"`
+	AudioExt   bool   `json:"audio_ext"`
 	Night      bool   `json:"night"`
 }
 
@@ -169,7 +170,10 @@ func (s *Store) applyFile(k string, before, full []byte) error {
 		_, e := private("refresh", nil)
 		return e
 	}
-	if k == "nodes" {
+	if k == "audio" {
+		return applyAudio()
+	}
+	if k == "nodes" || k == "studio" || k == "addons" {
 		return nil
 	}
 	return errLimits

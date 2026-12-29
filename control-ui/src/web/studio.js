@@ -1,0 +1,231 @@
+import {app,h,clear,plain,key,seg,toggle,select,input,slider,color,stepper,timeField,note,led,tag,copy,reduced,TIME,nextId} from '/kit.js'
+import {createStation,VIEW_NAMES} from '/station3d.js'
+import {createShow,arrange,drawScene,paintDots,unpack,N,W,H,DUAL} from '/scene.js'
+import {createSound} from '/sound-source.js'
+import {framesEditor,download} from '/frames.js'
+import {compare} from '/system.js'
+
+const DRAFT='jc.studio.draft',BUILTIN=['weather','music','jarvis','faces']
+const TABS={face:'Циферблат',gallery:'Галерея',ring:'Кольцо',frames:'Кадры',addons:'Дополнения'}
+const VIEW={...VIEW_NAMES,ring:'Сверху / Кольцо',back:'3/4 Сзади'}
+export const STATES={idle:'Ожидание',listening:'Слушаю',thinking:'Думаю',speaking:'Говорю',timer:'Таймер',notify:'Уведомление',fallback:'Ошибка',guest:'Гости',night:'Ночной сон',mute:'Микрофон выкл.'}
+const PATTERNS={solid:'Ровный свет',breathe:'Дыхание',comet:'Комета',dual_orbit:'Две орбиты',rainbow_soft:'Мягкая радуга',gradient_spin:'Вращение градиента',vu_arc:'Дуга уровня',stereo_balance:'Стереобаланс',countdown_ring:'Обратный отсчёт',pulse_alert:'Тревожный пульс',off:'Выключено'}
+const FONTS={'3x5':'3×5','4x6':'4×6',large:'Крупный',compact:'Компактный'},COLONS={blink:'Мигает',breathe:'Дышит',steady:'Горит'}
+const WIDGETS={date:'Дата',weekday:'День недели',seconds:'Секунды',minute:'Полоса минуты',temp:'Температура',status:'Статус Джарвиса',timer:'Таймер',track:'Текущий трек',text:'Свой текст'}
+const GROUPS={weather:'Погода',music:'Музыка',jarvis:'Джарвис',own:'Дополнения'}
+const DAY={auto:'По расписанию',day:'День',night:'Ночь'},SOURCES={demo:'Демо-ритм',file:'Свой файл',off:'Тишина'}
+let tab='face',group='weather',ringState='idle',picked='weather/rain',sim={temp:-4,wind:5,day:'auto'}
+
+const stable=v=>Array.isArray(v)?'['+v.map(stable).join()+']':v&&typeof v==='object'?'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+stable(v[k])).join()+'}':JSON.stringify(v)
+const stored=()=>{try{const x=JSON.parse(localStorage.getItem(DRAFT));return x?.config?.clock&&x.config.states?.idle&&x.config.music?.ring&&typeof x.rev==='string'?x:null}catch{return null}}
+const asset=async name=>{const r=await fetch('/'+name,{cache:'no-cache',credentials:'same-origin',redirect:'error'});if(!r.ok)throw Error('Не прочитан набор '+name);return r.json()}
+let shipped=null
+export const builtin=()=>shipped||(shipped=Promise.all(BUILTIN.map(x=>asset('pack-'+x+'.json'))).catch(e=>{shipped=null;throw e}))
+const minutes=s=>{const [a,b]=s.split(':').map(Number);return a*60+b}
+const night=(x,d)=>{if(!x.enabled||!TIME.test(x.start)||!TIME.test(x.end))return false;const n=d.getHours()*60+d.getMinutes(),a=minutes(x.start),b=minutes(x.end);return a<b?n>=a&&n<b:n>=a||n<b}
+
+export async function studio(root,{alive}){
+ let [base,addons,packs]=await Promise.all([app.read('studio'),app.read('addons'),builtin()])
+ let cfg=copy(base.value),rev=base.rev,broken='',lib=null,editor=null,cards=[],still=reduced(),shown={kind:'state',state:'idle'},timer=228,seen=0,frameCache={src:null,list:[]}
+ const saved=stored();if(saved&&stable(saved.config)!==stable(base.value)){cfg=saved.config;rev=saved.rev}
+ const index=()=>{lib=arrange([...packs,...addons.value.packs])};index()
+ const sound=createSound(),show=createShow()
+ const dirty=()=>stable(cfg)!==stable(base.value)
+
+ const stage=h('div',{class:'stage'}),mode=h('span',{class:'twin-mode'})
+ const station=createStation(stage,{view:tab==='ring'?'ring':'front',free:true,onMode:m=>mode.textContent=m==='webgl'?'':'2D: WebGL 2 недоступен',label:'3D-модель Станции. Перетаскивание и стрелки вращают на 360°, плюс и минус меняют масштаб, двойной клик или 0 сбрасывает вид.'})
+ const caption=h('p',{class:'twin-info','aria-live':'polite'})
+ const body=h('div',{class:'tab-body'}),notice=h('div',{class:'lab-notice','aria-live':'polite'}),state=h('div',{class:'save-state'})
+ const views=seg('Ракурс',VIEW,tab==='ring'?'ring':'front',v=>station.setView(v),{cls:'views wrap'})
+ stage.addEventListener('station-reset',()=>views.set('front'))
+ const flag=(name,label,on,fn,o={})=>{const b=plain(label,()=>{const v=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',String(v));fn(v)},{...o,pressed:on,act:name});return b}
+ const run=flag('play','Движение',!still,v=>{still=!v;station.kick()},{title:'Пуск и пауза анимации'})
+ const orbit=flag('orbit','Облёт',false,v=>station.orbit(v),{title:'Медленный автоматический облёт'})
+ const hold=flag('hold','Захват касания',false,v=>{station.hold(v);stage.classList.toggle('held',v)},{title:'Пока включён, палец вращает модель во все стороны и не листает страницу'})
+ const twin=h('div',{class:'lab-twin twin studio-twin'},
+  h('div',{class:'twin-view studio-view'},stage,h('div',{class:'twin-top'},h('p',{class:'sim',role:'status'},led('warn'),h('span',{},'Симуляция / макет')),mode),
+   station.mode==='webgl'?h('div',{class:'zoom'},plain('',()=>station.zoom(.85),{icon:'plus',kind:'icon',label:'Приблизить'}),plain('',()=>station.zoom(1.18),{icon:'minus',kind:'icon',label:'Отдалить'})):null),
+  h('div',{class:'studio-deck'},views,h('div',{class:'tools'},run,station.mode==='webgl'?[orbit,hold,plain('Сброс вида',()=>{views.set('front');station.setView('front')})]:null),
+   h('div',{class:'form-grid studio-sim'},seg('Время суток на модели',DAY,sim.day,v=>{sim.day=v;touch()})),caption))
+
+ const sceneOf=name=>name==='face'?'Циферблат':name==='frames'?'Свои кадры':lib.map.get(name)?.title||'Нет сцены: '+name
+ const tune=x=>cfg.tunes[x.key]||{speed:x.speed,brightness:x.brightness}
+ const isNight=now=>sim.day==='night'||sim.day==='auto'&&night(cfg.screen.schedule,now)
+ function frameList(){if(frameCache.src!==cfg.frames.items){frameCache={src:cfg.frames.items,list:cfg.frames.items.map(unpack)}}return frameCache.list}
+ function plan(now){
+  const dark=isNight(now)
+  let who=shown.state||'idle',scene,ring,ringKey
+  if(shown.kind==='state'&&who==='idle'&&dark)who='night'
+  if(shown.kind==='music'){
+   scene=!sound.playing&&sound.kind!=='off'?'music/pause':sound.skipping?'music/skip':cfg.music.scene;ring=cfg.music.ring;ringKey='music'
+  }else if(shown.kind==='state'){scene=cfg.states[who].scene;ring=cfg.states[who].ring;ringKey=who}
+  else{
+   scene=shown.kind==='scene'?shown.id:shown.kind
+   const own=lib.map.get(scene)
+   ring=own?.ring||(own?.group==='music'&&cfg.music.react?cfg.music.ring:cfg.states[own?.group==='jarvis'&&cfg.states[scene.split('/')[1]]?scene.split('/')[1]:dark?'night':'idle'].ring);ringKey=scene
+  }
+  const x=lib.map.get(scene),t=x?tune(x):null
+  if(!x&&scene!=='frames')scene='face'
+  const cap=dark?Math.min(cfg.screen.brightness,cfg.screen.night_max):cfg.screen.brightness
+  return {scene,x,ring,ringKey,dark,who,speed:t?t.speed:50,gain:cap/100*(t?t.brightness:100)/100,screenPct:cap,ringPct:dark?Math.min(ring.brightness,ring.night_max):ring.brightness}
+ }
+ const context=(now,p)=>({now,temp:sim.temp,wind:sim.wind,track:sound.track,timer:{left:timer,total:300},fraction:timer/300,state:p?.x?.group==='jarvis'?p.scene.split('/')[1]:p?.who||'idle',volume:40,audio:sound.audio})
+ let last=''
+ station.drive(dt=>{
+  const step=still?0:dt,now=new Date()
+  timer-=step;if(timer<=0)timer=300
+  sound.step(still?.016:dt,still)
+  const p=plan(now),c=context(now,p)
+  const out=show.step(step,{key:p.scene,still,scene:p.x,frames:p.scene==='frames'?{...cfg.frames,list:frameList()}:null,face:cfg,speed:p.speed,gain:p.gain,ring:p.ring,ringKey:p.ringKey,ringGain:p.ringPct/100,ctx:c})
+  if(cards.length&&(still||(seen+=dt)>.045)){for(const k of cards)k.draw(still?0:seen,c);seen=0}
+  const text='На модели: '+(shown.kind==='state'?STATES[p.who]+' · ':'')+sceneOf(p.scene)+' · экран '+Math.round(p.gain*100)+'% · кольцо: '+PATTERNS[p.ring.pattern].toLowerCase()+' '+p.ringPct+'%'+(p.dark?' · ночь':'')
+  if(text!==last)clear(caption,last=text)
+  return {...out,moving:!still}
+ })
+ const touch=()=>station.kick()
+
+ function persist(){
+  try{if(dirty())localStorage.setItem(DRAFT,JSON.stringify({rev,config:cfg}));else localStorage.removeItem(DRAFT);broken=''}
+  catch{broken='Браузер не даёт сохранить черновик: не перезагружайте страницу.'}
+ }
+ function status(){
+  const d=dirty()
+  clear(state,h('span',{},d?'Черновик: только в этом браузере':'Сохранено на панели'),h('span',{},'Физический вывод закрыт SDK Станции'))
+  state.classList.toggle('dirty',d);saveKey.disabled=revertKey.disabled=!d
+  const lost=[...new Set([...Object.values(cfg.states).map(x=>x.scene),cfg.music.scene])].filter(x=>x!=='face'&&x!=='frames'&&!lib.map.has(x))
+  clear(notice,broken?h('p',{class:'banner warn'},broken):null,
+   d&&rev!==base.rev?h('div',{class:'banner warn'},h('span',{},'Настройка изменилась после того, как начат этот черновик. Сравните перед сохранением.'),
+    plain('Сравнить',()=>app.confirm({title:'Сохранённое и черновик',message:'Слева сохранённая настройка, справа черновик.',ok:'Понятно',detail:compare(base.value,cfg)})),plain('Оставить черновик',()=>{rev=base.rev;persist();status()})):null,
+   base.notice?h('p',{class:'banner warn'},base.notice):null,addons.notice?h('p',{class:'banner warn'},addons.notice):null,
+   lost.length?h('p',{class:'banner warn'},'Нет сцен: '+lost.join(', ')+'. Вместо них показан циферблат.'):null)
+ }
+ let wait=0
+ function changed(redraw){clearTimeout(wait);wait=setTimeout(()=>{persist();status()},120);if(redraw)render();touch()}
+ function look(x){shown=x;touch()}
+
+ function face(){
+  const s=cfg.screen,w=cfg.widgets,wrong=h('p',{class:'error',role:'alert'})
+  const check=()=>clear(wrong,timeError());check()
+  return h('div',{},
+   h('div',{class:'chips',role:'group','aria-label':'Готовые циферблаты'},lib.faces.map(f=>plain(f.title,()=>{cfg.clock=copy(f.clock);cfg.widgets=[...f.widgets];cfg.rotate_s=f.rotate_s;changed(true)},{kind:'chip',pressed:stable(f.clock)===stable(cfg.clock)&&stable(f.widgets)===stable(w)}))),
+   h('div',{class:'form-grid'},select('Шрифт часов',cfg.clock.font,FONTS,v=>{cfg.clock.font=v;changed(true)}),
+    h('div',{class:'field'},h('span',{class:'cap'},'Формат'),seg('Формат часов',{24:'24 ч',12:'12 ч'},cfg.clock.hours,v=>{cfg.clock.hours=Number(v);changed()})),
+    h('div',{class:'field'},h('span',{class:'cap'},'Двоеточие'),seg('Двоеточие',COLONS,cfg.clock.colon,v=>{cfg.clock.colon=v;changed()},{cls:'wrap'}))),
+   h('h3',{},'Что ещё на экране'),
+   h('div',{class:'chips',role:'group','aria-label':'Виджеты'},Object.entries(WIDGETS).map(([k,name])=>{const at=w.filter(x=>x!=='minute').indexOf(k);return plain((at>=0&&w.length>1?at+1+'. ':'')+name,()=>{cfg.widgets=w.includes(k)?w.filter(x=>x!==k):[...w,k];changed(true)},{kind:'chip',pressed:w.includes(k)})})),
+   h('div',{class:'form-grid'},slider('Смена виджетов',cfg.rotate_s,2,60,1,v=>{cfg.rotate_s=v;changed()},v=>'каждые '+v+' с'),
+    w.includes('text')?[input('Текст',cfg.text.value,v=>{cfg.text.value=v;changed()},{maxlength:80,hint:'До 80 знаков. Длинный текст идёт бегущей строкой.'}),slider('Скорость строки',cfg.text.speed,1,100,1,v=>{cfg.text.speed=v;changed()})]:null,
+    w.includes('temp')?slider('Температура в макете',sim.temp,-40,45,1,v=>{sim.temp=v;touch()},v=>v+'°'):null),
+   h('h3',{},'Яркость экрана'),
+   h('div',{class:'form-grid wide'},stepper('Днём',s.brightness,v=>{s.brightness=v;changed()}),stepper('Потолок ночью',s.night_max,v=>{s.night_max=v;changed()})),
+   h('div',{class:'form-grid'},toggle('Ночь по расписанию',s.schedule.enabled,v=>{s.schedule.enabled=v;changed()}),timeField('Начало',s.schedule.start,v=>{s.schedule.start=v;changed();check()}),timeField('Конец',s.schedule.end,v=>{s.schedule.end=v;changed();check()})),wrong)
+ }
+ const timeError=()=>{const x=cfg.screen.schedule;return !TIME.test(x.start)||!TIME.test(x.end)?'Время начала и конца: ЧЧ:ММ, от 00:00 до 23:59.':x.start===x.end?'Начало и конец расписания совпадают.':''}
+
+ function player(redraw=render){
+  const name=h('p',{class:'hint'},sound.kind==='file'?'Играет: '+sound.fileName:sound.kind==='demo'?'Беззвучный ритм 112 ударов в минуту.':'Уровень на нуле.')
+  const file=h('input',{type:'file',accept:'audio/*',hidden:true,'aria-label':'Аудиофайл'})
+  file.addEventListener('change',()=>app.act(async()=>{if(file.files[0])await sound.open(file.files[0]);if(alive())redraw()}))
+  const pick=seg('Источник ритма',SOURCES,sound.kind,v=>{if(v==='file'){file.click();return false}sound.use(v);redraw();touch()})
+  return h('div',{class:'source'},pick,file,h('div',{class:'tools'},plain('Реакция на музыку',()=>{const on=!(cfg.music.react&&shown.kind==='music');cfg.music.react=on;look(on?{kind:'music'}:{kind:'state',state:'idle'});changed();redraw()},{act:'react',pressed:cfg.music.react&&shown.kind==='music',title:'Экран и кольцо идут под один уровень и ритм'}),plain('',()=>{sound.toggle();redraw();touch()},{icon:sound.playing?'pause':'play',kind:'icon',label:sound.playing?'Пауза':'Играть',disabled:sound.kind==='off'}),plain('',()=>{sound.next();touch()},{icon:'next',kind:'icon',label:'Следующий трек',disabled:sound.kind==='off'})),name,
+   note('Файл играет только в браузере и никуда не отправляется. Уровень звука самой Станции узел не отдаёт.'))
+ }
+ function gallery(){
+  const list=[...lib.map.values()].filter(x=>group==='own'?!BUILTIN.includes(x.pack):x.group===group&&BUILTIN.includes(x.pack))
+  if(list.length&&!list.some(x=>x.key===picked))picked=list[0].key
+  const x=lib.map.get(picked),mine=x&&list.includes(x)
+  cards=[]
+  const grid=h('div',{class:'cards'},list.map(q=>{
+   const c=h('canvas',{width:W,height:H,'aria-hidden':'true'}),g=c.getContext('2d'),v=new Float32Array(N),m={drift:0,peaks:new Map()};let t=1.35
+   cards.push({draw(dt,ctx){const u=tune(q),r=2**((u.speed-50)/25);t+=dt*r;m.drift+=dt*r*ctx.wind;drawScene(v,q,t,q.group==='jarvis'?{...ctx,state:q.id}:ctx,m,dt);paintDots(g,v,.25+.75*u.brightness/100)}})
+   return h('button',{type:'button',class:'card','aria-pressed':String(q.key===picked),'data-scene':q.key,onclick:()=>{picked=q.key;look({kind:'scene',id:q.key});render();body.querySelector(`[data-scene="${q.key}"]`)?.focus({preventScroll:true})}},c,h('span',{},q.title))
+  }))
+  return h('div',{},seg('Раздел галереи',GROUPS,group,v=>{group=v;render();look({kind:'scene',id:picked})},{cls:'wrap'}),
+   group==='weather'?h('div',{class:'form-grid'},slider('Температура в макете',sim.temp,-40,45,1,v=>{sim.temp=v;touch()},v=>v+'°'),slider('Ветер в макете',sim.wind,0,30,1,v=>{sim.wind=v;touch()},v=>v+' м/с')):null,
+   group==='music'?player():null,
+   list.length?grid:note('Дополнений с анимациями пока нет. Файл добавляется на вкладке «Дополнения».'),
+   mine?[h('h3',{},x.title),h('div',{class:'form-grid wide'},stepper('Скорость',tune(x).speed,v=>{cfg.tunes[x.key]={...tune(x),speed:v};changed()},{min:1,suffix:''}),stepper('Яркость сцены',tune(x).brightness,v=>{cfg.tunes[x.key]={...tune(x),brightness:v};changed()})),
+    h('div',{class:'form-grid'},select('Показывать в состоянии','',{'':'Не назначать',...STATES,music:'Музыка'},v=>{if(!v)return;if(v==='music')cfg.music.scene=x.key;else cfg.states[v].scene=x.key;changed();app.toast(x.title+' → '+(STATES[v]||'Музыка'))}),
+     cfg.tunes[x.key]?h('div',{class:'field'},h('span',{class:'cap'},'Скорость и яркость изменены'),plain('Как в наборе',()=>{delete cfg.tunes[x.key];changed(true)})):null)]:null)
+ }
+ function sceneChoice(current){
+  const all={face:'Циферблат',frames:'Свои кадры'};for(const x of lib.map.values())all[x.key]=x.title+' · '+(GROUPS[x.group]||'Дополнение')
+  if(!all[current])all[current]='Нет сцены: '+current
+  return all
+ }
+ function ring(){
+  const music=ringState==='music',own=music?cfg.music:cfg.states[ringState],r=own.ring,name=music?'Музыка':STATES[ringState]
+  const choose=k=>{ringState=k;look(k==='music'?{kind:'music'}:{kind:'state',state:k});render();body.querySelector(`[data-state="${k}"]`).focus({preventScroll:true})}
+  const dot=k=>{const q=k==='music'?cfg.music.ring:cfg.states[k].ring;return {'--dot':q.pattern==='off'?'#3a3f48':q.from}}
+  return h('div',{},
+   h('div',{class:'ring-states',role:'group','aria-label':'Состояние кольца'},Object.entries({...STATES,music:'Музыка'}).map(([k,n])=>h('button',{type:'button',class:'ring-state','aria-pressed':String(k===ringState),'data-state':k,onclick:()=>choose(k)},h('i',{class:'dot','aria-hidden':'true',style:dot(k)}),h('b',{},n),h('small',{},PATTERNS[(k==='music'?cfg.music.ring:cfg.states[k].ring).pattern])))),
+   music?player():null,
+   h('div',{class:'form-grid'},select('Рисунок · '+name,r.pattern,PATTERNS,v=>{r.pattern=v;changed(true)}),select('Экран · '+name,own.scene,sceneChoice(own.scene),v=>{own.scene=v;changed()})),
+   h('div',{class:'chips',role:'group','aria-label':'Готовые кольца'},lib.rings.map(p=>plain(p.title,()=>{own.ring=copy(p.ring);changed(true)},{kind:'chip',pressed:stable(p.ring)===stable(r)}))),
+   h('div',{class:'form-grid'},r.pattern==='rainbow_soft'||r.pattern==='off'?null:color(DUAL.has(r.pattern)?'Первый цвет':'Цвет',r.from,v=>{r.from=v;body.querySelector(`[data-state="${ringState}"] .dot`)?.style.setProperty('--dot',v);changed()}),
+    DUAL.has(r.pattern)?color('Второй цвет',r.to,v=>{r.to=v;changed()}):null,
+    slider('Скорость',r.speed,1,100,1,v=>{r.speed=v;changed()}),slider('Плавность и хвост',r.tail,1,100,1,v=>{r.tail=v;changed()}),
+    h('div',{class:'field'},h('span',{class:'cap'},'Вращение'),seg('Направление вращения',{false:'По часовой',true:'Против'},r.reverse,v=>{r.reverse=v==='true';changed()}))),
+   h('div',{class:'form-grid wide'},stepper('Яркость кольца',r.brightness,v=>{r.brightness=v;changed()}),stepper('Потолок ночью',r.night_max,v=>{r.night_max=v;changed()})))
+ }
+ function framesTab(){
+  editor=framesEditor(cfg.frames,next=>{cfg.frames=next;changed()})
+  return editor.el
+ }
+ async function saveAddons(packs,done){
+  try{addons=await app.write('save',{item:'addons',data:{version:1,packs},rev:addons.rev})}
+  catch(e){if(e.status===409)addons=await app.read('addons');throw e}
+  index();render();status();touch();app.toast(done)
+ }
+ function addonsTab(){
+  const problem=h('p',{class:'error',role:'alert'}),area=h('textarea',{id:nextId(),rows:'6',spellcheck:'false','aria-label':'JSON дополнения',placeholder:'{"format":"jarvis-pack","version":1,…}'}),file=h('input',{type:'file',accept:'.json,application/json',hidden:true,'aria-label':'Файл дополнения'})
+  file.addEventListener('change',async()=>{const f=file.files[0];if(f&&f.size>48*1024)clear(problem,'Размер дополнения: до 48 КиБ');else if(f){area.value=await f.text();clear(problem)}file.value=''})
+  const count=p=>['сцен '+(p.scenes||[]).length,'циферблатов '+(p.faces||[]).length,'колец '+(p.rings||[]).length].filter(x=>!x.endsWith(' 0')).join(' · ')
+  const add=async()=>{
+   clear(problem)
+   try{
+    let x;try{x=JSON.parse(area.value)}catch{throw Error('Это не JSON')}
+    const p=await app.run('pack-check',{data:x}),old=addons.value.packs.find(q=>q.id===p.id)
+    if(!await app.confirm({title:(old?'Обновить «':'Добавить «')+p.title+'»?',message:'В дополнении: '+count(p)+'. Это только описание сцен, код в нём не выполняется. Прошлый список сохранится в копиях.',ok:old?'Обновить':'Добавить'}))return
+    await saveAddons([...addons.value.packs.filter(q=>q.id!==p.id),p],'Дополнение добавлено')
+   }catch(e){if(area.isConnected)clear(problem,e.message);throw e}
+  }
+  const row=(p,own)=>h('li',{},h('b',{},p.title),h('span',{class:'dim'},count(p)),own?h('span',{class:'tools'},plain('Скачать',()=>download(p.id+'.json',p)),key('Удалить',async()=>{
+   if(!await app.confirm({title:'Удалить «'+p.title+'»?',message:'Состояния, где выбраны его сцены, покажут циферблат. Вернуть список можно из копий.',ok:'Удалить',risk:true}))return
+   await saveAddons(addons.value.packs.filter(q=>q!==p),'Дополнение удалено')},{kind:'danger'})):h('span',{class:'tools'},tag('встроенный'),plain('Скачать',()=>download('jarvis-'+p.id+'.json',p))))
+  return h('div',{},h('ul',{class:'pack-list'},packs.map(p=>row(p,false)),addons.value.packs.map(p=>row(p,true))),
+   h('h3',{},'Добавить дополнение'),area,h('div',{class:'tools'},key('Проверить и добавить',add,{kind:'primary',act:'pack-add'}),plain('Открыть файл',()=>file.click()),file,plain('Скачать мои настройки как набор',()=>download('my-faces.json',mine()))),problem,
+   note('Дополнение — один JSON-файл до 48 КиБ: сцены из готовых слоёв, циферблаты и кольца. Скачанный встроенный набор можно взять за образец.'))
+ }
+ function mine(){
+  return {format:'jarvis-pack',version:1,id:'my-set',title:'Мой набор',scenes:[],faces:[{id:'face',title:'Мой циферблат',clock:copy(cfg.clock),widgets:[...cfg.widgets],rotate_s:cfg.rotate_s}],rings:[...Object.entries(STATES),['music','Музыка']].map(([k,n])=>({id:k,title:n,ring:copy(k==='music'?cfg.music.ring:cfg.states[k].ring)}))}
+ }
+
+ function render(){
+  editor?.destroy();editor=null;cards=[]
+  clear(body,{face,gallery,ring,frames:framesTab,addons:addonsTab}[tab]())
+  touch()
+ }
+ const focusOf={face:()=>({kind:'face'}),gallery:()=>({kind:'scene',id:picked}),ring:()=>ringState==='music'?{kind:'music'}:{kind:'state',state:ringState},frames:()=>({kind:'frames'}),addons:()=>({kind:'state',state:'idle'})}
+ const tabs=seg('Разделы студии',TABS,tab,v=>{app.hush();tab=v;const w=v==='ring'?'ring':'front';if(v!=='addons'){views.set(w);station.setView(w)}render();look(focusOf[v]())},{cls:'tabs'})
+
+ async function reload(){base=await app.read('studio')}
+ const settle=()=>{cfg=copy(base.value);rev=base.rev;clearTimeout(wait);persist();status();render()}
+ async function save(){
+  const wrong=timeError();if(wrong){if(tab!=='face'){tab='face';tabs.set(tab);render()}throw Error(wrong+' Черновик сохранён в браузере.')}
+  if(!await app.confirm({title:'Сохранить студию?',message:'Изменятся циферблат, сцены и кольцо в макете. На экран Станции панель не выводит. Прошлая версия сохранится в копиях.',ok:'Сохранить'}))return
+  try{base=await app.write('save',{item:'studio',data:cfg,rev})}
+  catch(e){
+   if(e.status===409){await reload();status();throw Error('Настройка уже изменилась на панели. Черновик сохранён — сравните и сохраните снова.')}
+   throw Error(e.message+'. Черновик сохранён в браузере.')
+  }
+  settle();app.toast('Студия сохранена')
+ }
+ async function revert(){if(await app.confirm({title:'Отбросить черновик?',message:'Все несохранённые изменения студии пропадут.',ok:'Отбросить',risk:true})){await reload();settle()}}
+ async function defaults(){if(await app.confirm({title:'Взять заводские значения?',message:'Они попадут в черновик. Сохранённая настройка не изменится, пока вы не нажмёте «Сохранить».',ok:'Взять'})){cfg=await asset('studio.json');changed(true)}}
+ const saveKey=key('Сохранить',save,{kind:'primary',act:'save-studio'}),revertKey=key('Отбросить',revert),resetKey=key('Заводские',defaults)
+ root.append(h('div',{class:'lab studio'},twin,h('div',{class:'lab-work'},notice,tabs,body,h('div',{class:'sticky-save'},h('div',{class:'savebar'},state,resetKey,revertKey,saveKey)))))
+ status();render();look(focusOf[tab]())
+ const hidden=()=>{if(document.hidden)sound.hush()};document.addEventListener('visibilitychange',hidden)
+ return {destroy(){clearTimeout(wait);persist();document.removeEventListener('visibilitychange',hidden);editor?.destroy();sound.destroy();station.destroy()}}
+}

@@ -35,9 +35,11 @@ func TestPreview(t *testing.T) {
 	defer l.Close()
 	addr := l.Addr().String()
 	h := hubTest(t, n)
+	s.files["audio"] = n.dir + "/smooth-audio.json"
+	loud := object{"ok": true, "configured": true, "enabled": true, "index": 42, "steps": 100, "percent": 42, "target": 42, "ceiling": 60, "db": -27.9, "register": 151, "ramping": false}
 	a := newWeb(n.dir, addr, func(q Request) Reply {
 		switch q.Op {
-		case "board", "nodes", "display", "frame", "preview-state":
+		case "board", "nodes", "display", "frame", "preview-state", "pack-check":
 			makeSvc := func(pid, rss, code int) object {
 				return service(procEntry{pid: pid, rss: rss * 1024, start: 50000 + pid*60}, 180400, code)
 			}
@@ -55,7 +57,7 @@ func TestPreview(t *testing.T) {
 			p := []period{{Responses: 1, Calls: 1, In: 123, Out: 12, MS: 784}, {}, {}}
 			return done(object{"periods": object{"all": p, "polza": p, "gigachat": p, "combined": p}, "first": time.Now().Unix(), "status": object{"polza": 200}})
 		case "read", "dry", "catalog", "diff", "mode", "save", "restore", "forget":
-			if q.Item == "display" {
+			if q.Item == "display" || addonKey(q.Item) {
 				return h.handle(q)
 			}
 			r := n.handle(q)
@@ -63,6 +65,17 @@ func TestPreview(t *testing.T) {
 				return fail("invalid")
 			}
 			return r
+		case "volume":
+			return done(loud)
+		case "volume-set":
+			var o volumeOrder
+			if !strict(q.Data, &o) || !o.valid() || q.Confirm != "volume-set" {
+				return outcome(errData)
+			}
+			if o.Percent != nil {
+				loud["index"], loud["percent"], loud["target"] = min(*o.Percent, 60), min(*o.Percent, 60), min(*o.Percent, 60)
+			}
+			return done(loud)
 		case "wav":
 			return fail("Тестовая фраза отклонена")
 		default:

@@ -45,6 +45,7 @@ const paths={
  x:'M6 6l12 12M18 6 6 18',plus:'M5 12h14M12 5v14',minus:'M5 12h14',
  pencil:'M4 20l1-4L16 5l3 3L8 19ZM14 7l3 3',erase:'M8 19h12M4 14l9-9 7 7-7 7H9Z',
  fill:'M5 11 12 4l7 7-7 7ZM5 11h14M20 16c2 3 2 4 0 4s-2-1 0-4',
+ play:'M8 5v14l11-7Z',gradient:'M4 5v14M8 5v14M13 6v2m0 3v2m0 3v2M19 7v1m0 4v1m0 4v1',
  mirror:'M12 3v18M9 7 3 17h6ZM15 7l6 10h-6Z',pick:'M14 5l5 5M16 3a2.8 2.8 0 0 1 5 5l-3 3-5-5ZM13 8 4 17v3h3l9-9',
  undo:'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3',redo:'m15 14 5-5-5-5m5 5H10a6 6 0 0 0 0 12h3'
 }
@@ -143,6 +144,20 @@ export function slider(label,value,min,max,step,onchange,format=v=>String(v)){
  const el=h('input',{id,type:'range',min,max,step,value,oninput:()=>{const v=Number(el.value);clear(out,format(v));onchange(v)}})
  return h('div',{class:'fader'},h('div',{class:'fader-h'},h('label',{for:id},label),out),el)
 }
+export function stepper(label,value,onchange,{min=0,max=100,big=0,suffix='%',cls=''}={}){
+ const id=nextId()
+ let now=value
+ const range=h('input',{id,type:'range',min,max,step:1,value,oninput:()=>go(Number(range.value))})
+ const field=h('input',{type:'number',min,max,step:1,value,inputmode:'numeric','aria-label':label+', число'})
+ const show=()=>{range.value=now;if(document.activeElement!==field)field.value=now}
+ const go=v=>{v=Math.max(min,Math.min(max,Math.round(v)));if(!Number.isFinite(v))return;const same=v===now;now=v;show();if(!same)onchange(v)}
+ field.addEventListener('input',()=>{const v=field.valueAsNumber;if(Number.isInteger(v)&&v>=min&&v<=max)go(v)})
+ field.addEventListener('blur',show)
+ const by=n=>h('button',{type:'button',class:'key',onclick:()=>go(now+n),'aria-label':label+': '+(n>0?'плюс ':'минус ')+Math.abs(n)},(n>0?'+':'−')+Math.abs(n))
+ const box=h('div',{class:'stepper '+cls},h('label',{for:id},label),h('div',{class:'stepper-n'},field,suffix?h('span',{'aria-hidden':'true'},suffix):null),range,h('div',{class:'stepper-k'},big?by(-big):null,by(-1),by(1),big?by(big):null))
+ box.set=v=>{now=v;show()}
+ return box
+}
 export function color(label,value,onchange){
  const id=nextId()
  const out=h('code',{},value.toUpperCase())
@@ -183,7 +198,7 @@ export const STATES={idle:'Покой',listening:'Слушает',thinking:'Ду
 export const SCENES={clock:'Часы',weather:'Погода',jarvis_state:'Значок состояния',audio_level:'Уровень звука',ticker:'Бегущая строка',custom_bitmap:'Свой кадр',off:'Выключено'}
 export const PATTERNS={solid:'Ровный свет',breathe:'Дыхание',comet:'Комета',vu_arc:'Дуга уровня',split_stereo:'Стерео пополам',pulse_alert:'Тревожный пульс',off:'Выключено'}
 export const MODES={normal:'Джарвис',guest:'Гости',night:'Ночной',eco:'Экономия'}
-export const NAMES={'persona-core':'Основа личности','persona-primary':'Обычные ответы','persona-advanced':'Глубокий разбор',options:'Режимы',policy:'Параметры моделей',language:'Память и лексика',external:'Озвучка',rules:'Маршруты',voice:'Параметры Piper',display:'Экран и кольцо',nodes:'Доп. серверы'}
+export const NAMES={'persona-core':'Основа личности','persona-primary':'Обычные ответы','persona-advanced':'Глубокий разбор',options:'Режимы',policy:'Параметры моделей',language:'Память и лексика',external:'Озвучка',rules:'Маршруты',voice:'Параметры Piper',display:'Экран и кольцо',nodes:'Доп. серверы',studio:'Студия',addons:'Дополнения',audio:'Плавная громкость'}
 export const EFFECT={
  voice:'Модель перезагрузится. На время запуска возможен штатный голос Алисы. Туннель и Home Assistant останутся запущены.',
  external:'Мост проверит новый профиль и перечитает его. Изменится голос следующих ответов.',
@@ -192,6 +207,9 @@ export const EFFECT={
  policy:'Новые параметры затронут следующие запросы, включая выбор платного маршрута.',
  display:'Изменятся сцены и кольцо в предпросмотре. На экран Станции панель не выводит.',
  nodes:'Изменится список доп. серверов на панели. Сами серверы не затрагиваются.',
+ studio:'Изменятся циферблат, сцены и кольцо в макете. На экран Станции панель не выводит.',
+ addons:'Изменится список дополнений в студии. На экран Станции панель не выводит.',
+ audio:'Роутер перечитает настройку плавной громкости. Если управление Станцией включено, она подействует на следующую команду.',
  options:'Новые режимы, словарь и локальные реплики заменят текущую настройку.'
 }
 export const effect=k=>EFFECT[k]||'Новая инструкция будет использована при следующем обращении к модели.'

@@ -1,0 +1,24 @@
+{"format":"jarvis-pack","version":1,"id":"music","title":"Музыка и звук",
+"scenes":[
+ {"id":"bars","title":"Полосный эквалайзер","group":"music","speed":50,"brightness":85,"ring":{"pattern":"vu_arc","from":"#2BD46A","to":"#FF4B2B","speed":50,"tail":60,"brightness":75,"night_max":12,"reverse":false},"layers":[
+  {"type":"bars","count":12,"gap":1,"anchor":"bottom","peaks":true,"x":1,"y":1,"w":23,"h":14}]},
+ {"id":"scope","title":"Осциллограф","group":"music","speed":50,"brightness":80,"ring":{"pattern":"stereo_balance","from":"#35B8FF","to":"#B45CFF","speed":50,"tail":60,"brightness":70,"night_max":12,"reverse":false},"layers":[
+  {"type":"wave","y":8,"amp":6,"cycles":2,"source":"audio","thick":1.3},
+  {"type":"wave","y":8,"amp":6,"cycles":2,"source":"audio","thick":3.4,"level":14}]},
+ {"id":"spread","title":"Расходящийся спектр","group":"music","speed":50,"brightness":85,"ring":{"pattern":"vu_arc","from":"#8C5BFF","to":"#FF5BB0","speed":50,"tail":60,"brightness":75,"night_max":12,"reverse":false},"layers":[
+  {"type":"bars","count":13,"gap":1,"anchor":"center","x":0,"y":0,"w":25,"h":16}]},
+ {"id":"pulse","title":"Мягкий пульс бита","group":"music","speed":50,"brightness":80,"ring":{"pattern":"breathe","from":"#FF5470","to":"#FFFFFF","speed":70,"tail":60,"brightness":70,"night_max":12,"reverse":false},"layers":[
+  {"type":"circle","x":12.5,"y":8,"r":4.6,"fill":true,"mod":{"wave":"beat","min":30}},
+  {"type":"ripple","x":12.5,"y":8,"r":13,"count":2,"ms":1500,"thick":1.4,"level":42}]},
+ {"id":"track","title":"Прогресс трека","group":"music","speed":50,"brightness":80,"ring":{"pattern":"countdown_ring","from":"#35D07F","to":"#0D3A24","speed":50,"tail":60,"brightness":65,"night_max":12,"reverse":false},"layers":[
+  {"type":"text","value":"track","x":0,"y":1,"w":25,"scroll":45},
+  {"type":"bars","count":12,"gap":1,"anchor":"bottom","x":1,"y":7,"w":23,"h":5,"level":45},
+  {"type":"progress","value":"track","x":0,"y":14,"w":25,"h":2}]},
+ {"id":"pause","title":"Пауза и продолжение","group":"music","speed":50,"brightness":80,"ring":{"pattern":"breathe","from":"#C8CDD4","to":"#FFFFFF","speed":25,"tail":60,"brightness":40,"night_max":12,"reverse":false},"layers":[
+  {"type":"frames","items":[[".##...##.",".##...##.",".##...##.",".##...##.",".##...##.",".##...##.",".##...##.",".##...##.",".##...##."],[".#.......",".###.....",".#####...",".#######.",".########",".#######.",".#####...",".###.....",".#......."]],"ms":1600,"fade":true,"x":8,"y":2},
+  {"type":"progress","value":"track","x":0,"y":14,"w":25,"h":2,"level":55}]},
+ {"id":"skip","title":"Переключение трека","group":"music","speed":50,"brightness":80,"ring":{"pattern":"comet","from":"#FFFFFF","to":"#35D07F","speed":85,"tail":45,"brightness":75,"night_max":12,"reverse":false},"layers":[
+  {"type":"sprite","rows":["#...#....","##..##...",".##..##..","..##..##.","...##..##","..##..##.",".##..##..","##..##...","#...#...."],"x":0,"y":2,"vx":14,"vy":0,"wrap":true},
+  {"type":"text","value":"track","x":0,"y":11,"w":25,"scroll":60,"level":65}]}],
+"faces":[],
+"rings":[]}

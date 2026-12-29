@@ -26,6 +26,11 @@ type DuckController interface {
 	Duck(ctx context.Context, pct int) (restore func(context.Context) error, err error)
 }
 
+type LocalDucker interface {
+	DuckController
+	Ducking() bool
+}
+
 type SoundPlayer interface {
 	Play(ctx context.Context, sound string) error
 }
@@ -34,6 +39,7 @@ type SoundController struct {
 	cfg    SoundsConfig
 	mu     sync.Mutex
 	ducker DuckController
+	local  LocalDucker
 	player SoundPlayer
 	sleep  func(context.Context, time.Duration) error
 }
@@ -91,8 +97,12 @@ func (s *SoundController) Play(ctx context.Context, sound string) (bool, error) 
 	defer s.mu.Unlock()
 	ducked := false
 	var restore func(context.Context) error
-	if s.ducker != nil && s.cfg.DuckPct > 0 {
-		if fn, err := s.ducker.Duck(ctx, s.cfg.DuckPct); err == nil && fn != nil {
+	ducker := s.ducker
+	if s.local != nil && s.local.Ducking() {
+		ducker = s.local
+	}
+	if ducker != nil && s.cfg.DuckPct > 0 {
+		if fn, err := ducker.Duck(ctx, s.cfg.DuckPct); err == nil && fn != nil {
 			ducked = true
 			restore = fn
 		}

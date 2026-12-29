@@ -1,0 +1,180 @@
+{
+ "version": 1,
+ "clock": {
+  "font": "4x6",
+  "hours": 24,
+  "colon": "breathe"
+ },
+ "widgets": [
+  "date",
+  "weekday",
+  "temp",
+  "minute"
+ ],
+ "rotate_s": 6,
+ "text": {
+  "value": "",
+  "speed": 45
+ },
+ "screen": {
+  "brightness": 70,
+  "night_max": 12,
+  "schedule": {
+   "enabled": true,
+   "start": "23:00",
+   "end": "07:00"
+  }
+ },
+ "states": {
+  "idle": {
+   "scene": "face",
+   "ring": {
+    "pattern": "breathe",
+    "from": "#4B6A8A",
+    "to": "#FFFFFF",
+    "speed": 20,
+    "tail": 60,
+    "brightness": 30,
+    "night_max": 12,
+    "reverse": false
+   }
+  },
+  "listening": {
+   "scene": "jarvis/listening",
+   "ring": {
+    "pattern": "dual_orbit",
+    "from": "#38B6FF",
+    "to": "#B8E6FF",
+    "speed": 55,
+    "tail": 65,
+    "brightness": 75,
+    "night_max": 12,
+    "reverse": false
+   }
+  },
+  "thinking": {
+   "scene": "jarvis/thinking",
+   "ring": {
+    "pattern": "comet",
+    "from": "#A06BFF",
+    "to": "#2B1560",
+    "speed": 60,
+    "tail": 75,
+    "brightness": 75,
+    "night_max": 12,
+    "reverse": false
+   }
+  },
+  "speaking": {
+   "scene": "jarvis/speaking",
+   "ring": {
+    "pattern": "vu_arc",
+    "from": "#2FD6A5",
+    "to": "#C9FFF0",
+    "speed": 50,
+    "tail": 70,
+    "brightness": 80,
+    "night_max": 12,
+    "reverse": false
+   }
+  },
+  "timer": {
+   "scene": "jarvis/timer",
+   "ring": {
+    "pattern": "countdown_ring",
+    "from": "#FFB347",
+    "to": "#3A2408",
+    "speed": 50,
+    "tail": 60,
+    "brightness": 75,
+    "night_max": 12,
+    "reverse": false
+   }
+  },
+  "notify": {
+   "scene": "jarvis/notify",
+   "ring": {
+    "pattern": "pulse_alert",
+    "from": "#FFD24A",
+    "to": "#5A3E00",
+    "speed": 45,
+    "tail": 60,
+    "brightness": 80,
+    "night_max": 12,
+    "reverse": false
+   }
+  },
+  "fallback": {
+   "scene": "jarvis/fallback",
+   "ring": {
+    "pattern": "pulse_alert",
+    "from": "#FF3B30",
+    "to": "#3A0A07",
+    "speed": 60,
+    "tail": 60,
+    "brightness": 85,
+    "night_max": 12,
+    "reverse": false
+   }
+  },
+  "guest": {
+   "scene": "jarvis/guest",
+   "ring": {
+    "pattern": "rainbow_soft",
+    "from": "#FFFFFF",
+    "to": "#FFFFFF",
+    "speed": 20,
+    "tail": 60,
+    "brightness": 45,
+    "night_max": 12,
+    "reverse": false
+   }
+  },
+  "night": {
+   "scene": "face",
+   "ring": {
+    "pattern": "breathe",
+    "from": "#1B2A4A",
+    "to": "#FFFFFF",
+    "speed": 10,
+    "tail": 60,
+    "brightness": 10,
+    "night_max": 6,
+    "reverse": false
+   }
+  },
+  "mute": {
+   "scene": "jarvis/mute",
+   "ring": {
+    "pattern": "solid",
+    "from": "#FF3B30",
+    "to": "#FFFFFF",
+    "speed": 50,
+    "tail": 60,
+    "brightness": 35,
+    "night_max": 12,
+    "reverse": false
+   }
+  }
+ },
+ "tunes": {},
+ "frames": {
+  "fps": 6,
+  "fade": 60,
+  "items": []
+ },
+ "music": {
+  "react": true,
+  "scene": "music/bars",
+  "ring": {
+   "pattern": "vu_arc",
+   "from": "#2BD46A",
+   "to": "#FF4B2B",
+   "speed": 50,
+   "tail": 60,
+   "brightness": 75,
+   "night_max": 12,
+   "reverse": false
+  }
+ }
+}

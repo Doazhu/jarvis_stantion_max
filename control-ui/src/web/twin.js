@@ -12,6 +12,7 @@ export function twin({view='iso',draft=()=>undefined,onState}={}){
  const mode=h('span',{class:'twin-mode'})
  const station=createStation(stage,{view,onMode:m=>mode.textContent=m==='webgl'?'':'2D: WebGL 2 недоступен'})
  views=seg('Вид модели',VIEW_NAMES,view,v=>station.setView(v),{cls:'views'})
+ stage.addEventListener('station-reset',()=>views.set('iso'))
  const zoom=h('div',{class:'zoom'},plain('',()=>station.zoom?.(.85),{icon:'plus',kind:'icon',label:'Приблизить'}),plain('',()=>station.zoom?.(1.18),{icon:'minus',kind:'icon',label:'Отдалить'}))
  const states=seg('Состояние на модели',{live:'Авто',...STATES},state,v=>{state=v;onState?.(v);load()},{cls:'states'})
  const loop=player(station)
