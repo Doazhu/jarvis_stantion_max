@@ -279,6 +279,8 @@ func (n *Node) handle(q Request) Reply {
 				return n.board()
 			case "nodes":
 				return n.nodeList()
+			case "metrics":
+				return n.metrics(q.Item)
 			case "display":
 				return n.displayConfig()
 			case "frame":
@@ -325,6 +327,8 @@ func (n *Node) handle(q Request) Reply {
 			return outcome(n.store.reloadNow())
 		case "router-restart":
 			return outcome(n.store.restartRouter())
+		case "tools":
+			return n.tools()
 		case "forget":
 			return n.forget(q)
 		case "mode":
@@ -336,7 +340,7 @@ func (n *Node) handle(q Request) Reply {
 func onHub(k string) bool { return k == "voice" || k == "nodes" }
 func mutating(op string) bool {
 	switch op {
-	case "board", "nodes", "display", "frame", "preview-state", "read", "catalog", "diff", "dry", "events", "budget":
+	case "board", "nodes", "metrics", "tools", "display", "frame", "preview-state", "read", "catalog", "diff", "dry", "events", "budget":
 		return false
 	}
 	return true
@@ -349,7 +353,9 @@ func allowed(q Request) bool {
 		return false
 	}
 	switch q.Op {
-	case "board", "nodes", "display", "frame", "catalog", "snap", "events", "budget", "reload", "piper-restart", "router-restart", "forget":
+	case "metrics":
+		return (q.Item == "1h" || q.Item == "24h") && len(q.Data) == 0
+	case "board", "nodes", "tools", "display", "frame", "catalog", "snap", "events", "budget", "reload", "piper-restart", "router-restart", "forget":
 		return q.Item == "" && len(q.Data) == 0
 	case "read", "save", "restore", "diff":
 		return resourceName(q.Item)

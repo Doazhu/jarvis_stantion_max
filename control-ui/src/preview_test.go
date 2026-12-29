@@ -45,6 +45,10 @@ func TestPreview(t *testing.T) {
 			r := object{"mem": 1062 * 1024, "swap": 386 * 1024, "total": 4 << 20, "swapTotal": 2048 * 1024, "cpu": 6.1, "temp": 38.5, "disk": 45900, "diskTotal": 56000, "uptime": 301200, "rtf": .31, "voice": "puriso", "services": object{"ha": makeSvc(1603, 225, 302), "piper": makeSvc(1701, 193, 200), "http": makeSvc(1700, 11, 200), "ttsSSH": makeSvc(1802, 4, -1), "haSSH": makeSvc(1632, 4, 200), "panel": makeSvc(2603, 12, -1), "link": makeSvc(2610, 4, -1)}}
 			seed(h, st, r)
 			return h.handle(q)
+		case "metrics":
+			return done(sampleMetrics(q.Item, time.Now()))
+		case "tools":
+			return done(sampleTools(time.Now()))
 		case "events":
 			return done(object{"events": []Metric{{Time: time.Now().Unix(), Route: "llm", TTS: "piper", Provider: "tts", Reason: "ok", Latency: 890}, {Time: time.Now().Unix(), Route: "think", Provider: "polza", Match: true, Latency: 603, HTTP: 200, Calls: 1, Length: 75}}, "failures": 0, "count": 1})
 		case "budget":
