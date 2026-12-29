@@ -182,6 +182,16 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
             }
             web.navigationDelegate=nil;web=nil;next();return
         }
+        if ProcessInfo.processInfo.environment["QA_ONLY"] == "lab" {
+            try await js("await go('lab');await wait(350)")
+            for (tab,key) in [("Сцены","lab-scenes"),("Редактор","lab-editor"),("Кольцо","lab-ring"),("Яркость и ночь","lab-night")]{
+                try await js("byText('.tabs .key',tab).click();await wait(400);scrollTo(0,0)",["tab":tab])
+                print(width,key,"selected",try await js("return $$('.tabs .key').filter(x=>x.getAttribute('aria-selected')==='true'||x.getAttribute('aria-pressed')==='true').map(x=>x.textContent.trim()).join()"))
+                try await check(key)
+                try await pagesShot(key)
+            }
+            web.navigationDelegate=nil;web=nil;next();return
+        }
         if ProcessInfo.processInfo.environment["QA_ONLY"] == "studio" {
             try await studio()
             print(width,"logout skipped")

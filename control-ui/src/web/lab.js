@@ -22,7 +22,7 @@ export async function lab(root,{alive}){
  const previewDraft=()=>{
   const d=copy(cfg)
   const focus=tab==='editor'?'custom_bitmap':tab==='scenes'?forced:''
-  if(focus){d.display.auto_scene=false;d.display.scene=focus}
+  if(focus&&(focus!=='custom_bitmap'||d.display.custom_bitmap.frames.length)){d.display.auto_scene=false;d.display.scene=focus}
   return d
  }
  let forced=''
@@ -66,7 +66,7 @@ export async function lab(root,{alive}){
   },delay)
  }
  function describe(wanted){
-  clear(shown,tab==='editor'?'На модели: свой кадр из черновика.':tab==='scenes'&&forced?'На модели: сцена «'+SCENES[forced]+'» из черновика.':wanted==='live'?'На модели: расчёт по записанной настройке.':'На модели: состояние «'+STATES[wanted]+'» из черновика.')
+  clear(shown,(tab==='editor'||tab==='scenes'&&forced==='custom_bitmap')&&!cfg.display.custom_bitmap.frames.length?'Своих кадров пока нет. Нарисуйте первый в редакторе — он появится здесь.':tab==='editor'?'На модели: свой кадр из черновика.':tab==='scenes'&&forced?'На модели: сцена «'+SCENES[forced]+'» из черновика.':wanted==='live'?'На модели: расчёт по записанной настройке.':'На модели: состояние «'+STATES[wanted]+'» из черновика.')
  }
  function changed(redraw){persist();status();if(redraw)render();preview()}
 
