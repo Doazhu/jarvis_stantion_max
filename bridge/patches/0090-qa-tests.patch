@@ -1,0 +1,602 @@
+diff --git a/internal/bridge/audio_chaos_test.go b/internal/bridge/audio_chaos_test.go
+new file mode 100644
+index 0000000..d1a27d4
+--- /dev/null
++++ b/internal/bridge/audio_chaos_test.go
+@@ -0,0 +1,230 @@
++package bridge
++
++import (
++	"bytes"
++	"context"
++	"errors"
++	"io"
++	"log/slog"
++	"net/http"
++	"os"
++	"runtime"
++	"strings"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/coder/websocket"
++	"quasarbridge/internal/wire"
++)
++
++type chaosRoundTripper func(*http.Request) (*http.Response, error)
++
++func (fn chaosRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return fn(r) }
++
++func chaosWAVResponse(wav []byte) *http.Response {
++	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"audio/wav"}}, ContentLength: int64(len(wav)), Body: io.NopCloser(bytes.NewReader(wav))}
++}
++
++func chaosTTS(t *testing.T, buffered bool, rt chaosRoundTripper) (ExternalTTSConfig, *ExternalTTS) {
++	t.Helper()
++	c := testPolicy(t, "http://127.0.0.1:18095")
++	if buffered {
++		c.MaxChars, c.BufferedReplyMS = 480, 14000
++	}
++	e := NewExternalTTS()
++	if err := e.Configure(c); err != nil {
++		t.Fatal(err)
++	}
++	e.client.Transport = rt
++	return c, e
++}
++
++func TestChaosBufferedSecondChunkTransport(t *testing.T) {
++	for _, fault := range []struct {
++		name, reason string
++		status       int
++	}{
++		{"connection-reset", "transport", 0},
++		{"cancel-in-flight", "canceled", 0},
++		{"rate-limited", "http_429", 429},
++		{"server-error", "http_500", 500},
++		{"gateway-timeout", "http_504", 504},
++		{"invalid-wav", "invalid_wav_or_codec", 0},
++	} {
++		t.Run(fault.name, func(t *testing.T) {
++			second := make(chan struct{})
++			var attempts atomic.Int32
++			wav := toneWAV(45, 320)
++			c, e := chaosTTS(t, true, func(r *http.Request) (*http.Response, error) {
++				switch attempts.Add(1) {
++				case 1:
++					return chaosWAVResponse(wav), nil
++				case 2:
++					close(second)
++					if fault.reason == "canceled" {
++						<-r.Context().Done()
++						return nil, r.Context().Err()
++					}
++					if fault.status != 0 {
++						return &http.Response{StatusCode: fault.status, Body: http.NoBody}, nil
++					}
++					if fault.reason == "invalid_wav_or_codec" {
++						return chaosWAVResponse([]byte("RIFF")), nil
++					}
++					return nil, io.ErrUnexpectedEOF
++				default:
++					return nil, errors.New("unexpected retry")
++				}
++			})
++			ctx, cancel := context.WithCancel(t.Context())
++			defer cancel()
++			answer := strings.Repeat("Учебная фраза. ", 18)
++			type result struct {
++				b   []byte
++				why string
++			}
++			done := make(chan result, 1)
++			go func() {
++				var stats externalTimings
++				b, why := e.fetchMeasured(ctx, &c, answer, "jarvis_default", false, &stats)
++				done <- result{b, why}
++			}()
++			select {
++			case <-second:
++			case <-time.After(5 * time.Second):
++				t.Fatal("second HTTP call did not start")
++			}
++			if fault.reason == "canceled" {
++				cancel()
++			}
++			select {
++			case out := <-done:
++				if len(out.b) != 0 || out.why != fault.reason || attempts.Load() != 2 || e.busy.Load() {
++					t.Fatalf("second chunk attempts=%d audio=%d reason=%s", attempts.Load(), len(out.b), out.why)
++				}
++			case <-time.After(5 * time.Second):
++				t.Fatal("buffered TTS did not return after fault")
++			}
++		})
++	}
++}
++
++func TestChaosSDKDisconnectAfter200ms(t *testing.T) {
++	const delay = 200 * time.Millisecond
++	wav := toneWAV(400, 440)
++	c, e := chaosTTS(t, false, func(*http.Request) (*http.Response, error) {
++		return chaosWAVResponse(wav), nil
++	})
++	n, w := testNative(t, c, resolverFunc(func(context.Context, string) (Resolution, error) {
++		return Resolution{Route: "llm", Rule: "jarvis_default", Answer: "Проверка отключения."}, nil
++	}))
++	n.ExternalTTS = e
++	down := n.down
++	var began time.Time
++	var brokenAt time.Duration
++	n.down = func(ctx context.Context, k websocket.MessageType, data []byte) error {
++		if f := wire.Decode(data, wire.ServerToClient); f.Kind() != "opaque" && f.Server.GetStreamControl().GetClose() == nil {
++			return down(ctx, k, data)
++		}
++		if began.IsZero() {
++			began = time.Now()
++			return down(ctx, k, data)
++		}
++		timer := time.NewTimer(max(0, delay-time.Since(began)))
++		defer timer.Stop()
++		select {
++		case <-ctx.Done():
++			return ctx.Err()
++		case <-timer.C:
++		}
++		brokenAt = time.Since(began)
++		return io.ErrClosedPipe
++	}
++	if err := n.Client(t.Context(), websocket.MessageBinary, soundInput("chaos-disconnect")); err != nil {
++		t.Fatal(err)
++	}
++	n.wg.Wait()
++	if g, s, c := w.counts(); g != 0 || s != 1 || c != 0 || brokenAt < delay {
++		t.Fatalf("after simulated disconnect generate=%d speak=%d close=%d fault_at=%s", g, s, c, brokenAt)
++	}
++	t.Logf("fault_after_first_audio_ms=%d generate=0 speak=1 close=0", brokenAt.Milliseconds())
++}
++
++func TestChaosReconnectSoak(t *testing.T) {
++	old := slog.Default()
++	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
++	t.Cleanup(func() { slog.SetDefault(old) })
++	var dwell time.Duration
++	if s := os.Getenv("QB_CHAOS_SOAK"); s != "" {
++		var err error
++		dwell, err = time.ParseDuration(s)
++		if err != nil || dwell < time.Second || dwell > 10*time.Minute {
++			t.Fatal("invalid soak duration")
++		}
++	}
++	wav := toneWAV(30, 310)
++	_, e := chaosTTS(t, false, func(*http.Request) (*http.Response, error) {
++		return chaosWAVResponse(wav), nil
++	})
++	resolve := resolverFunc(func(context.Context, string) (Resolution, error) {
++		return Resolution{Route: "llm", Rule: "jarvis_default", Answer: "Проверка сессии."}, nil
++	})
++	var cycles, full, interrupted int
++	cycle := func(disconnect bool) {
++		var gen, speak, close int
++		n := NewNative(t.Context(), func(_ context.Context, _ websocket.MessageType, data []byte) error {
++			if wire.Decode(data, wire.ClientToServer).Kind() == "TtsGenerate" {
++				gen++
++			}
++			return nil
++		}, func(_ context.Context, _ websocket.MessageType, data []byte) error {
++			f := wire.Decode(data, wire.ServerToClient)
++			if f.Kind() == "TtsSpeak" {
++				speak++
++			}
++			if f.Server.GetStreamControl().GetClose() != nil {
++				close++
++			}
++			return nil
++		}, resolve)
++		n.ExternalTTS = e
++		if err := n.Client(t.Context(), websocket.MessageBinary, soundInput("chaos-soak")); err != nil {
++			n.Close()
++			t.Fatal(err)
++		}
++		if !disconnect {
++			n.wg.Wait()
++		}
++		n.Close()
++		if gen != 0 || speak > 1 || close > 1 || close > speak || (!disconnect && (speak != 1 || close != 1)) || e.busy.Load() {
++			t.Fatalf("invalid lifecycle: interrupted=%t generate=%d speak=%d close=%d", disconnect, gen, speak, close)
++		}
++	}
++	for i := range 12 {
++		cycle(i%2 == 0)
++	}
++	runtime.GC()
++	var before, after runtime.MemStats
++	runtime.ReadMemStats(&before)
++	gb := runtime.NumGoroutine()
++	start := time.Now()
++	for cycles < 48 || time.Since(start) < dwell {
++		disconnect := cycles%3 != 0
++		cycle(disconnect)
++		cycles++
++		if disconnect {
++			interrupted++
++		} else {
++			full++
++		}
++	}
++	runtime.GC()
++	runtime.ReadMemStats(&after)
++	ga := runtime.NumGoroutine()
++	delta := int64(after.HeapAlloc) - int64(before.HeapAlloc)
++	t.Logf("elapsed_ms=%d sessions=%d completed=%d interrupted=%d goroutines_before=%d goroutines_after=%d heap_before_bytes=%d heap_after_bytes=%d heap_delta_bytes=%d", time.Since(start).Milliseconds(), cycles, full, interrupted, gb, ga, before.HeapAlloc, after.HeapAlloc, delta)
++	if ga > gb+3 || delta > 4<<20 {
++		t.Fatal("retained goroutines or heap exceeded soak threshold")
++	}
++}
+diff --git a/internal/bridge/audio_fuzz_test.go b/internal/bridge/audio_fuzz_test.go
+new file mode 100644
+index 0000000..bbc990a
+--- /dev/null
++++ b/internal/bridge/audio_fuzz_test.go
+@@ -0,0 +1,111 @@
++package bridge
++
++import (
++	"bytes"
++	"encoding/binary"
++	"testing"
++)
++
++func FuzzWAVHeader(f *testing.F) {
++	clean := toneWAV(20, 440)
++	f.Add(clean, uint16(0))
++	f.Add(toneWAV(300, 240), uint16(25))
++	f.Add(toneWAV(40, 0), uint16(40))
++	f.Add(clean[:43], uint16(0))
++	f.Add(append(bytes.Clone(clean), 0), uint16(0))
++	f.Fuzz(func(t *testing.T, data []byte, trim uint16) {
++		if len(data) > externalMaxBytes+2 {
++			return
++		}
++		plain, err := externalPCM(data, 0)
++		pcm, trimErr := externalPCM(data, int(trim)%351)
++		if (err == nil) != (trimErr == nil) {
++			t.Fatal("trim changed WAV acceptance")
++		}
++		if err != nil {
++			return
++		}
++		if len(data) < 44 || len(pcm)%2 != 0 || len(plain)-len(pcm) > 2*(22050*350/1000) || !bytes.Equal(plain, data[44:]) || !bytes.HasSuffix(plain, pcm) {
++			t.Fatal("accepted PCM violates frame or trim bounds")
++		}
++	})
++}
++
++func FuzzOggOpusPages(f *testing.F) {
++	ogg := speechFixture(7)
++	f.Add(ogg, uint16(1), false)
++	f.Add(ogg, uint16(29), true)
++	f.Add(ogg[:len(ogg)-1], uint16(1), false)
++	f.Add([]byte("OggS"), uint16(28), true)
++	f.Fuzz(func(t *testing.T, data []byte, width uint16, repair bool) {
++		if len(data) > 16<<10 {
++			return
++		}
++		if repair {
++			data = bytes.Clone(data)
++			for rest := data; len(rest) >= 27; {
++				header := 27 + int(rest[26])
++				if header > len(rest) {
++					break
++				}
++				end := header
++				for _, n := range rest[27:header] {
++					end += int(n)
++				}
++				if end > len(rest) {
++					break
++				}
++				binary.LittleEndian.PutUint32(rest[22:26], oggChecksum(rest[:end]))
++				rest = rest[end:]
++			}
++		}
++		parse := func(width int) ([]byte, bool) {
++			var stream oggSpeech
++			var out []byte
++			for offset := 0; offset < len(data); offset += width {
++				b, err := stream.feed(data[offset:min(offset+width, len(data))])
++				if err != nil {
++					return nil, false
++				}
++				out = append(out, b...)
++			}
++			if stream.endSource() != nil {
++				return nil, false
++			}
++			return append(out, stream.finish()...), true
++		}
++		full, fullOK := parse(max(1, len(data)))
++		split, splitOK := parse(int(width)%1024 + 1)
++		if fullOK != splitOK || !bytes.Equal(full, split) {
++			t.Fatal("Ogg result depends on transport chunking")
++		}
++	})
++}
++
++func FuzzOpusTOC(f *testing.F) {
++	f.Add([]byte{})
++	f.Add([]byte{0xf8, 0xff, 0xfe})
++	f.Add([]byte{0x83, 48})
++	f.Add([]byte{0x83, 49})
++	f.Add([]byte{0x83})
++	f.Fuzz(func(t *testing.T, data []byte) {
++		var duration uint64
++		if len(data) != 0 {
++			frames := [...]uint64{1, 2, 2, 0}
++			kind := data[0] % 4
++			if kind == 3 && len(data) >= 2 {
++				frames[3] = uint64(data[1] % 64)
++			}
++			frame := [...]uint64{480, 960, 1920, 2880, 480, 960, 1920, 2880, 480, 960, 1920, 2880, 480, 960, 480, 960, 120, 240, 480, 960, 120, 240, 480, 960, 120, 240, 480, 960, 120, 240, 480, 960}
++			duration = frames[kind] * frame[data[0]/8]
++		}
++		got, err := opusSamples(data)
++		if duration == 0 || duration > 5760 {
++			if err == nil {
++				t.Fatal("accepted impossible Opus duration")
++			}
++		} else if err != nil || got != duration {
++			t.Fatal("Opus duration disagrees with TOC frame table")
++		}
++	})
++}
+diff --git a/internal/bridge/sentence_stream_chaos_test.go b/internal/bridge/sentence_stream_chaos_test.go
+new file mode 100644
+index 0000000..1422fae
+--- /dev/null
++++ b/internal/bridge/sentence_stream_chaos_test.go
+@@ -0,0 +1,120 @@
++package bridge
++
++import (
++	"context"
++	"io"
++	"net/http"
++	"strings"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"quasarbridge/internal/wire"
++
++	"github.com/coder/websocket"
++)
++
++const qaStreamText = "Первая фраза содержит пример точной формулировки. Второе предложение содержит отдельную законченную мысль. Третья фраза завершает этот небольшой рассказ."
++
++func qaSentenceStream(t *testing.T, rt chaosRoundTripper) (*Native, *externalWire) {
++	t.Helper()
++	c, external := chaosTTS(t, true, rt)
++	c.SentenceStream, c.FirstSegmentChars, c.SegmentChars, c.Prefetch = true, 60, 80, 1
++	if err := external.Configure(c); err != nil {
++		t.Fatal(err)
++	}
++	if len(c.sentencePlan(qaStreamText)) < 2 {
++		t.Fatal("chaos fixture did not activate stream")
++	}
++	n, w := testNative(t, c, resolverFunc(func(context.Context, string) (Resolution, error) {
++		return Resolution{Route: "llm", Rule: "jarvis_default", Answer: qaStreamText}, nil
++	}))
++	n.ExternalTTS = external
++	return n, w
++}
++
++func TestChaosSentenceStreamFaults(t *testing.T) {
++	wav := toneWAV(100, 430)
++	for _, v := range []struct {
++		name   string
++		chunk  int32
++		status int
++	}{
++		{"first429", 1, 429}, {"first500", 1, 500}, {"first504", 1, 504},
++		{"second429", 2, 429}, {"second500", 2, 500}, {"second504", 2, 504},
++		{"secondDisconnect", 2, 0}, {"secondInvalidWAV", 2, -1},
++	} {
++		t.Run(v.name, func(t *testing.T) {
++			var attempts atomic.Int32
++			n, w := qaSentenceStream(t, func(*http.Request) (*http.Response, error) {
++				if attempts.Add(1) != v.chunk {
++					return chaosWAVResponse(wav), nil
++				}
++				switch v.status {
++				case 0:
++					return nil, io.ErrUnexpectedEOF
++				case -1:
++					return chaosWAVResponse([]byte("RIFF")), nil
++				default:
++					return &http.Response{StatusCode: v.status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
++				}
++			})
++			if err := n.Client(t.Context(), websocket.MessageBinary, soundInput(yID)); err != nil {
++				t.Fatal(err)
++			}
++			n.wg.Wait()
++			g, s, c := w.counts()
++			if attempts.Load() != v.chunk || (v.chunk == 1 && (g != 1 || s != 0 || c != 0)) || (v.chunk == 2 && (g != 0 || s != 1 || c != 1)) {
++				t.Fatalf("chunk=%d attempt=%d generate=%d speak=%d close=%d", v.chunk, attempts.Load(), g, s, c)
++			}
++			if v.chunk == 2 {
++				audio := w.check(t, yID, 0)
++				if !validExternalOpus(t.Context(), audio) {
++					t.Fatal("cut stream is not a single valid Ogg/Opus stream")
++				}
++			}
++		})
++	}
++}
++
++func TestChaosSentenceStreamPrefetchCancellation(t *testing.T) {
++	wav := toneWAV(240, 430)
++	second := make(chan struct{})
++	stopped := make(chan struct{})
++	var attempts, payloads atomic.Int32
++	n, w := qaSentenceStream(t, func(r *http.Request) (*http.Response, error) {
++		if attempts.Add(1) == 1 {
++			return chaosWAVResponse(wav), nil
++		}
++		close(second)
++		<-r.Context().Done()
++		close(stopped)
++		return nil, r.Context().Err()
++	})
++	down := n.down
++	n.down = func(ctx context.Context, k websocket.MessageType, b []byte) error {
++		if wire.Decode(b, wire.ServerToClient).Kind() == "opaque" {
++			payloads.Add(1)
++		}
++		return down(ctx, k, b)
++	}
++	if err := n.Client(t.Context(), websocket.MessageBinary, soundInput(yID)); err != nil {
++		t.Fatal(err)
++	}
++	select {
++	case <-second:
++	case <-time.After(5 * time.Second):
++		t.Fatal("sentence prefetch never started")
++	}
++	before := payloads.Load()
++	yCancel(t, n)
++	select {
++	case <-stopped:
++	case <-time.After(5 * time.Second):
++		t.Fatal("prefetch missed SDK cancellation")
++	}
++	n.wg.Wait()
++	if g, s, c := w.counts(); g != 0 || s != 1 || c > 1 || before < 1 || payloads.Load() != before || attempts.Load() != 2 {
++		t.Fatalf("canceled after commit: generate=%d speak=%d close=%d before=%d after=%d calls=%d", g, s, c, before, payloads.Load(), attempts.Load())
++	}
++}
+diff --git a/internal/bridge/sentence_stream_fuzz_test.go b/internal/bridge/sentence_stream_fuzz_test.go
+new file mode 100644
+index 0000000..f790b98
+--- /dev/null
++++ b/internal/bridge/sentence_stream_fuzz_test.go
+@@ -0,0 +1,56 @@
++package bridge
++
++import (
++	"strings"
++	"testing"
++	"unicode"
++	"unicode/utf8"
++)
++
++func FuzzSentenceSegments(f *testing.F) {
++	for _, text := range []string{
++		"Первая фраза. Вторая фраза! Третья фраза?",
++		"Версия 1.27.5, масса 3.14 кг. Продолжение про 1 200 рублей.",
++		"См. https://example.com/note и т. д. Теперь следующий абзац.",
++		"Задание для г. Москвы. «Готово!» Следующая строка.",
++		"Раз… Два?!\nТри.\u00a0Четыре.",
++		strings.Repeat("длинное слово ", 40),
++		"",
++		"...",
++		"\xffтест",
++	} {
++		f.Add(text, uint8(0), uint8(30))
++	}
++	stripSpace := func(text string) string {
++		return strings.Map(func(r rune) rune {
++			if unicode.IsSpace(r) {
++				return -1
++			}
++			return r
++		}, text)
++	}
++	f.Fuzz(func(t *testing.T, text string, firstArg, limitArg uint8) {
++		if len(text) > 4096 {
++			return
++		}
++		first := 40 + int(firstArg)%97
++		limit := max(first, 80+int(limitArg)%57)
++		segments := speechSegments(text, first, limit)
++		if len(segments) == 0 {
++			return
++		}
++		if !utf8.ValidString(text) || stripSpace(strings.Join(segments, "")) != stripSpace(text) {
++			t.Fatal("segmentation lost or changed input")
++		}
++		for _, part := range segments {
++			if !utf8.ValidString(part) || strings.TrimSpace(part) != part || utf8.RuneCountInString(part) > segmentHardLimit || !strings.ContainsFunc(part, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
++				t.Fatal("unspeakable or oversized segment")
++			}
++		}
++		for _, token := range []string{"1.27.5", "3.14", "https://example.com/note", "1 200"} {
++			if strings.Contains(text, token) && !strings.Contains(strings.Join(segments, "\x00"), token) {
++				t.Fatal("segmentation split a protected token")
++			}
++		}
++	})
++}
+diff --git a/internal/bridge/yandex_directives_fuzz_test.go b/internal/bridge/yandex_directives_fuzz_test.go
+new file mode 100644
+index 0000000..d9eb9d9
+--- /dev/null
++++ b/internal/bridge/yandex_directives_fuzz_test.go
+@@ -0,0 +1,55 @@
++package bridge
++
++import (
++	"io"
++	"log/slog"
++	"testing"
++
++	directives "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/directives"
++	response "github.com/freequasar/quasar-go-genproto/proto/alice/protos/api/alicekit/events/alice_response"
++)
++
++func FuzzReplaceYandexTTSDirectives(f *testing.F) {
++	old := slog.Default()
++	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
++	f.Cleanup(func() { slog.SetDefault(old) })
++	f.Add("12:30", "", "", uint8(0))
++	f.Add("12:30", "client_action", "timer", uint8(1))
++	f.Add("12:30", "", "", uint8(2))
++	f.Add("12:30", "", "", uint8(4))
++	f.Add("12:30", "", "", uint8(8))
++	f.Add("", "", "", uint8(0))
++	f.Add("<метка>", "", "", uint8(0))
++	f.Fuzz(func(t *testing.T, text, kind, name string, mask uint8) {
++		if len(text)+len(kind)+len(name) > 8192 {
++			return
++		}
++		cfg := DefaultExternalTTSConfig()
++		cfg.ReplaceYandexTTS = mask&8 == 0
++		p := &nativeRequest{yConfig: &cfg, route: "yandex", rule: "yandex_services", text: "который сейчас час", ySeen: mask&4 != 0}
++		r := &response.TAliceResponseProto{
++			Response: &response.TAliceResponseProto_TResponse{IsStreaming: mask&2 != 0},
++			VoiceResponse: &response.TAliceResponseProto_TVoiceResponse{
++				HasVoiceResponse: true, OutputSpeech: &response.TAliceResponseProto_TVoiceResponse_TOutputSpeech{Text: new(text)},
++			},
++		}
++		n := &Native{}
++		n.prepareYandexLocked(p, "synthetic", r)
++		if mask&14 != 0 && p.ySpeech != nil {
++			t.Fatal("forbidden response admitted without directives")
++		}
++		if text == "12:30" && mask&14 == 0 && p.ySpeech == nil {
++			t.Fatal("positive control did not admit plain time response")
++		}
++		p.ySeen = mask&4 != 0
++		if mask&1 != 0 {
++			r.Response.Directives = []*directives.TDirective{{Type: kind, Name: name}}
++		} else {
++			r.Response.Directives = []*directives.TDirective{nil}
++		}
++		n.prepareYandexLocked(p, "synthetic", r)
++		if p.ySpeech != nil {
++			t.Fatal("response with directive admitted to external TTS")
++		}
++	})
++}

@@ -18,6 +18,10 @@ RULES = {
     'provider_key': r'(?i)\b(GIGACHAT_AUTH_KEY|DEEPSEEK_API_KEY|QUASAR_LLM_API_KEY)\s*=\s*["\']?(?!CHANGE_ME)[A-Za-z0-9+/=_-]{8,}',
     'known_token': r'\b(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,}|xox[abprs]-[\w-]{10,}|hf_[A-Za-z0-9]{20,}|y0_[\w-]{20,}|eyJ[\w-]{15,}\.[\w-]{10,}\.[\w-]{10,})',
     'json_secret': r'(?i)"(api_key|[a-z_]*token|password|secret|authorization|client_secret)"\s*:\s*"(?!CHANGE_ME|"|/)[^"\s]{16,}"',
+    'telegram_token': r'(?<!\d)\d{8,10}:AA[\w-]{33}(?![\w-])',
+    'env_secret': r'(?m)^[ \t]*(?:export[ \t]+)?[A-Z][A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|AUTH_KEY)[ \t]*=[ \t]*["\']?(?!CHANGE_ME)[A-Za-z0-9][A-Za-z0-9+/=_.:-]{7,}["\']?[ \t]*$',
+    'yaml_secret': r'(?im)^[ \t-]*(?:password|passwd|token|secret|api_key|client_secret)[ \t]*:[ \t]*["\']?(?!CHANGE_ME|true|false|null)[A-Za-z0-9][^\s,;(){}\[\]]{5,}["\']?[ \t]*$',
+    'phone': r'(?<![\w.+-])(?:\+7|8)[ -]?\(?9\d{2}\)?[ -]?\d{3}[ -]?\d{2}[ -]?\d{2}(?![\w.-])',
     'uuid': r'(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-(?!0{12}\b)[0-9a-f]{12}\b',
     'hex32': r'(?<![0-9A-Za-z])[0-9a-fA-F]{32}(?![0-9A-Za-z])',
     'password_hash': r'\$(2[aby]|argon2(id|i|d)|scrypt|6|5|pbkdf2[^$]*)\$[^\s"\']{10,}',
@@ -31,6 +35,7 @@ RULES = {k: re.compile(v) for k, v in RULES.items()}
 IP = re.compile(r'(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])')
 LONG = re.compile(r'(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/=_-]{40,}(?![A-Za-z0-9+/=_-])')
 DOC = [ipaddress.ip_network(x) for x in ('192.0.2.0/24', '198.51.100.0/24', '203.0.113.0/24')]
+CGNAT = ipaddress.ip_network('100.64.0.0/10')
 private = []
 if os.environ.get('JARVIS_PRIVATE_STRINGS'):
     private = [x.strip().casefold() for x in Path(os.environ['JARVIS_PRIVATE_STRINGS']).read_text().splitlines() if len(x.strip()) > 3]
@@ -63,7 +68,7 @@ for path in sorted(root.rglob('*')):
     for m in IP.finditer(text):
         try: ip = ipaddress.ip_address(m[0])
         except ValueError: continue
-        if ip.is_private and not (ip.is_loopback or ip.is_unspecified or any(ip in n for n in DOC)): found.append(('lan_ip', rel, text.count('\n', 0, m.start()) + 1))
+        if (ip.is_private or ip in CGNAT and ip != CGNAT[0]) and not (ip.is_loopback or ip.is_unspecified or any(ip in n for n in DOC)): found.append(('lan_ip', rel, text.count('\n', 0, m.start()) + 1))
     if path.suffix not in ('.sum', '.pem', '.svg'):
         for m in LONG.finditer(text):
             s = m[0]

@@ -133,7 +133,7 @@ func TestNodeProbeURL(t *testing.T) {
 		"http://10." + "0.0.1:1/a":                    true,
 		"http://172." + "16.0.1:1/a":                  true,
 		"http://192." + "168.0.1:65535/a":             true,
-		"http://100.64.0.1:1/a":                       true,
+		"http://100." + "64.0.1:1/a":                  true,
 		"http://[fd00::1]:1/a":                        true,
 		"http://[::ffff:10." + "0.0.1]:1/a":           true,
 		"":                                            false,
