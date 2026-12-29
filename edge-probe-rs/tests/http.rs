@@ -180,6 +180,41 @@ fn slow_clients_and_service() {
 }
 
 #[test]
+fn host_must_match_the_listener_or_an_explicit_name() {
+    let probe = Probe::start(&["--allow-host", "edge-02.local"]);
+    for host in [
+        "localhost",
+        "127.0.0.1:9180",
+        "[::1]",
+        "[::1]:9180",
+        "EDGE-02.LOCAL:9180",
+    ] {
+        probe.request(
+            &format!("GET /healthz HTTP/1.1\r\nHost: {host}\r\n\r\n"),
+            200,
+        );
+    }
+    for host in [
+        "edge-02.local.example",
+        "edge-01.local",
+        "192.0.2.1",
+        "example.invalid",
+        "localhost:0",
+        "localhost:bad",
+        "localhost@bad",
+        "127.0.0.1.example",
+        "[::1]x",
+        "localhost\r\nHost: localhost",
+    ] {
+        probe.request(
+            &format!("GET /healthz HTTP/1.1\r\nHost: {host}\r\n\r\n"),
+            400,
+        );
+    }
+    probe.request("GET /healthz HTTP/1.1\r\n\r\n", 400);
+}
+
+#[test]
 fn bounded_connections() {
     let probe = Probe::start(&[]);
     probe.request(&format!("{GET}\r\n"), 200);

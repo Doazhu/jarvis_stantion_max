@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, TcpStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub struct Target {
@@ -97,7 +97,68 @@ fn listener(line: &str) -> Option<(u64, u16)> {
     (inode != 0).then_some((inode, u16::from_str_radix(port, 16).ok()?))
 }
 
-fn owners(root: &Path, targets: &[Target]) -> HashMap<u16, u32> {
+struct Owner {
+    pid: u32,
+    started: u64,
+    fd: PathBuf,
+    socket: PathBuf,
+}
+
+fn start_time(stat: &str) -> Option<u64> {
+    stat.rsplit_once(") ")?
+        .1
+        .split_ascii_whitespace()
+        .nth(19)?
+        .parse()
+        .ok()
+}
+
+impl Owner {
+    fn stat(&self, root: &Path) -> Option<String> {
+        let stat = metrics::text(root.join(format!("{}/stat", self.pid)), 4096)?;
+        (start_time(&stat)? == self.started && fs::read_link(&self.fd).ok()? == self.socket)
+            .then_some(stat)
+    }
+}
+
+#[derive(Default)]
+pub struct Owners {
+    next_scan: Option<Instant>,
+    entries: HashMap<u16, Owner>,
+}
+
+impl Owners {
+    fn sample(
+        &mut self,
+        root: &Path,
+        targets: &[Target],
+        now: Instant,
+    ) -> HashMap<u16, (u32, String)> {
+        let mut rows = HashMap::new();
+        self.entries.retain(|&port, owner| {
+            if let Some(stat) = owner.stat(root) {
+                rows.insert(port, (owner.pid, stat));
+                true
+            } else {
+                false
+            }
+        });
+        if self.next_scan.is_none_or(|t| now >= t)
+            && targets.iter().any(|t| !rows.contains_key(&t.port))
+        {
+            self.next_scan = Some(now + Duration::from_secs(30));
+            for (port, owner) in owners(root, targets) {
+                if let Some(stat) = owner.stat(root) {
+                    rows.insert(port, (owner.pid, stat));
+                    self.entries.insert(port, owner);
+                }
+            }
+        }
+        rows
+    }
+}
+
+fn owners(root: &Path, targets: &[Target]) -> HashMap<u16, Owner> {
     let mut found = HashMap::new();
     if targets.is_empty() {
         return found;
@@ -156,9 +217,17 @@ fn owners(root: &Path, targets: &[Target]) -> HashMap<u16, u32> {
                 .and_then(|s| s.strip_prefix("socket:["))
                 .and_then(|s| s.strip_suffix(']'))
                 .and_then(|s| s.parse::<u64>().ok())
-                && let Some(port) = sockets.remove(&inode)
+                && let Some(&port) = sockets.get(&inode)
+                && let Some(started) = metrics::text(entry.path().join("stat"), 4096)
+                    .and_then(|stat| start_time(&stat))
             {
-                found.entry(port).or_insert(pid);
+                found.entry(port).or_insert(Owner {
+                    pid,
+                    started,
+                    fd: fd.path(),
+                    socket: link,
+                });
+                sockets.remove(&inode);
                 if sockets.is_empty() {
                     return found;
                 }
@@ -186,7 +255,7 @@ fn process(stat: &str, up: Option<f64>, page: u64, hz: u64) -> (Option<u64>, Opt
     (rss, seconds)
 }
 
-pub fn check(targets: &[Target], uptime: Option<f64>) -> Vec<Row> {
+pub fn check(targets: &[Target], uptime: Option<f64>, owners: &mut Owners) -> Vec<Row> {
     let root = Path::new("/proc");
     let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
     let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
@@ -201,16 +270,14 @@ pub fn check(targets: &[Target], uptime: Option<f64>) -> Vec<Row> {
                     .ok(),
             );
         }
-        let pids = owners(root, targets);
+        let pids = owners.sample(root, targets, Instant::now());
         for ((target, row), job) in targets.iter().zip(&mut rows).zip(jobs) {
             row.latency = job.and_then(|handle| handle.join().ok().flatten());
-            row.pid = pids.get(&target.port).copied();
-            if let Some(pid) = row.pid
-                && page > 0
-                && hz > 0
-                && let Some(stat) = metrics::text(root.join(format!("{pid}/stat")), 4096)
-            {
-                (row.rss, row.uptime) = process(&stat, uptime, page as u64, hz as u64);
+            if let Some((pid, stat)) = pids.get(&target.port) {
+                row.pid = Some(*pid);
+                if page > 0 && hz > 0 {
+                    (row.rss, row.uptime) = process(stat, uptime, page as u64, hz as u64);
+                }
             }
         }
     });
@@ -245,8 +312,41 @@ mod tests {
         fs::create_dir_all(proc.join("88/fd")).unwrap();
         fs::write(proc.join("net/tcp"), format!("bad\n{line}\n")).unwrap();
         symlink("socket:[12345]", proc.join("88/fd/3")).unwrap();
-        assert_eq!(owners(proc, &[target]).get(&18095), Some(&88));
         let stat = format!("88 (a ) b) S {}5000 1 2048", "0 ".repeat(18));
+        fs::write(proc.join("88/stat"), &stat).unwrap();
+        let mut cache = Owners::default();
+        let targets = [target];
+        let now = Instant::now();
+        let first = cache.sample(proc, &targets, now);
+        assert_eq!(first[&18095].0, 88);
+        fs::write(proc.join("net/tcp"), "").unwrap();
+        assert_eq!(
+            cache.sample(proc, &targets, now + Duration::from_secs(2)),
+            first
+        );
+        fs::write(proc.join("net/tcp"), &line).unwrap();
+        fs::write(proc.join("88/stat"), stat.replace("5000", "6000")).unwrap();
+        assert!(
+            cache
+                .sample(proc, &targets, now + Duration::from_secs(4))
+                .is_empty()
+        );
+        assert!(
+            cache
+                .sample(proc, &targets, now + Duration::from_secs(29))
+                .is_empty()
+        );
+        assert_eq!(
+            cache.sample(proc, &targets, now + Duration::from_secs(30))[&18095].0,
+            88
+        );
+        fs::remove_file(proc.join("88/fd/3")).unwrap();
+        symlink("socket:[999]", proc.join("88/fd/3")).unwrap();
+        assert!(
+            cache
+                .sample(proc, &targets, now + Duration::from_secs(31))
+                .is_empty()
+        );
         assert_eq!(process(&stat, Some(80.9), 4096, 100), (Some(8), Some(30)));
         assert_eq!(process(&stat, None, 16384, 100), (Some(32), None));
         assert_eq!(process("damaged", None, 0, 0), (None, None));
@@ -281,12 +381,25 @@ mod tests {
             false,
         )
         .unwrap();
-        let rows = check(&[target], None);
+        let rows = check(&[target], None, &mut Owners::default());
         assert!(rows[0].latency.is_some());
         #[cfg(target_os = "linux")]
         if fs::read_to_string("/proc/net/tcp").is_ok() {
             assert_eq!(rows[0].pid, Some(std::process::id()));
             assert!(rows[0].rss.is_some());
         }
+    }
+
+    #[test]
+    fn process_name_not_utf8() {
+        let f = Fixture::new("process-name");
+        let mut raw = b"88 (".to_vec();
+        raw.extend(&"1служба".repeat(2).as_bytes()[..15]);
+        raw.extend(format!(") S {}5000 1 2048", "0 ".repeat(18)).as_bytes());
+        fs::write(f.0.join("stat"), &raw).unwrap();
+        assert!(std::str::from_utf8(&raw).is_err());
+        let stat = metrics::text(f.0.join("stat"), 4096).unwrap();
+        assert_eq!(start_time(&stat), Some(5000));
+        assert_eq!(process(&stat, Some(80.9), 4096, 100), (Some(8), Some(30)));
     }
 }
