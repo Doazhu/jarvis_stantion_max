@@ -5,152 +5,277 @@ import WebKit
     @MainActor static var agent: ControlAgent?
     @MainActor static func main(){
         let app=NSApplication.shared
-        app.setActivationPolicy(.prohibited)
+        app.setActivationPolicy(.accessory)
         let a=ControlAgent()
         agent=a
         a.next()
-        DispatchQueue.main.asyncAfter(deadline:.now()+155){print("timeout");exit(21)}
+        DispatchQueue.main.asyncAfter(deadline:.now()+158){print("timeout");exit(21)}
         app.run()
     }
 }
+
+let probeScript = #"""
+window.__calls=0;window.__frames=0;window.__bad=[];
+(()=>{
+let hidden=false
+Object.defineProperty(document,'hidden',{get:()=>hidden,configurable:true})
+Object.defineProperty(document,'visibilityState',{get:()=>hidden?'hidden':'visible',configurable:true})
+document.hasFocus=()=>true
+window.__show=v=>{hidden=!v;document.dispatchEvent(new Event('visibilitychange'))}
+addEventListener('error',e=>__bad.push('error:'+(e.message||e.target?.src||e.target?.href||'resource')),true)
+addEventListener('unhandledrejection',e=>__bad.push('rejection:'+String(e.reason)))
+addEventListener('securitypolicyviolation',e=>__bad.push('csp:'+e.violatedDirective))
+const log=console.error.bind(console);console.error=(...a)=>{__bad.push('console:'+a.join(' '));log(...a)}
+const original=fetch
+window.fetch=async(u,o)=>{__calls++;const r=await original(u,o);if(!r.ok&&!window.__expect)__bad.push('net:'+r.status+':'+u);return r}
+const raf=requestAnimationFrame.bind(window)
+window.requestAnimationFrame=f=>{__frames++;return raf(f)}
+})()
+"""#
+
+let helpers = #"""
+const $=q=>document.querySelector(q),$$=q=>[...document.querySelectorAll(q)]
+const wait=n=>new Promise(r=>setTimeout(r,n))
+const must=(b,why)=>{if(!b)throw Error('QC-'+why)}
+const until=async(fn,why)=>{for(let i=0;i<120;i++){if(fn())return;await wait(50)}throw Error('QC-'+why)}
+const click=q=>{must($(q),'selector '+q);$(q).click()}
+const press=(el,key,o={})=>el.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...o}))
+const byText=(q,t)=>$$(q).find(x=>x.textContent.trim()===t)
+const go=async s=>{click('#navigation [data-nav="'+s+'"]');await until(()=>location.hash==='#'+s&&!$('#view[aria-busy]')&&$('#view .screen'),'load-'+s);must(!$('#view .failure'),'failure-'+s);await wait(350)}
+const ok=async()=>{await until(()=>$('#dialog').open,'confirm');click('#ok')}
+"""#
+
+let audit = #"""
+const wide=innerWidth
+const scrollable=e=>{for(let p=e.parentElement;p&&p.id!=='view';p=p.parentElement){const s=getComputedStyle(p).overflowX;if(s==='auto'||s==='scroll'||s==='hidden')return true}return false}
+const over=$$('#view .panel,#view .key,#view input,#view select,#view textarea,#view h2,#view h3,.top>*,.title>*,#dock>*').filter(b=>{const r=b.getBoundingClientRect();return r.width&&(r.right>wide+1||r.left<-1)&&!scrollable(b)})
+const nameless=$$('button,a[href],input,select,textarea').filter(e=>e.offsetParent&&!e.textContent.trim()&&!e.getAttribute('aria-label')&&!e.labels?.length&&!e.placeholder)
+const banned=(document.body.innerText.match(/redmi|телефон|смартфон|phone(?![a-z])/gi)||[]).length
+const junk=(document.body.innerText.match(/\[object |\bundefined\b|\bNaN\b|\bnull\b/g)||[]).length
+const rgb=c=>(c.match(/[\d.]+/g)||[]).map(Number)
+const lum=c=>{const f=v=>{v/=255;return v<=.03928?v/12.92:((v+.055)/1.055)**2.4};return .2126*f(c[0])+.7152*f(c[1])+.0722*f(c[2])}
+const back=e=>{for(let p=e;p;p=p.parentElement){const c=rgb(getComputedStyle(p).backgroundColor);if(c.length===3||c[3]>.9)return c}return [17,18,20]}
+const low=new Set()
+for(const e of $$('#shell *')){
+ if(!e.offsetParent||![...e.childNodes].some(n=>n.nodeType===3&&n.textContent.trim())||e.closest('[disabled],option,svg,.sr-only,.skip'))continue
+ const s=getComputedStyle(e),a=lum(rgb(s.color)),b=lum(back(e)),ratio=(Math.max(a,b)+.05)/(Math.min(a,b)+.05)
+ if(ratio<(parseFloat(s.fontSize)>=24?3:4.5))low.add(e.tagName.toLowerCase()+'.'+e.className+'='+ratio.toFixed(2))
+}
+const cut=$$('#view .key,#view .readout strong,#view .nav,#dock>*').filter(e=>e.offsetParent&&e.scrollWidth>e.clientWidth+1).map(e=>e.textContent.trim().slice(0,24))
+return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,over:over.map(e=>e.className||e.tagName).slice(0,6),nameless:nameless.length,banned,junk,contrast:[...low].slice(0,8),clipped:cut.slice(0,8),bad:__bad.slice(0,6)})
+"""#
+
 @MainActor final class ControlAgent: NSObject, WKNavigationDelegate {
     let addr=CommandLine.arguments[1]
     let local=CommandLine.arguments[2]=="fixture"
     let first=CommandLine.arguments.count>3 ? Int(CommandLine.arguments[3]) : nil
     let secret=String(decoding:FileHandle.standardInput.readDataToEndOfFile(),as:UTF8.self)
-    var pages:[(Int,Int)]=[(1440,1040),(375,812)]
+    var pages:[(Int,Int)]=[(1440,900),(1280,800),(375,812)]
     var web:WKWebView!
+    var window:NSWindow!
     var width=0
+    var height=0
     var errs=0
+    var loaded:(()->Void)?
+
     func next(){
         if pages.isEmpty{print("WebKit done error_count=\(errs)");exit(errs==0 ? 0:1)}
         let (w,h)=pages.removeFirst()
         if let only=first, only != w {next();return}
-        width=w
+        width=w;height=h
         let config=WKWebViewConfiguration()
         config.websiteDataStore=WKWebsiteDataStore.nonPersistent()
-        config.userContentController.addUserScript(WKUserScript(source:#"""
-        window.__calls=0;window.__errors=0;
-        window.addEventListener("error",e=>{window.__errors++})
-        let originalFetch=window.fetch
-        window.fetch=function(...a){window.__calls++;return originalFetch.apply(this,a)}
-        """#,injectionTime:.atDocumentStart,forMainFrameOnly:true))
+        config.userContentController.addUserScript(WKUserScript(source:probeScript,injectionTime:.atDocumentStart,forMainFrameOnly:true))
+        if ProcessInfo.processInfo.environment["QA_NOGL"] != nil {
+            config.userContentController.addUserScript(WKUserScript(source:"const g=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(t,o){return t==='webgl2'?null:g.call(this,t,o)}",injectionTime:.atDocumentStart,forMainFrameOnly:true))
+        }
         web=WKWebView(frame:NSRect(x:0,y:0,width:w,height:h),configuration:config)
         web.navigationDelegate=self
+        if web.responds(to:NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")){web.setValue(false,forKey:"windowOcclusionDetectionEnabled")}
+        window?.orderOut(nil)
+        window=NSWindow(contentRect:NSRect(x:-6000,y:-6000,width:w,height:h),styleMask:[.borderless],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed=false
+        window.contentView=web
+        window.orderFrontRegardless()
         guard addr.hasPrefix("127.0.0.1:"),let url=URL(string:"http://"+addr+"/") else {exit(80)}
+        loaded={ Task{@MainActor in
+            do{ try await self.test() }
+            catch { let e=error as NSError;let why=e.userInfo["WKJavaScriptExceptionMessage"] as? String ?? "native"
+                print("FAIL",self.width,why.prefix(200))
+                try? await self.shot("failure")
+                exit(5)
+            }
+        }}
         web.load(URLRequest(url:url))
     }
     func webView(_ w:WKWebView,didFail navigation:WKNavigation!,withError error:any Error){print("FAIL nav");exit(2)}
-    func webView(_ w:WKWebView,didFinish navigation:WKNavigation!){
-        Task{@MainActor in
-            do{ try await self.test() }
-            catch { let e=error as NSError;let inner=e.userInfo["WKJavaScriptExceptionMessage"] as? String ?? String(describing:e.userInfo["WKJavaScriptExceptionDetails"] != nil)
-                let safe=inner.range(of:"QC-[a-z0-9.-]+",options:.regularExpression).map{String(inner[$0])} ?? "check"
-                print("FAIL",self.width,e.domain,e.code,safe)
-                exit(5)
-            }
-        }
+    func webView(_ w:WKWebView,didFinish navigation:WKNavigation!){let f=loaded;loaded=nil;f?()}
+    func reload() async{
+        await withCheckedContinuation{ (c:CheckedContinuation<Void,Never>) in loaded={c.resume()};web.reload() }
     }
-    func js(_ code:String,_ fields:[String:Any]=[:])async throws->String{
-        let common = #"""
-        const $=q=>document.querySelector(q)
-        const click=q=>{if(!$(q))throw Error("QC-selector"); $(q).click()}
-        const wait=n=>new Promise(r=>setTimeout(r,n));
-        const until=async (fn,why)=>{for(let i=0;i<155;i++){if(fn())return;await wait(60)}throw Error("QC-"+why)};
-        const must=(b,why)=>{if(!b)throw Error("QC-"+why)};
-        const action=s=>click('[data-action="'+s+'"]');
-        const go=async s=>{action('nav:'+s);await until(()=>location.hash==='#'+s&&!$('#view[aria-busy]')&&$('#view').children.length,'load-'+s);must(!$('#retry'),'retry-'+s);await wait(85)};
-        """#
+    @discardableResult func js(_ code:String,_ fields:[String:Any]=[:])async throws->String{
         return try await withCheckedThrowingContinuation { continuation in
-            web.callAsyncJavaScript(common+"\n"+code,arguments:fields,in:nil,in:.page) { outcome in
+            web.callAsyncJavaScript(helpers+"\n"+code,arguments:fields,in:nil,in:.page) { outcome in
              switch outcome{
-             case .success(let x):continuation.resume(returning:(x as? String) ?? "PASS")
+             case .success(let x):continuation.resume(returning:(x as? String) ?? "ok")
              case .failure(let e):continuation.resume(throwing:e)
              }
             }
         }
     }
-    func test() async throws{
-        print(width,"login",try await js(#"""
-        await until(()=>!$('#login').hidden,'ready');
-        $('#password').value=pass;$('#login button').click();
-        await until(()=>$('#lock').hidden&&$('.node')&&!$('#view[aria-busy]'),'login')
-        must(window.__errors===0,'page-error')
-        await Promise.all([...document.images].map(q=>q.decode().catch(()=>false)));
-        must($('.node img').naturalWidth>0,'svg')
-        return 'ok'
-        """#,["pass":secret]))
-        if !local {
-            _ = try await js(#"""
-            Object.defineProperty(document,"visibilityState",{value:'visible',configurable:true});document.dispatchEvent(new Event("visibilitychange"))
-            await until(()=>!$('.node .meter .number').textContent.includes('—'),'cpu')
-            """#)
-        }
-        for key in ["home","tune","persona","route","voice","budget","journal","backups"]{
-            if key != "home" { _=try await js("await go(page)",["page":key]) }
-            let value = try await js(#"""
-             await wait(75)
-             const overflow=[...document.querySelectorAll('#view article,#view button,#view .field, .top, .table')].filter(b=>b.getBoundingClientRect().right>innerWidth+2||b.getBoundingClientRect().left< -2)
-             return [document.documentElement.scrollWidth-innerWidth,overflow.length,window.__errors,document.querySelectorAll('#view details').length].join('/')
-             """#)
-            if !value.hasPrefix("0/0/0/"){errs+=1}
-            print(width,key,value)
-            if local || key=="home"{try await shot(key)}
-            if key=="route" {
-                _=try await js(#"""
-                 must(document.querySelectorAll('details').length===12,'rule-count')
-                 $('#phrase').value='какая температура на улице'
-                 $('#sandbox button').click()
-                 await until(()=>$('#strategy').innerText.includes('yandex_services'),'dry')
-                 must($('#strategy').innerText.includes('API · 0'),'cost')
-                 """#)
-                if local{
-                    print(width,"validation",try await js(#"""
-                    let x=$('#rx2');x.value='(';x.dispatchEvent(new Event('input',{bubbles:true}))
-                    action('save:rules');await until(()=>$('#dialog').open,'confirm')
-                    $('#ok').click()
-                    await until(()=>!$('#toast').hidden&&$('#toast').classList.contains('bad'),'invalid-rx')
-                    must(x.value==='(','persist')
-                    action('nav:voice');await until(()=>$('#dialog').open,'guard');$('#ok').click()
-                    await until(()=>location.hash==='#voice'&&$('#say')&&!$('#view[aria-busy]'),'discard')
-                    """#))
-                }
-            }
-            if key=="tune" && local{
-                print(width,"save",try await js(#"""
-                 const prev=$('#guest').checked;$('#guest').click();action('save:options');await until(()=>$('#dialog').open,'confirm')
-                 $('#ok').click();await until(()=>!$('#toast').hidden&&$('#toast').innerText.includes('Применено'),'save-guest')
-                 must($('#guest').checked!==prev,'guest')
-                 await wait(155)
-                 """#))
-            }
-            if key=="backups" && local{
-                _=try await js(#"""
-                click('[data-id]');await until(()=>$('#dialog').open,'diff')
-                must($('#details').textContent.includes('SHA-256'),'hash')
-                $('#dialog').close()
-                """#)
-            }
-        }
-        if local&&width>1000{
-            print("pause",try await js(#"""
-            await go('home')
-            const show=v=>{Object.defineProperty(document,"visibilityState",{value:v,configurable:true});document.dispatchEvent(new Event("visibilitychange"))}
-            show('visible');await wait(120);show('hidden');const before=__calls
-            await wait(5450);must(__calls===before,'paused')
-            show('visible');await until(()=>__calls>before,'resumed');return "hidden=0 resumed=1"
-            """#))
-        }
-        print(width,"logout",try await js("click('#logout');await until(()=>!$('#lock').hidden,'logout')"))
-        web.navigationDelegate=nil;web=nil;next()
+    func check(_ name:String)async throws{
+        let value=try await js(audit)
+        let clean=value.contains("\"scroll\":0")&&value.contains("\"over\":[]")&&value.contains("\"nameless\":0")&&value.contains("\"banned\":0")&&value.contains("\"junk\":0")&&value.contains("\"contrast\":[]")&&value.contains("\"clipped\":[]")&&value.contains("\"bad\":[]")
+        if !clean{errs+=1}
+        print(width,name,clean ? "clean":value)
     }
     func shot(_ key:String)async throws{
+        try await Task.sleep(nanoseconds:250_000_000)
         let cfg=WKSnapshotConfiguration()
-        cfg.snapshotWidth=NSNumber(value:Double(width)/2.0)
+        cfg.snapshotWidth=NSNumber(value:width)
         let img=try await web.takeSnapshot(configuration:cfg)
         guard let data=img.tiffRepresentation, let rep=NSBitmapImageRep(data:data),let png=rep.representation(using:.png,properties:[:]) else{exit(4)}
-        let target=(local ? "preview-":"device-")+key+"-"+String(width)+".png"
-        try png.write(to:URL(fileURLWithPath:target))
+        try png.write(to:URL(fileURLWithPath:(local ? "preview-":"device-")+key+"-"+String(width)+".png"))
+    }
+    func pagesShot(_ key:String)async throws{
+        try await shot(key)
+        for n in 1...3{
+            let more=try await js("if(document.documentElement.scrollHeight<=innerHeight*n+40)return 'no';scrollTo(0,n*(innerHeight-60));await wait(120);return 'yes'",["n":n])
+            if more != "yes"{break}
+            try await shot(key+"-"+String(n+1))
+        }
+        try await js("scrollTo(0,0)")
+    }
+    func test() async throws{
+        try await js(#"""
+        await until(()=>!$('#login').hidden,'ready')
+        """#)
+        try await shot("login")
+        try await js(#"""
+        $('#password').value=pass;$('#login button').click()
+        await until(()=>$('#lock').hidden&&$('#view .screen')&&!$('#view[aria-busy]'),'login')
+        if(location.hash!=='#home'){click('#navigation [data-nav="home"]');await until(()=>$('.screen-home'),'home')}
+        """#,["pass":secret])
+        for key in ["home","lab","servers","voice","modes","persona","routes","models","log"]{
+            try await js("await go(page);await wait(350)",["page":key])
+            try await check(key)
+            try await pagesShot(key)
+        }
+        if local{
+            print(width,"raf",try await js(#"""
+            const got=await new Promise(r=>{requestAnimationFrame(()=>r('fires'));setTimeout(()=>r('silent'),1500)})
+            return got
+            """#))
+            print(width,"orbit",try await js(#"""
+            await go('home')
+            const c=$('.station-canvas');must(c,'canvas')
+            const before=__frames
+            const at=(t,x,y,id=1)=>c.dispatchEvent(new PointerEvent(t,{pointerId:id,clientX:x,clientY:y,bubbles:true}))
+            at('pointerdown',300,300);for(let i=1;i<9;i++){at('pointermove',300-i*14,300+i*3);await wait(16)}at('pointerup',188,324)
+            at('pointerdown',200,300,1);at('pointerdown',260,300,2);at('pointermove',180,300,1);at('pointermove',290,300,2);at('pointerup',180,300,1);at('pointerup',290,300,2)
+            c.dispatchEvent(new WheelEvent('wheel',{deltaY:-60,ctrlKey:true,bubbles:true,cancelable:true}))
+            await wait(500);if(!$('.twin-mode').textContent)must(__frames>before,'raf-orbit')
+            return 'frames='+(__frames-before)+' mode='+($('.twin-mode').textContent||'webgl2')
+            """#))
+            try await shot("orbit")
+            try await js("click('.views [data-v=\"led\"]');click('.states [data-v=\"speaking\"]');await wait(900)")
+            try await shot("view-led")
+            try await js("click('.views [data-v=\"ring\"]');click('.states [data-v=\"listening\"]');await wait(900)")
+            try await shot("view-ring")
+            try await js("click('.views [data-v=\"front\"]');click('.states [data-v=\"error\"]');await wait(900);must($('.twin-info').textContent.length>10,'state-info')")
+            try await shot("view-front")
+            try await js(#"""
+            click('.views [data-v="iso"]');click('.states [data-v="live"]')
+            await go('lab')
+            byText('.tabs .key','Редактор').click()
+            await until(()=>$('.editor-grid')&&$('.editor-grid').width>0,'editor')
+            const c=$('.editor-grid'),r=c.getBoundingClientRect(),cell=r.width/25
+            const at=(t,x,y)=>c.dispatchEvent(new PointerEvent(t,{pointerId:3,button:0,clientX:r.left+(x+.5)*cell,clientY:r.top+(y+.5)*cell,bubbles:true,cancelable:true}))
+            while($$('.swab-key').length<4)click('.palette [aria-label="Добавить цвет"]')
+            const swab=n=>click('.swab-key[data-k="c'+(n%$$('.swab-key').length)+'"]')
+            swab(1);at('pointerdown',4,3);at('pointermove',12,11);at('pointerup',12,11)
+            click('[data-act="tool-mirror"]');swab(2);at('pointerdown',3,13);at('pointermove',9,13);at('pointerup',9,13)
+            c.focus();press(c,'ArrowDown');press(c,' ')
+            press(c,'f');at('pointerdown',0,0);at('pointerup',0,0);press(c,'z',{ctrlKey:true});press(c,'p')
+            for(let i=0;i<3;i++){click('[data-act="frame-copy"]');swab(3+i);at('pointerdown',12,1+i);at('pointerup',12,1+i)}
+            must($$('.frames [data-frame]').length===4,'four-frames')
+            must($('[data-act="frame-copy"]').disabled,'frame-limit')
+            const draft=localStorage.getItem('jc.lab.draft');must(draft&&JSON.parse(draft).config.display.custom_bitmap.frames.length===4,'draft-stored')
+            const text=$('.editor textarea');text.value='{"fps":99';click('[data-act="import"]')
+            must($('.editor .error').textContent.includes('отклонён'),'bad-import-message')
+            must(localStorage.getItem('jc.lab.draft')===draft,'bad-import-keeps-draft')
+            click('[data-act="export"]');must(JSON.parse(text.value).frames.length===4,'export')
+            click('[data-act="import"]');click('[data-act="undo"]');click('[data-act="redo"]')
+            await wait(700)
+            """#)
+            try await check("editor")
+            try await pagesShot("editor")
+            await reload()
+            try await js(#"""
+            await until(()=>$('.screen-lab')&&!$('#view[aria-busy]'),'reload-lab')
+            byText('.tabs .key','Редактор').click()
+            await until(()=>$$('.frames [data-frame]').length===4,'draft-after-reload')
+            byText('.tabs .key','Яркость и ночь').click()
+            const times=$$('.tab-body input[type="time"]');must(times.length===2,'times')
+            times[1].value=times[0].value;times[1].dispatchEvent(new Event('input',{bubbles:true}))
+            click('[data-act="save-display"]')
+            await until(()=>!$('#toast').hidden&&$('#toast').classList.contains('bad'),'bad-schedule')
+            must(JSON.parse(localStorage.getItem('jc.lab.draft')).config.display.custom_bitmap.frames.length===4,'bad-input-keeps-draft')
+            times[1].value=times[0].value==='07:00'?'08:00':'07:00';times[1].dispatchEvent(new Event('input',{bubbles:true}))
+            byText('.tabs .key','Кольцо').click();click('.ring-state[data-state="thinking"]')
+            await wait(500)
+            """#)
+            try await check("ring-tab")
+            try await shot("ring-tab")
+            try await js("byText('.tabs .key','Сцены').click();await wait(500)")
+            try await js("click('[data-act=\"save-display\"]');await ok();await until(()=>!$('#toast').hidden&&$('#toast').textContent.includes('Записано'),'save-display');must(!localStorage.getItem('jc.lab.draft'),'draft-cleared')")
+            print(width,"editor","frames=4 reload=kept bad_import=kept bad_schedule=kept saved=ok")
+            try await js(#"""
+            await go('modes')
+            const sw=byText('.switch-label','Гостевой режим').closest('.switch-row').querySelector('input'),prev=sw.checked
+            sw.click();click('[data-act="save-options"]');await ok()
+            await until(()=>!$('#toast').hidden&&$('#toast').textContent.includes('Применено'),'save-options')
+            await go('routes')
+            $('.sandbox input').value='какая температура на улице';$('.sandbox button').click()
+            await until(()=>$('.dry-result').textContent.includes('Вызовов API'),'dry')
+            const rx=$('textarea[data-rule="2"]');rx.closest('details').open=true;rx.value='(';rx.dispatchEvent(new Event('input',{bubbles:true}))
+            window.__expect=1
+            click('[data-act="save-rules"]');await ok()
+            await until(()=>!$('#toast').hidden&&$('#toast').classList.contains('bad'),'invalid-rx')
+            window.__expect=0
+            must(rx.value==='(','rx-kept')
+            click('#navigation [data-nav="voice"]');await ok()
+            await until(()=>$('.screen-voice')&&!$('#view[aria-busy]'),'discard')
+            click('[data-act="speaker"]');await wait(80);must($('[data-act="speaker"]').classList.contains('armed'),'armed');must(!$('#dialog').open,'single-press')
+            click('[data-act="speaker"]');await until(()=>$('#dialog').open,'second');must($('#ok').disabled,'ack-required');$('#dialog').close();await wait(150)
+            await go('log')
+            const tops=new Set($$('.filters .key').map(b=>Math.round(b.getBoundingClientRect().top)));must(tops.size===1,'filters-one-row')
+            byText('.filters .key','Отказы').click();await wait(60)
+            click('[data-act="restore"]');await until(()=>$('#dialog').open&&$('.compare'),'compare');$('#dialog').close();await wait(150)
+            """#)
+            print(width,"actions","guest=saved dry=ok invalid_rx=kept speaker=double filters=one_row compare=ok")
+            try await js("click('[data-act=\"restore\"]');await until(()=>$('#dialog').open&&$('.compare'),'compare')")
+            try await shot("compare")
+            try await js("$('#dialog').close();await wait(150)")
+            print(width,"keys",try await js(#"""
+            await go('home');document.activeElement?.blur()
+            press(document.body,'4');await until(()=>$('.screen-voice')&&!$('#view[aria-busy]'),'digit')
+            press(document.body,'9');await until(()=>$('.screen-log')&&!$('#view[aria-busy]'),'digit9')
+            const list=$$('#shell a[href],#shell button,#shell input,#shell select,#shell textarea').filter(e=>e.offsetParent&&!e.disabled)
+            must(list.every(e=>e.tabIndex>=0),'tabbable')
+            return 'digits=ok focusable='+list.length
+            """#))
+            print(width,"pause",try await js(#"""
+            await go('home');await wait(600)
+            __show(false);await wait(150);const calls=__calls,frames=__frames
+            await wait(5300);must(__calls===calls,'paused-fetch');must(__frames===frames,'paused-raf')
+            __show(true);await until(()=>__calls>calls,'resumed')
+            return 'hidden_fetch=0 hidden_raf=0 resumed=1'
+            """#))
+        }
+        try await check("end")
+        try await js("click('#logout');await until(()=>!$('#lock').hidden,'logout')")
+        print(width,"logout ok")
+        web.navigationDelegate=nil;web=nil;next()
     }
 }
-
