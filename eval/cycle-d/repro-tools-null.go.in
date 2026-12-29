@@ -1,0 +1,9 @@
+package tools
+
+import "testing"
+
+func TestCycleDToolsNull(t *testing.T) {
+	if _, err := ParseConfig([]byte("null")); err == nil {
+		t.Fatal("null was accepted as an object configuration")
+	}
+}

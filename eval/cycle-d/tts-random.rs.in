@@ -1,0 +1,46 @@
+#[cfg(test)]
+mod cycle_d_random {
+    use super::*;
+
+    #[test]
+    fn cycle_d_random_requests() {
+        let mut seed = 0xa57dc1e322fd1735_u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let mut accepted = 0;
+        let mut rejected = 0;
+        for i in 0..32768 {
+            let mut input = if i % 2 == 0 {
+                b"GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n".to_vec()
+            } else {
+                b"POST /v1/tts HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 15\r\n\r\n{\"text\":\"stub\"}".to_vec()
+            };
+            if i % 32 > 1 {
+                for _ in 0..1 + (next() as usize % 16) {
+                    let at = next() as usize % input.len();
+                    input[at] = next() as u8;
+                }
+            }
+            let first = parse(&mut input.as_slice(), 360);
+            let next_result = parse(&mut input.as_slice(), 360);
+            assert_eq!(first.as_ref().err(), next_result.as_ref().err());
+            if i % 32 == 0 {
+                assert!(matches!(&first, Ok(Request::Health)));
+            }
+            if i % 32 == 1 {
+                assert!(matches!(&first, Err(401)));
+            }
+            if first.is_ok() {
+                accepted += 1;
+            } else {
+                rejected += 1;
+            }
+        }
+        assert_eq!(accepted + rejected, 32768);
+        eprintln!("tts_random_requests=32768 accepted={accepted} rejected={rejected}");
+    }
+}

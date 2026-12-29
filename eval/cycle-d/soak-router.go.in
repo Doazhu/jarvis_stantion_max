@@ -1,0 +1,33 @@
+package tools
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+func TestCycleDSoak(t *testing.T) {
+	r := NewRegistry()
+	if err := r.Register(ToolSpec{Name: "mock", Handler: func(context.Context, map[string]any) (string, error) {
+		return "ok", nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	cycleDSoak(t, func(i int) {
+		switch i % 3 {
+		case 0:
+			if value, err := r.Execute(t.Context(), "mock", nil); err != nil || value != "ok" {
+				t.Fatal("mock tool failed")
+			}
+		case 1:
+			if _, err := ParseConfig([]byte(`{"version":1}`)); err != nil {
+				t.Fatal("valid configuration rejected")
+			}
+		case 2:
+			now := time.Unix(700000, 0)
+			if due := parseDueAt("через 5 минут", now); due != now.Add(5*time.Minute).Unix() {
+				t.Fatal("reminder due time changed")
+			}
+		}
+	})
+}

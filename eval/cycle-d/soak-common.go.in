@@ -1,0 +1,66 @@
+package stub
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"os/exec"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+func cycleDSample(t *testing.T) (rss, goroutines, fds int) {
+	t.Helper()
+	pid := strconv.Itoa(os.Getpid())
+	raw, err := exec.Command("ps", "-o", "rss=", "-p", pid).Output()
+	if err != nil {
+		t.Fatal("RSS sample unavailable")
+	}
+	rss, err = strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil || rss <= 0 {
+		t.Fatal("invalid RSS sample")
+	}
+	raw, err = exec.Command("lsof", "-a", "-p", pid, "-Ff").Output()
+	if err != nil {
+		t.Fatal("descriptor sample unavailable")
+	}
+	for _, line := range bytes.Split(raw, []byte{'\n'}) {
+		if len(line) > 1 && line[0] == 'f' {
+			if _, err := strconv.Atoi(string(line[1:])); err == nil {
+				fds++
+			}
+		}
+	}
+	return rss, runtime.NumGoroutine(), fds
+}
+
+func cycleDSoak(t *testing.T, run func(int)) {
+	t.Helper()
+	duration, err := time.ParseDuration(os.Getenv("CYCLE_D_SOAK"))
+	if err != nil || duration <= 0 {
+		t.Skip("set CYCLE_D_SOAK")
+	}
+	for i := 0; i < 4; i++ {
+		run(i)
+	}
+	runtime.GC()
+	rss0, go0, fd0 := cycleDSample(t)
+	latencies := make([]time.Duration, 0, int(duration/(25*time.Millisecond))+1)
+	start := time.Now()
+	for i := 0; time.Since(start) < duration; i++ {
+		begin := time.Now()
+		run(i)
+		latencies = append(latencies, time.Since(begin))
+		time.Sleep(25 * time.Millisecond)
+	}
+	elapsed := time.Since(start)
+	runtime.GC()
+	rss1, go1, fd1 := cycleDSample(t)
+	slices.Sort(latencies)
+	percentile := func(p int) time.Duration { return latencies[(len(latencies)*p+99)/100-1] }
+	fmt.Printf("CYCLE_D elapsed_ms=%d iterations=%d rss_kib=%d,%d goroutines=%d,%d fds=%d,%d p50_us=%.1f p95_us=%.1f\n", elapsed.Milliseconds(), len(latencies), rss0, rss1, go0, go1, fd0, fd1, float64(percentile(50))/float64(time.Microsecond), float64(percentile(95))/float64(time.Microsecond))
+}

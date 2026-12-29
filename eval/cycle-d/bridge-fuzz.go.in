@@ -1,0 +1,31 @@
+package bridge
+
+import "testing"
+
+func FuzzRoutingPreview(f *testing.F) {
+	base := DefaultRoutingConfig()
+	defaultPolicy, err := CompileRouting(base)
+	if err != nil {
+		f.Fatal(err)
+	}
+	for _, text := range []string{"", "погода на завтра", "почему", "составь краткий план", "пауза"} {
+		f.Add(text, "слово")
+	}
+	f.Fuzz(func(t *testing.T, text, regex string) {
+		if len(text) > 4096 || len(regex) > 256 {
+			return
+		}
+		cfg := base
+		cfg.Rules = []RoutingRule{{Name: "synthetic", Route: "llm", Match: RoutingMatch{Regex: regex}}}
+		got := defaultPolicy.Preview(text)
+		if !directRoute(got.Route) && got.Route != "classify" || got != defaultPolicy.Preview(text) {
+			t.Fatal("non-deterministic or invalid static route")
+		}
+		if p, err := CompileRouting(cfg); err == nil {
+			got := p.Preview(text)
+			if got.Rule == "synthetic" && got.Route != "llm" {
+				t.Fatal("rule returned wrong route")
+			}
+		}
+	})
+}

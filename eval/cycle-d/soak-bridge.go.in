@@ -1,0 +1,55 @@
+package bridge
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net/http"
+	"testing"
+
+	"github.com/coder/websocket"
+	"quasarbridge/internal/wire"
+)
+
+func TestCycleDSoak(t *testing.T) {
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	wav := toneWAV(60, 410)
+	cfg, external := chaosTTS(t, true, func(*http.Request) (*http.Response, error) { return chaosWAVResponse(wav), nil })
+	cfg.SentenceStream, cfg.FirstSegmentChars, cfg.SegmentChars, cfg.Prefetch = true, 60, 80, 1
+	if err := external.Configure(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.sentencePlan(qaStreamText)) < 2 {
+		t.Fatal("inert stream fixture")
+	}
+	resolve := resolverFunc(func(context.Context, string) (Resolution, error) {
+		return Resolution{Route: "llm", Rule: "jarvis_default", Answer: qaStreamText}, nil
+	})
+	cycleDSoak(t, func(i int) {
+		var speaks, closes int
+		n := NewNative(t.Context(), func(context.Context, websocket.MessageType, []byte) error { return nil }, func(_ context.Context, _ websocket.MessageType, data []byte) error {
+			f := wire.Decode(data, wire.ServerToClient)
+			if f.Kind() == "TtsSpeak" {
+				speaks++
+			}
+			if f.Server.GetStreamControl().GetClose() != nil {
+				closes++
+			}
+			return nil
+		}, resolve)
+		n.ExternalTTS = external
+		if err := n.Client(t.Context(), websocket.MessageBinary, soundInput("cycle-d")); err != nil {
+			n.Close()
+			t.Fatal(err)
+		}
+		if i%3 == 0 {
+			n.wg.Wait()
+		}
+		n.Close()
+		if speaks > 1 || closes > speaks || i%3 == 0 && (speaks != 1 || closes != 1) || external.busy.Load() {
+			t.Fatal("stream lifecycle did not close")
+		}
+	})
+}

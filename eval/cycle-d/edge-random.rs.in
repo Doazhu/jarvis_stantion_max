@@ -1,0 +1,39 @@
+#[test]
+fn cycle_d_random_requests() {
+    let probe = Probe::start(&[]);
+    let mut seed = 0x215feec463ab2251_u64;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    let mut healthy = 0;
+    let mut rejected = 0;
+    for i in 0..2048 {
+        let mut input = b"GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n".to_vec();
+        if i % 16 != 0 {
+            let n = 1 + (next() as usize % 8);
+            for _ in 0..n {
+                let at = next() as usize % input.len();
+                input[at] = next() as u8;
+            }
+        }
+        let mut client = probe.connect();
+        client.write_all(&input).unwrap();
+        client.shutdown(std::net::Shutdown::Write).unwrap();
+        let mut out = Vec::new();
+        client.read_to_end(&mut out).unwrap();
+        let code = out.split(|b| *b == b' ').nth(1).unwrap_or_default();
+        if code == b"200" {
+            healthy += 1;
+        } else {
+            assert_ne!(i % 16, 0, "health request failed after random input");
+            assert!(matches!(code, b"400" | b"401" | b"404" | b"405" | b"408" | b"431" | b"503"));
+            rejected += 1;
+        }
+        assert!(out.len() < 32 * 1024);
+    }
+    assert_eq!(healthy + rejected, 2048);
+    eprintln!("edge_random_requests=2048 healthy={healthy} rejected={rejected}");
+}
