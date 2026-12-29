@@ -1,0 +1,173 @@
+diff --git a/internal/bridge/proxy.go b/internal/bridge/proxy.go
+index cbea1d9..8bd8d3c 100644
+--- a/internal/bridge/proxy.go
++++ b/internal/bridge/proxy.go
+@@ -2,7 +2,10 @@ package bridge
+ 
+ import (
+ 	"context"
++	"log/slog"
++	"net"
+ 	"net/http"
++	"net/netip"
+ 	"net/url"
+ 	"quasarbridge/internal/journal"
+ 	"strings"
+@@ -18,6 +21,8 @@ type Proxy struct {
+ 	Upstream      string
+ 	Observer      func(direction string, kind websocket.MessageType, data []byte)
+ 	NewSession    func(context.Context, Sender, Sender) Session
++	accepted      sync.Once
++	refused       sync.Once
+ }
+ 
+ type Sender func(context.Context, websocket.MessageType, []byte) error
+@@ -27,12 +32,46 @@ type Session interface {
+ 	Close()
+ }
+ 
++func hostClass(host, upstream string) string {
++	name := host
++	if h, _, err := net.SplitHostPort(host); err == nil {
++		name = h
++	}
++	name = strings.Trim(name, "[]")
++	ip, err := netip.ParseAddr(name)
++	switch {
++	case strings.EqualFold(name, "localhost") || err == nil && ip.Unmap().IsLoopback():
++		return "loopback"
++	case name != "" && strings.EqualFold(name, upstream):
++		return "upstream"
++	}
++	return "other"
++}
++
++func (p *Proxy) admit(r *http.Request, upstream string) bool {
++	class := hostClass(r.Host, upstream)
++	if r.Header["Origin"] == nil && r.Header["Sec-Fetch-Site"] == nil {
++		p.accepted.Do(func() { slog.Info("client_host", "reason", class) })
++		return true
++	}
++	if class != "other" {
++		return true
++	}
++	p.refused.Do(func() { slog.Warn("client_rejected", "reason", "browser") })
++	return false
++}
++
+ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+ 	u, err := url.Parse(p.Upstream)
+ 	if err != nil || u.Host == "" {
+ 		http.Error(w, "invalid upstream", http.StatusBadGateway)
+ 		return
+ 	}
++	if !p.admit(r, u.Hostname()) {
++		w.Header().Set("Connection", "close")
++		http.Error(w, "forbidden", http.StatusForbidden)
++		return
++	}
+ 	if r.URL.RawQuery != "" {
+ 		if u.RawQuery != "" {
+ 			u.RawQuery += "&"
+diff --git a/internal/bridge/proxy_host_test.go b/internal/bridge/proxy_host_test.go
+new file mode 100644
+index 0000000..351c569
+--- /dev/null
++++ b/internal/bridge/proxy_host_test.go
+@@ -0,0 +1,96 @@
++package bridge
++
++import (
++	"context"
++	"net"
++	"net/http"
++	"net/http/httptest"
++	"net/url"
++	"strings"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/coder/websocket"
++)
++
++func TestProxyChecksBrowserHost(t *testing.T) {
++	var dialed atomic.Int32
++	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		dialed.Add(1)
++		c, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
++		if err != nil {
++			return
++		}
++		defer c.CloseNow()
++		_, _, _ = c.Read(r.Context())
++	}))
++	defer upstream.Close()
++	u, err := url.Parse(upstream.URL)
++	if err != nil {
++		t.Fatal(err)
++	}
++	u.Scheme, u.Host = "ws", "localtest.example:"+u.Port()
++	old := http.DefaultTransport
++	http.DefaultTransport = &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
++		return new(net.Dialer).DialContext(ctx, network, strings.Replace(addr, "localtest.example", "127.0.0.1", 1))
++	}}
++	defer func() { http.DefaultTransport = old }()
++	const rebound = "rebind.example:8443"
++	for _, tc := range []struct {
++		name, host, header, value string
++		status                    int
++		class                     string
++	}{
++		{"sdk_loopback", "127.0.0.1:8443", "", "", 101, "loopback"},
++		{"sdk_localhost", "localhost:8443", "", "", 101, "loopback"},
++		{"sdk_ipv6", "[::1]:8443", "", "", 101, "loopback"},
++		{"sdk_upstream", "LocalTest.example", "", "", 101, "upstream"},
++		{"sdk_other", rebound, "", "", 101, "other"},
++		{"sdk_lookalike", "127.0.0.1.rebind.example", "", "", 101, "other"},
++		{"browser_loopback", "127.0.0.1:8443", "Origin", "http://127.0.0.1:8443", 101, ""},
++		{"browser_upstream", "localtest.example", "Origin", "https://localtest.example", 101, ""},
++		{"browser_other_origin", "127.0.0.1:8443", "Origin", "http://" + rebound, 403, ""},
++		{"browser_rebound", rebound, "Origin", "http://" + rebound, 403, ""},
++		{"browser_empty_origin", rebound, "Origin", "", 403, ""},
++		{"browser_null_origin", rebound, "Origin", "null", 403, ""},
++		{"browser_fetch", rebound, "Sec-Fetch-Site", "same-origin", 403, ""},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			log := captureLog(t)
++			server := httptest.NewServer(&Proxy{Upstream: u.String()})
++			defer server.Close()
++			before := dialed.Load()
++			for range 2 {
++				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
++				header := http.Header{}
++				if tc.header != "" {
++					header.Set(tc.header, tc.value)
++				}
++				c, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/uni.ws", &websocket.DialOptions{Host: tc.host, HTTPHeader: header})
++				cancel()
++				if resp == nil || resp.StatusCode != tc.status || (err == nil) != (tc.status == 101) {
++					t.Fatalf("response=%v err=%v, want %d", resp, err, tc.status)
++				}
++				if c != nil {
++					c.CloseNow()
++				}
++			}
++			if strings.HasPrefix(tc.host, "rebind") && tc.status == 403 && dialed.Load() != before {
++				t.Error("a rejected client reached the upstream")
++			}
++			seen, refused := log.lines("client_host"), log.lines("client_rejected")
++			if tc.class == "" && len(seen) != 0 || tc.class != "" && (len(seen) != 1 || seen[0]["reason"] != tc.class || len(seen[0]) != 4) {
++				t.Errorf("client_host: %v", seen)
++			}
++			if want := tc.status == 403 && tc.host == rebound; want != (len(refused) == 1) || len(refused) > 1 {
++				t.Errorf("client_rejected: %v", refused)
++			}
++			log.mu.Lock()
++			defer log.mu.Unlock()
++			if strings.Contains(log.b.String(), "example") {
++				t.Error("the log contains a host name")
++			}
++		})
++	}
++}
