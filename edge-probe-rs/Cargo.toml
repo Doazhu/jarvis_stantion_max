@@ -1,0 +1,17 @@
+[package]
+name = "edge-probe"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[dependencies]
+constant_time_eq = "0.6"
+libc = "0.2"
+
+[profile.release]
+strip = true
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1
