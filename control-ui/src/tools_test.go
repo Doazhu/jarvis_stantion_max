@@ -109,3 +109,35 @@ func TestToolsFilter(t *testing.T) {
 		expect(t, v.Error == want)
 	}
 }
+func TestToolsRouterStatus(t *testing.T) {
+	const head = `{"configured":true,"error":"","home_assistant":{"enabled":true,"ok":false,"entities":1,"limit":24,"latency_ms":null},"web":{"enabled":false},"notes":{"enabled":false,"notes":0,"shopping":0,"reminders":0},"servers":{"enabled":false,"restart":[]},"sounds":{"enabled":false},"briefing":{"enabled":false},"mcp":{"enabled":true,"servers":[`
+	const tail = `]},"pin":{"mode":"panel","pending":false,"locked_until":null}}`
+	const fresh = `{"name":"example_srv","enabled":true,"ok":false,"tools":0,"latency_ms":null},{"name":"down_srv","enabled":true,"ok":false,"tools":0,"latency_ms":null}`
+	const later = `{"name":"example_srv","enabled":true,"ok":true,"tools":1,"latency_ms":1},{"name":"down_srv","enabled":true,"ok":false,"tools":0,"latency_ms":0}`
+	body := ""
+	routerTest(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) })
+	h := hubTest(t, envTest(t))
+	for _, list := range []string{fresh, later} {
+		body = head + list + tail
+		r := h.handle(Request{Op: "tools"})
+		var got struct {
+			Home map[string]any `json:"home_assistant"`
+			MCP  struct {
+				Enabled bool             `json:"enabled"`
+				Servers []map[string]any `json:"servers"`
+			} `json:"mcp"`
+			Pin map[string]any `json:"pin"`
+		}
+		mustOK(t, json.Unmarshal(r.Data, &got))
+		delay, known := got.Home["latency_ms"]
+		expect(t, r.OK && known && delay == nil && got.Home["ok"] == false && got.Pin["mode"] == "panel")
+		expect(t, got.MCP.Enabled && len(got.MCP.Servers) == 2)
+		a, b := got.MCP.Servers[0], got.MCP.Servers[1]
+		expect(t, a["name"] == "example_srv" && b["name"] == "down_srv" && b["ok"] == false)
+		if list == later {
+			expect(t, a["ok"] == true && a["tools"] == 1.0 && a["latency_ms"] == 1.0 && b["latency_ms"] == 0.0)
+		} else {
+			expect(t, a["ok"] == false && a["latency_ms"] == nil && b["latency_ms"] == nil)
+		}
+	}
+}

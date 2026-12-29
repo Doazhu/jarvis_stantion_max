@@ -69,10 +69,12 @@ type panelMemory struct {
 var modelRx = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,60}$`)
 var liveStates = []string{"idle", "night", "guest", "mute", "fallback", "error"}
 
+var errPanel = userError("Схема display и ring: лишнее, пропущенное или неверное поле")
+
 func decodePanel(b []byte) (panel.Config, error) {
 	var c panel.Config
 	if !requireExact(b, &c) {
-		return c, userError("Схема display и ring: лишнее, пропущенное или неверное поле")
+		return c, errPanel
 	}
 	if e := c.Validate(); e != nil {
 		return c, userError(e.Error())

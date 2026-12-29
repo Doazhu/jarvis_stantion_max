@@ -127,10 +127,13 @@ func defaultNodes() nodeConfig {
 		{"edge-01", "edge-01", "Доп. сервер 01", nodeAux, []string{"tts", "home-assistant", "control-ui", "tunnel"}, "edge-01.local", nodeProbe{Type: "local"}},
 	}}
 }
+
+var errNodes = userError("nodes: неверная схема, проверьте имена и типы полей")
+
 func parseNodes(b []byte) (nodeConfig, error) {
 	var c nodeConfig
 	if !requireExact(b, &c) {
-		return nodeConfig{}, userError("nodes: неверная схема, проверьте имена и типы полей")
+		return nodeConfig{}, errNodes
 	}
 	if e := checkNodes(c); e != nil {
 		return nodeConfig{}, e
