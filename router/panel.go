@@ -64,12 +64,13 @@ type panelStatus struct {
 	BudgetMS          int    `json:"budget_ms"`
 	SafeModels        bool   `json:"safe_models"`
 	PanelExt          bool   `json:"panel_ext"`
+	AudioExt          bool   `json:"audio_ext"`
 	Night             bool   `json:"night"`
 }
 
 func (a *App) meta() panelStatus {
 	c := a.current()
-	m := panelStatus{OK: true, PanelExt: true, Effort: c.ThinkReasoningEffort, ProfanityDirect: c.RouteProfanityToThink, ProfanityFallback: c.ProfanityFallbackToThink, Sticky: c.ProfanityStickyTurns, PrimaryS: c.PrimaryTimeoutS, BudgetMS: c.VoiceBudgetMS, SafeModels: c.PrimaryModel == "GigaChat-2-Pro" && c.ThinkModel == "deepseek/deepseek-v4.1-flash-1214"}
+	m := panelStatus{OK: true, PanelExt: true, AudioExt: true, Effort: c.ThinkReasoningEffort, ProfanityDirect: c.RouteProfanityToThink, ProfanityFallback: c.ProfanityFallbackToThink, Sticky: c.ProfanityStickyTurns, PrimaryS: c.PrimaryTimeoutS, BudgetMS: c.VoiceBudgetMS, SafeModels: c.PrimaryModel == "GigaChat-2-Pro" && c.ThinkModel == "deepseek/deepseek-v4.1-flash-1214"}
 	if p, ok := a.client.(interface{ CacheStatus() (int64, int64, bool) }); ok {
 		m.Configured = true
 		m.TTL, m.Refresh, m.Refreshing = p.CacheStatus()
@@ -191,8 +192,11 @@ func (a *App) panelMux() http.Handler {
 			ok = ok && e == nil
 		}
 		a.tools.Reload()
+		smooth.Reload()
 		reply(w, ok)
 	})
+	mux.HandleFunc("GET /volume", volumeStatus)
+	mux.HandleFunc("POST /volume", volumeChange)
 	mux.HandleFunc("POST /state", func(w http.ResponseWriter, r *http.Request) {
 		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 68<<10))
 		d.DisallowUnknownFields()

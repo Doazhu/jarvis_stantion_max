@@ -69,6 +69,15 @@ func (a *App) answer(ctx context.Context, question string, probe bool) voiceResu
 			return out
 		}
 	}
+	if !explicit && !probe {
+		if line, ok := smooth.Voice(ctx, q, stopMusic); ok {
+			out.route = "tool_volume"
+			out.reply.Text = line
+			out.valid = true
+			out.skipMemory = true
+			return out
+		}
+	}
 	if !explicit && !probe && a.tools != nil && a.tools.Active() {
 		if res, handled := a.tools.HandleVoice(ctx, q, tools.VoiceContext{
 			Guest: profile.Guest.Enabled,

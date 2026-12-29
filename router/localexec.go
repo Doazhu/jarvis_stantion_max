@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"jarvis-router/internal/volume"
 	"net"
 	"net/http"
 	"os"
@@ -23,7 +25,7 @@ func (a *App) localExec(w http.ResponseWriter, r *http.Request, user string, str
 	start := time.Now()
 	reply, handled := runSpotifyTVAlias(r.Context(), user)
 	if !handled {
-		reply, handled = runLocalCommand(strings.ToLower(user))
+		reply, handled = runLocalCommand(r.Context(), strings.ToLower(user))
 	}
 	if !handled {
 		reply = "Не распознал локальную команду."
@@ -32,7 +34,7 @@ func (a *App) localExec(w http.ResponseWriter, r *http.Request, user string, str
 	writeReply(w, stream, "local", modelResult{Text: reply})
 }
 
-func runLocalCommand(text string) (string, bool) {
+func runLocalCommand(ctx context.Context, text string) (string, bool) {
 	if reVolume.MatchString(text) {
 		return "", false
 	}
@@ -40,8 +42,10 @@ func runLocalCommand(text string) (string, bool) {
 	switch {
 	case reResume.MatchString(text):
 		if spotify {
-			signalSpotify(syscall.SIGCONT)
-			return "Продолжаю Spotify.", true
+			return smooth.Around(ctx, volume.Starting, func() string {
+				signalSpotify(syscall.SIGCONT)
+				return "Продолжаю Spotify."
+			}), true
 		}
 		if mediaDaemon("resume") {
 			return "Продолжаю.", true

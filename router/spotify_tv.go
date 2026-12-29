@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"jarvis-router/internal/tvctl"
+	"jarvis-router/internal/volume"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -156,7 +157,11 @@ func runSpotifyTVAlias(ctx context.Context, text string) (string, bool) {
 	case blend:
 		return openSpotifyTV(ctx, "spotify:playlist:YOUR_BLEND_PLAYLIST_ID", "Открываю ваш Синтез в Spotify."), true
 	case pauseTV, nextTV, previousTV:
-		return controlSpotifyTV(ctx, action), true
+		edge := volume.Skipping
+		if action == pauseTV {
+			edge = volume.Pausing
+		}
+		return smooth.Around(ctx, edge, func() string { return controlSpotifyTV(ctx, action) }), true
 	}
 	return "", false
 }

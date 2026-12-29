@@ -76,6 +76,7 @@ type Runtime struct {
 	notes      *notes.Store
 	servers    *ServerOps
 	sounds     *SoundController
+	ducker     LocalDucker
 	mcp        *mcp.Registry
 	pin        *PINManager
 	bgCtx      context.Context
@@ -110,6 +111,18 @@ func (rt *Runtime) Close() error {
 		return err
 	}
 	return nil
+}
+
+func (rt *Runtime) UseDucker(d LocalDucker) {
+	if rt == nil {
+		return
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	rt.ducker = d
+	if rt.sounds != nil {
+		rt.sounds.local = d
+	}
 }
 
 func (rt *Runtime) Reload() {
@@ -261,6 +274,7 @@ func (rt *Runtime) applyConfigLocked(cfg Config) {
 	}
 	if cfg.Sounds.Enabled {
 		snd := NewSoundController(cfg.Sounds)
+		snd.local = rt.ducker
 		rt.sounds = snd
 		_ = reg.Register(ToolSpec{
 			Name:             "play_sound",
