@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"image/gif"
+	"jarviscontrol/led"
 	"net/http"
 	"testing"
 	"time"
@@ -74,7 +77,7 @@ func TestAutoStudio(t *testing.T) {
 		t.Fatal("no loop")
 	}
 	for _, state := range []string{"listening", "listening", "thinking", "speaking", "idle"} {
-		if !s.switchScene(loop, state, true, true) {
+		if !s.switchScene(loop, state, 60, true) {
 			t.Fatal(state)
 		}
 	}
@@ -89,7 +92,7 @@ func TestAutoStudio(t *testing.T) {
 	if h.handle(q).OK || n.handle(q).OK {
 		t.Fatal("unknown scene")
 	}
-	if !n.handle(screenCmd()).OK || s.switchScene(loop, "thinking", false, true) {
+	if !n.handle(screenCmd()).OK || s.switchScene(loop, "thinking", -1, true) {
 		t.Fatal("manual override")
 	}
 	select {
@@ -152,4 +155,31 @@ func TestAutoReplay(t *testing.T) {
 		t.Fatal("still active")
 	}
 	s.current.server.Close()
+}
+
+func TestCountdown(t *testing.T) {
+	now := time.Unix(110, 0)
+	left, valid := timerSeconds([]byte{34, 4, 16, 100, 24, 30, 34, 4, 16, 102, 24, 20}, now)
+	if !valid || left != 12 {
+		t.Fatal(left)
+	}
+	var c led.Clip
+	mustOK(t, json.Unmarshal(screenCmd().Data, &c))
+	for _, n := range []int{0, 1, 60, 120, 6000} {
+		b, e := countdown(c, n)
+		mustOK(t, e)
+		g, e := gif.DecodeAll(bytes.NewReader(b))
+		mustOK(t, e)
+		if len(g.Image) != min(n+1, 30)*2 {
+			t.Fatal(n)
+		}
+		for i, f := range g.Image {
+			if g.Delay[i] != 50 || f.Pix[0] != 255 || f.Pix[287] != 255 || f.Pix[337] != 255 {
+				t.Fatal("mask")
+			}
+			if i >= 2 && n < 6000 && i%2 == 0 && bytes.Equal(f.Pix[250:], g.Image[i-2].Pix[250:]) {
+				t.Fatal("frozen")
+			}
+		}
+	}
 }

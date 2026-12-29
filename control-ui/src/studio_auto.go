@@ -19,6 +19,12 @@ type themeLoop struct {
 	gifs    map[string][]byte
 	active  string
 	timerOK bool
+	timer   led.Clip
+	left    int
+	due     time.Time
+	refresh time.Time
+	sent    time.Time
+	retried bool
 }
 
 func parseTheme(data []byte) map[string][]byte {
@@ -84,7 +90,12 @@ func walkFields(b []byte, visit func(uint64, byte, uint64, []byte) bool) bool {
 }
 
 func timerRunning(b []byte, now time.Time) (bool, bool) {
-	found := false
+	n, ok := timerSeconds(b, now)
+	return n >= 0 && ok, ok
+}
+
+func timerSeconds(b []byte, now time.Time) (int, bool) {
+	left := -1
 	ok := walkFields(b, func(id uint64, k byte, _ uint64, p []byte) bool {
 		if id != 4 {
 			return true
@@ -111,31 +122,45 @@ func timerRunning(b []byte, now time.Time) (bool, bool) {
 		} else if start >= 1e12 {
 			start /= 1000
 		}
-		if a[5] != 0 || duration > 0 && (start == 0 || int64(start) <= now.Unix() && now.Unix()-int64(start) < int64(duration)) || duration == 0 && a[4] > 0 {
-			found = true
+		remaining := int64(a[4])
+		if a[5] != 0 {
+			remaining = 0
+		} else if start > 0 && duration > 0 {
+			if start > uint64(now.Unix()) || duration > 1<<32 {
+				return true
+			}
+			remaining = int64(start+duration) - now.Unix()
+		} else if remaining == 0 {
+			remaining = int64(duration)
+		}
+		if remaining >= 0 && (remaining > 0 || a[5] != 0) && (left < 0 || remaining < int64(left)) {
+			left = int(remaining)
 		}
 		return true
 	})
-	return found && ok, ok
+	if !ok {
+		return -1, false
+	}
+	return left, true
 }
 
 const alarmsFile = "/data/data/com.yandex.io.sdk/files/data/alarms.dat"
 
-func readTimer() (bool, bool) {
+func readTimer() (int, bool) {
 	f, e := os.OpenFile(alarmsFile, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if e != nil {
-		return false, os.IsNotExist(e)
+		return -1, os.IsNotExist(e)
 	}
 	defer f.Close()
 	info, e := f.Stat()
 	if e != nil || !info.Mode().IsRegular() {
-		return false, false
+		return -1, false
 	}
 	b, e := readLimit(f, 256<<10)
 	if e != nil {
-		return false, false
+		return -1, false
 	}
-	return timerRunning(b, time.Now())
+	return timerSeconds(b, time.Now())
 }
 
 func aliceEvent(line string) string {
@@ -186,25 +211,50 @@ func (s *studioOutput) cancelAuto() {
 	}
 }
 
-func (s *studioOutput) switchScene(loop *themeLoop, state string, timer, valid bool) bool {
+func (s *studioOutput) switchScene(loop *themeLoop, state string, left int, valid bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.auto != loop {
 		return false
 	}
+	now := time.Now()
 	loop.timerOK = valid
-	if state == "idle" && timer {
+	previous := loop.left
+	loop.left = left
+	if state == "idle" && left >= 0 && valid {
 		state = "timer"
 	}
-	if state == loop.active {
+	same := loop.active == state
+	redraw := state == "timer" && ((left == 0 && previous != 0) || left > 0 && (!now.Before(loop.refresh) || previous == 0 || now.Add(time.Duration(left)*time.Second).Sub(loop.due).Abs() > 1500*time.Millisecond))
+	retry := same && !loop.retried && s.current != nil && !s.current.fetched() && now.Sub(loop.sent) > 850*time.Millisecond
+	if same && !redraw && !retry {
 		return true
 	}
-	if state == "" || !s.draw(loop.gifs[state], true) {
+	data := loop.gifs[state]
+	if state == "timer" && len(loop.timer.Frames) > 0 {
+		gif, err := countdown(loop.timer, left)
+		if err != nil {
+			s.reason = "Ошибка отсчёта"
+			s.stop()
+			return false
+		}
+		data = gif
+		loop.due = now.Add(time.Duration(left) * time.Second)
+		loop.refresh = now.Add(29 * time.Second)
+		if left == 0 {
+			loop.refresh = now.Add(time.Minute)
+		}
+	}
+	s.markFetched()
+	if state == "" || !s.draw(data, true) {
 		s.reason = "Автопоказ прерван. Проверьте связь с SDK."
 		s.stop()
 		return false
 	}
+	loop.sent = now
+	loop.retried = retry
 	loop.active = state
+	s.record(state)
 	s.retry = time.Now().Add(15 * time.Second)
 	return true
 }
@@ -222,7 +272,7 @@ func (s *studioOutput) animate(ctx context.Context, loop *themeLoop) {
 			return
 		case next, ok := <-ch:
 			if !ok {
-				s.switchScene(loop, "", false, false)
+				s.switchScene(loop, "", -1, false)
 				return
 			}
 			state, since = next, time.Now()

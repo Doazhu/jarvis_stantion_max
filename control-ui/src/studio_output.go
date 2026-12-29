@@ -149,6 +149,7 @@ func serveStudioGIF(data []byte) (*studioGIF, error) {
 }
 
 type studioOutput struct {
+	history []change
 	mu      sync.Mutex
 	auto    *themeLoop
 	watch   func(context.Context, chan<- string)
@@ -177,14 +178,17 @@ func (s *studioOutput) status(ready bool) Reply {
 	} else if s.reset && reason == "" {
 		reason = restoring
 	}
+	s.markFetched()
+	left := -1
 	mode := ""
 	if s.auto != nil {
 		mode = s.auto.active
+		left = s.auto.left
 		if !s.auto.timerOK && reason == "" {
 			reason = "Авто · состояние таймера недоступно"
 		}
 	}
-	return done(object{"auto": mode, "available": ready, "active": s.current != nil && !s.reset, "fetched": fetched, "reason": reason})
+	return done(object{"changes": s.history, "left": left, "auto": mode, "available": ready, "active": s.current != nil && !s.reset, "fetched": fetched, "reason": reason})
 }
 
 func (s *studioOutput) handle(q Request) Reply {
@@ -234,6 +238,7 @@ func (s *studioOutput) handle(q Request) Reply {
 			}
 			s.pending = true
 		}
+		s.markFetched()
 		s.cancelAuto()
 		if !s.draw(data, true) {
 			if s.current != nil {
@@ -246,7 +251,11 @@ func (s *studioOutput) handle(q Request) Reply {
 		}
 		if gifs != nil {
 			ctx, cancel := context.WithCancel(context.Background())
-			s.auto = &themeLoop{cancel: cancel, gifs: gifs, active: "idle", timerOK: true}
+			var clips map[string]led.Clip
+			json.Unmarshal(q.Data, &clips)
+			s.history = nil
+			s.record("idle")
+			s.auto = &themeLoop{cancel: cancel, gifs: gifs, active: "idle", timerOK: true, timer: clips["timer"], left: -1, sent: time.Now()}
 			go s.animate(ctx, s.auto)
 		}
 		s.reset = false
@@ -274,6 +283,7 @@ func (s *studioOutput) draw(data []byte, endless bool) bool {
 }
 
 func (s *studioOutput) stop() bool {
+	s.markFetched()
 	s.cancelAuto()
 	s.reset = true
 	s.retry = time.Now().Add(16 * time.Second)

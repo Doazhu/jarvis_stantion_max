@@ -91,3 +91,20 @@ test('ring format has 24 RGB values and a 20 ms delay per line',async()=>{
   assert.ok(rows.every(row=>/^(?:[0-9a-f]{6} ){24}20$/.test(row)))
  }
 })
+test('full height and width for every theme and visible countdown',async()=>{
+ const {themes}=await import('/themes.js')
+ const {drawScene}=await import('/scene.js')
+ for(const {scenes,id} of themes){
+  for(const s of scenes.slice(0,4)){
+   const rows=s.layers[0].items.flat()
+   assert.ok(rows.some(row=>row[0]!=='.')&&rows.some(row=>row[24]!=='.'),id+s.id)
+   assert.ok(rows.some((r,i)=>i%16===0&&/[^.]/.test(r))&&rows.some((r,i)=>i%16===15&&/[^.]/.test(r)),id+s.id)
+  }
+  const scene={...scenes[4],pack:id},a=new Float32Array(400)
+  drawScene(a,scene,0,{timer:{left:60}})
+  const b=a.slice()
+  drawScene(a,scene,0,{timer:{left:59}})
+  assert.deepEqual(a.slice(0,225),b.slice(0,225))
+  assert.notDeepEqual(a.slice(250),b.slice(250))
+ }
+})

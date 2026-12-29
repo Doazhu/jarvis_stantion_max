@@ -29,7 +29,7 @@ const night=(x,d)=>{if(!x.enabled||!TIME.test(x.start)||!TIME.test(x.end))return
 
 export async function studio(root,{alive,compact=false}){
  let [base,addons,packs]=await Promise.all([app.read('studio'),app.read('addons'),builtin()])
- let cfg=copy(base.value),rev=base.rev,broken='',lib=null,editor=null,cards=[],still=paused??reduced(),shown={kind:'state',state:'idle'},timer=228,seen=0,frameCache={src:null,list:[]}
+ let cfg=copy(base.value),rev=base.rev,broken='',lib=null,editor=null,cards=[],still=paused??reduced(),shown={kind:'state',state:'idle'},timer=228,realTimer=false,seen=0,frameCache={src:null,list:[]}
  const saved=stored();if(saved&&stable(saved.config)!==stable(base.value)){cfg=saved.config;rev=saved.rev}
  const themeSets=themes.map(p=>({...p}))
  let reel=null
@@ -61,12 +61,13 @@ export async function studio(root,{alive,compact=false}){
  const orbit=flag('orbit','Облёт',false,v=>station.orbit(v),{title:'Медленный автоматический облёт'})
  const hold=flag('hold','Захват касания',false,v=>{station.hold(v);stage.classList.toggle('held',v)},{title:'Пока включён, палец вращает модель во все стороны и не листает страницу'})
  const badge=h('p',{class:'sim'},'25×16'),delivery=h('p',{class:'hint',role:'status'},'Проверяю связь со Станцией…')
+ const journal=h('div',{class:'hint'}),history=h('details',{hidden:true},h('summary',{},'Отчёт о смене сцен'),journal)
  const sendKey=key('Показать на Станции',sendScene,{kind:'primary',act:'studio-show',disabled:true})
  const stopKey=key('Вернуть штатный экран',()=>output('studio-stop'),{act:'studio-stop'})
  const twin=h('div',{class:'lab-twin twin studio-twin'},
   h('div',{class:'twin-view studio-view'},stage,h('div',{class:'twin-top'},badge,mode),
    station.mode==='webgl'?h('div',{class:'zoom'},plain('',()=>station.zoom(.85),{icon:'plus',kind:'icon',label:'Приблизить'}),plain('',()=>station.zoom(1.18),{icon:'minus',kind:'icon',label:'Отдалить'})):null),
-  h('div',{class:'studio-deck'},h('div',{class:'studio-output'},sendKey,stopKey,delivery),views,h('div',{class:'tools'},run,station.mode==='webgl'?[orbit,hold,plain('Сброс вида',()=>{views.set(camera='front');station.setView('front')})]:null),
+  h('div',{class:'studio-deck'},h('div',{class:'studio-output'},sendKey,stopKey,delivery),history,views,h('div',{class:'tools'},run,station.mode==='webgl'?[orbit,hold,plain('Сброс вида',()=>{views.set(camera='front');station.setView('front')})]:null),
    h('div',{class:'form-grid studio-sim'},seg('Время суток на модели',DAY,sim.day,v=>{sim.day=v;touch()})),caption))
 
  const sceneOf=name=>name==='face'?'Циферблат':name==='frames'?'Свои кадры':lib.map.get(name)?.title||'Нет сцены: '+name
@@ -104,7 +105,7 @@ export async function studio(root,{alive,compact=false}){
  let last=''
  station.drive(dt=>{
   const step=still?0:dt,now=new Date()
-  timer-=step;if(timer<=0)timer=300
+  timer=Math.max(0,timer-step);if(!timer&&!realTimer)timer=300
   sound.step(still?.016:dt,still)
   const p=plan(now),x=inputFor(now,p),c=x.ctx
   const out=show.step(step,x)
@@ -120,7 +121,13 @@ export async function studio(root,{alive,compact=false}){
   const ready=x?.available===true
   sendKey.disabled=!ready
   clear(badge,led(ready?'ok':'warn'),ready?'Предпросмотр 25×16':'Макет 25×16')
-  const msg=x?.reason||(x?.auto?'Авто · '+STATES[x.auto]+(x.fetched?' · GIF загружен':' · отправлено'):!ready?'Вывод недоступен. Сцены можно редактировать.':x.active?x.fetched?'Станция запросила GIF. Проверьте экран.':'Команда отправлена. Загрузка GIF пока не подтверждена.':'Можно отправить выбранную сцену без сохранения.')
+  const events=x?.changes||[]
+  history.hidden=!events.length
+  clear(journal,...events.slice().reverse().map(v=>h('div',{},new Date(v.at).toLocaleTimeString('ru-RU')+' · '+STATES[v.scene]+' · '+(v.fetched?'GIF загружен':'загрузка не подтверждена'))),note('Загрузка GIF не подтверждает изображение на матрице. Последние 12 команд текущего сеанса.'))
+  const countdown=x?.left>=0?' · таймер '+Math.floor(x.left/60)+':'+String(x.left%60).padStart(2,'0'):''
+  realTimer=!!x?.auto&&x.left>=0
+  if(realTimer){timer=x.left;touch()}
+  const msg=x?.reason||(x?.auto?'Авто · '+STATES[x.auto]+countdown+(x.fetched?' · GIF загружен':' · отправлено'):!ready?'Вывод недоступен. Сцены можно редактировать.':x.active?x.fetched?'Станция запросила GIF. Проверьте экран.':'Команда отправлена. Загрузка GIF пока не подтверждена.':'Можно отправить выбранную сцену без сохранения.')
   if(delivery.textContent!==msg)clear(delivery,msg)
  }
  async function refresh(signal){
@@ -247,7 +254,7 @@ export async function studio(root,{alive,compact=false}){
     reel=setInterval(()=>{if(++i===seq.length-1)endDemo();pick(pack.id,seq[i])},2400)
     pick(pack.id,seq[0])
    })),
-   note('«Авто на Станции» запускает эту тему для ожидания, слушания, размышления, речи и таймера с текущей яркостью. Для остановки верните штатный экран. Диалог и кольцо видны только на модели.'),
+   note('«Авто на Станции» запускает эту тему для ожидания, слушания, размышления, речи и таймера с текущей яркостью. Для остановки верните штатный экран. Отсчёт на Станции работает в режиме «Авто». Диалог и кольцо видны только на модели.'),
    h('div',{class:'ring-states'},pack.scenes.map(q=>h('button',{type:'button',class:'ring-state','data-event':q.id,'aria-pressed':String(eventID===q.id),onclick:()=>{endDemo();pick(pack.id,q.id)}},h('i',{class:'dot',style:{'--dot':themeRing(lib.map.get(pack.id+'/'+q.id)).from}}),h('b',{},STATES[q.id]||'Музыка'),h('small',{},q.title)))),
    h('h3',{},name+' · '+x.title),
    h('div',{class:'form-grid'},slider('Скорость',v.speed,1,100,1,n=>setTune('speed',n)),slider('Яркость сцены',v.brightness,1,100,1,n=>setTune('brightness',n))),

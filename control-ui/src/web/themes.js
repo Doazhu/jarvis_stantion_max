@@ -15,11 +15,11 @@ const draw=(kind,s,i)=>{
  const dy=dance?1-wave:sleep?1:0,b=dy+1
  const shut=sleep||i===5&&!listen&&!talk
  if(kind===3){
-  const x=8+(s==='idle'?wave-1:0),y=3+dy
+  const x=8,y=3+dy
   stamp(x,y,'....#..../...###.../...#9#.../..##8##../..#...#../.##.#.##./.#8...8#./##8###8##/#..###..#')
   stamp(x+3,y+9,['6#6/.5.','8#8/6#6/.4.','###/7#7/.9./.4.'][wave])
   if(talk)stamp(x+4,2-i%3,'#/8/5')
-  for(let j=0;j<5;j++)put(6+3*j,(j*7+i*2)%12+2,'5')
+  for(let j=0;j<5;j++)put(8+2*j,(j*7+i*2)%12+2,'5')
  }else if(kind===2){
   for(const x of [0,1]){
    const pt=(u,v,z)=>put(x?23-u:u,v+b,z)
@@ -49,17 +49,31 @@ const draw=(kind,s,i)=>{
   }
   stamp(9,b+9,talk&&kind!==2&&wave?wave===2?'.###./.#.#./.###.':'.###./..#..':cat?'#.#.#/.#.#.':'.###.')
  }
- const [left,right,width]=[[0,21,25],[2,20,25],[1,22,25],[6,18,25]][kind]
- for(const row of a){
-  const src=row.slice()
-  for(let x=0;x<width;x++)row[x]=src[Math.round(left+x*(right-left)/(width-1))]
+ const [left,right]=[[0,21],[3,19],[1,22],[8,16]][kind]
+ const [top,bottom]=[[b,b+11],[b,b+13],[b,b+(talk?14:11)],[3+dy,15]][kind]
+ const src=a.map(row=>row.slice())
+ for(let y=0;y<16;y++)for(let x=0;x<25;x++){
+  const sy=Math.min(15,Math.round(top+y*(bottom-top)/15))
+  a[y][x]=src[sy][Math.round(left+x*(right-left)/24)]
  }
  const pulse=wave===2?'#':'7'
- if(listen){for(let j=0;j<=wave;j++){put(22+j,6-j);put(22+j,10+j);put(22+j,8)}}
- if(s==='thinking')for(let j=0;j<3;j++)put(20+j*2,1,(i>>1)===j?'#':'4')
+ if(listen)for(const edge of [0,24])for(let j=-2-wave;j<=2+wave;j++){
+  put(edge,7+j,'#')
+  if(wave>0&&Math.abs(j)<wave+1)put(edge===0?2:22,7+j,'7')
+ }
+ if(s==='thinking'&&kind===3)for(let j=0;j<3;j++)stamp(j*3,0,(i>>1)===j?'##/##':'44/44')
+ if(s==='thinking'&&kind!==3){
+  for(let y=0;y<3;y++)for(let x=7;x<=17;x++)put(x,y,'.')
+  for(let j=0;j<3;j++)stamp(8+j*3,0,(i>>1)===j?'##/##':'44/44')
+ }
  if(s==='timer'){
-  stamp(20,0,'#####/.#.#./..#../.#.#./#####')
-  put(22,1+i%3);for(let j=0;j<25;j++)put(j,15,j<25-4*i?'#':'3')
+  for(let y=0;y<9;y++)for(let x=0;x<25;x++)a[y][x]=a[Math.round(y*15/8)][x]
+  if(kind===2){
+   stamp(6,3,'#...........#/.##.......##./..7.......7..')
+   if(i===5)for(const x of [6,16])stamp(x,4,'###')
+  }
+  for(let y=9;y<16;y++)a[y].fill('.')
+  for(let j=0;j<25;j++)put(j,15,j<25-4*i?'#':'3')
  }
  if(s==='notify')stamp(19,0,i%2?'..#../.###./#####/..#..':'..#../.#.#./#####/..#..')
  if(s==='guest')stamp(20,0,wave===2?'.#.#./#####/.###./..#..':'.#.#./.#.#./..#..')
@@ -67,8 +81,9 @@ const draw=(kind,s,i)=>{
  if(sleep)stamp(21,3-wave,'###/..#/.#./###')
  if(shy)stamp(21,1+wave,'.#./###/.8.')
  if(dance)stamp(20,2-wave,'.###/.#.#/.#.#/##.#/...#')
- if(talk&&kind!==3)stamp(21,6,['..../.#..','..#./.##./..#.','...#/..##/.###/..##/...#'][wave])
- if(s==='idle'||s==='mute'||s==='thinking')for(const [x,y] of [[1,1],[22,13]]){put(x,y);put(x,y+1,pulse);if(wave===2){put(x-1,y);put(x+1,y);put(x,y-1)}}
+ if(talk&&kind===2)stamp(10,14,['.7#7./..5..','7###7/.6#6.','#####/7###7'][wave])
+ if(talk)for(const x of [1,3,21,23])for(let j=0;j<=((i+x)%4);j++)put(x,14-j,'#')
+ if(s==='idle'||s==='mute')for(const [x,y] of [[1,1],[22,13]]){put(x,y);put(x,y+1,pulse);if(wave===2){put(x-1,y);put(x+1,y);put(x,y-1)}}
  return a.map(row=>row.join(''))
 }
 export const themes=art.map(([id,title,palette,from,to,titles],k)=>{

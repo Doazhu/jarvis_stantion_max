@@ -209,6 +209,11 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
                 try await shot("tour-"+key)
             }
             try await js("await go('studio');if(localStorage.getItem('jc.studio.draft')){click('[data-act=\"save-studio\"]');await ok();await until(()=>!localStorage.getItem('jc.studio.draft'),'save-theme')}")
+            try await js(#"""
+            click('[data-event="timer"]');await wait(850)
+            """#)
+            try await check("timer")
+            try await shot("tour-timer")
             for (tab,key) in [("Циферблат","clock"),("Галерея","gallery"),("Кольцо","ring"),("Кадры","frames"),("Дополнения","addons")]{
                 try await js("byText('.tabs .key',tab).click();await wait(850);scrollTo(0,0)",["tab":tab])
                 try await check(key)
@@ -221,6 +226,7 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
             await go('studio');await until(()=>!$('[data-act="studio-show"]').disabled,'show-ready')
             byText('.tabs .key','Темы').click();click('[data-act="studio-auto"]')
             await until(()=>$('.studio-output').textContent.includes('Авто ·'),'auto-start')
+            must($('.studio-deck details').textContent.includes('Ожидание'),'history')
             click('[data-act="studio-stop"]');await until(()=>!$('.studio-output').textContent.includes('Авто ·'),'auto-stop')
             await until(()=>!$('[aria-busy=true]'),'ready')
             byText('.tabs .key','Галерея').click();await wait(300)
