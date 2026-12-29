@@ -1,10 +1,15 @@
-import {app,h,clear,key,plain,slider,color,copy,note,nextId} from '/kit.js'
+import {app,h,clear,key,plain,slider,copy,note,nextId} from '/kit.js'
 
 const W=25,H=16
 const TOOLS={pencil:['Карандаш','p','з'],erase:['Ластик','e','у'],fill:['Заливка','f','а'],pick:['Пипетка','i','ш']}
-const DEFAULT=['#000000','#E86F2C','#ECEEF0','#4EA86A','#D49A3A','#CC524B','#5B8DD6','#9AA0A6']
+const LEVELS=['#000000','#555555','#AAAAAA','#FFFFFF']
+const LEVEL_NAMES=['выкл.','33%','66%','100%']
 const HEX=/^#[0-9A-Fa-f]{6}$/
-let past=[],future=[],tool='pencil',mirror=false,current=1,frameAt=0,cx=12,cy=7
+const bright=c=>Math.max(parseInt(c.slice(1,3),16),parseInt(c.slice(3,5),16),parseInt(c.slice(5,7),16))
+const percent=c=>Math.round(bright(c)/2.55)
+const tint=(c,off)=>bright(c)<8?off:`rgba(237,245,255,${(bright(c)/255).toFixed(3)})`
+const nearest=(list,y)=>list.reduce((best,c,i)=>Math.abs(bright(c)-y)<Math.abs(bright(list[best])-y)?i:best,0)
+let past=[],future=[],tool='pencil',mirror=false,level=3,frameAt=0,cx=12,cy=7
 
 export function checkBitmap(x){
  if(!x||typeof x!=='object'||Array.isArray(x))throw Error('Ожидается объект с полями fps, palette и frames')
@@ -24,15 +29,14 @@ const blank=()=>Array(H).fill('0'.repeat(W))
 
 export function bitmapEditor(initial,onchange){
  let doc=copy(initial)
- if(!doc.palette.length)doc.palette=[...DEFAULT]
- if(doc.palette.length===1)doc.palette=[doc.palette[0],...DEFAULT.slice(1)]
+ if(!doc.palette.length||(doc.palette.length===1&&!doc.frames.length))doc.palette=[...LEVELS]
  if(!doc.frames.length)doc.frames=[blank()]
- frameAt=Math.min(frameAt,doc.frames.length-1);current=Math.min(current,doc.palette.length-1)
+ frameAt=Math.min(frameAt,doc.frames.length-1)
  let drawing=false,last=null,timer=0,playing=false,playAt=0
 
  const canvas=h('canvas',{class:'editor-grid',tabindex:'0',role:'application'})
  const where=h('p',{class:'sr-only','aria-live':'polite'})
- const toolBox=h('div',{class:'tools',role:'toolbar','aria-label':'Инструменты'}),palette=h('div',{class:'palette',role:'group','aria-label':'Палитра'}),frames=h('div',{class:'frames',role:'group','aria-label':'Кадры'}),paint=h('div',{class:'paint'}),problem=h('p',{class:'error',role:'alert'})
+ const toolBox=h('div',{class:'tools',role:'toolbar','aria-label':'Инструменты'}),palette=h('div',{class:'palette',role:'group','aria-label':'Яркость'}),frames=h('div',{class:'frames',role:'group','aria-label':'Кадры'}),limit=h('p',{class:'hint'}),problem=h('p',{class:'error',role:'alert'})
  const text=h('textarea',{id:nextId(),rows:'5',spellcheck:'false','aria-label':'JSON кадров'})
  const file=h('input',{type:'file',accept:'.json,application/json',hidden:true,'aria-label':'Файл кадров'})
 
@@ -41,6 +45,12 @@ export function bitmapEditor(initial,onchange){
  const get=(x,y)=>parseInt(doc.frames[frameAt][y][x],16)
  const put=(x,y,v)=>{const f=doc.frames[frameAt];f[y]=f[y].slice(0,x)+v.toString(16)+f[y].slice(x+1)}
  const dot=(x,y,v)=>{put(x,y,v);if(mirror)put(W-1-x,y,v)}
+ function indexOf(want){
+  const found=doc.palette.findIndex(c=>c.toUpperCase()===LEVELS[want])
+  if(found>=0)return found
+  if(doc.palette.length<16)return doc.palette.push(LEVELS[want])-1
+  return nearest(doc.palette,bright(LEVELS[want]))
+ }
  function flood(x,y,v){
   const from=get(x,y);if(from===v)return
   const queue=[[x,y]]
@@ -51,8 +61,8 @@ export function bitmapEditor(initial,onchange){
   }
  }
  function apply(x,y){
-  if(tool==='pick'){current=get(x,y);tool='pencil';chrome();return false}
-  const v=tool==='erase'?0:current
+  if(tool==='pick'){level=nearest(LEVELS,bright(doc.palette[get(x,y)]));tool='pencil';chrome();return false}
+  const v=indexOf(tool==='erase'?0:level)
   if(tool==='fill'){flood(x,y,v);if(mirror)flood(W-1-x,y,v)}else dot(x,y,v)
   return true
  }
@@ -69,20 +79,21 @@ export function bitmapEditor(initial,onchange){
   g.fillStyle='#0c0d0f';g.fillRect(0,0,width,cell*H)
   const f=doc.frames[playing?playAt%doc.frames.length:frameAt]
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){
-   const v=parseInt(f[y][x],16),gap=Math.max(1,cell*.08)
-   g.fillStyle=v?doc.palette[v]:doc.palette[0].toUpperCase()==='#000000'?'#1c1e23':doc.palette[0]
-   g.fillRect(x*cell+gap/2,y*cell+gap/2,cell-gap,cell-gap)
+   const v=parseInt(f[y][x],16),gap=Math.max(1,cell*.08),box=[x*cell+gap/2,y*cell+gap/2,cell-gap,cell-gap]
+   g.fillStyle='#1c1e23';g.fillRect(...box)
+   g.fillStyle=tint(doc.palette[v],'transparent');g.fillRect(...box)
   }
   if(mirror){g.fillStyle='#e86f2c';g.fillRect(12.5*cell-.5,0,1,cell*H)}
   if(document.activeElement===canvas&&!playing){g.strokeStyle='#e86f2c';g.lineWidth=2;g.strokeRect(cx*cell+1,cy*cell+1,cell-2,cell-2)}
  }
  function describe(){
-  const label='Матрица 25 на 16. Столбец '+(cx+1)+', строка '+(cy+1)+', цвет '+get(cx,cy)+'. Стрелки — курсор, пробел — нанести, P, E, F, I — инструменты, M — зеркало.'
-  canvas.setAttribute('aria-label',label);clear(where,'Столбец '+(cx+1)+', строка '+(cy+1)+', цвет '+get(cx,cy))
+  const here='Столбец '+(cx+1)+', строка '+(cy+1)+', яркость '+percent(doc.palette[get(cx,cy)])+'%'
+  const label='Матрица 25 на 16. '+here+'. Стрелки — курсор, пробел — нанести, P, E, F, I — инструменты, M — зеркало.'
+  canvas.setAttribute('aria-label',label);clear(where,here)
  }
  function undo(){if(!past.length)return;future.push(JSON.stringify(doc));doc=JSON.parse(past.pop());after()}
  function redo(){if(!future.length)return;past.push(JSON.stringify(doc));doc=JSON.parse(future.pop());after()}
- function after(){frameAt=Math.min(frameAt,doc.frames.length-1);current=Math.min(current,doc.palette.length-1);commit()}
+ function after(){frameAt=Math.min(frameAt,doc.frames.length-1);commit()}
  function chrome(){
   const at=el.contains(document.activeElement)?document.activeElement.dataset:null
   const focused=at?.k?`[data-k="${at.k}"]`:at?.act?`[data-act="${at.act}"]`:''
@@ -93,27 +104,16 @@ export function bitmapEditor(initial,onchange){
    h('span',{class:'gap'}),
    plain('',undo,{icon:'undo',kind:'icon',label:'Отменить',title:'Отменить (Ctrl+Z)',disabled:!past.length,act:'undo'}),
    plain('',redo,{icon:'redo',kind:'icon',label:'Повторить',title:'Повторить (Ctrl+Shift+Z)',disabled:!future.length,act:'redo'}))
-  clear(palette,
-   doc.palette.map((c,i)=>h('button',{type:'button',class:'swab-key','aria-pressed':String(i===current),'aria-label':'Цвет '+i+' '+c+(i?'':', фон и ластик'),title:c,'data-k':'c'+i,style:{'--dot':c},onclick:()=>{current=i;if(tool==='erase'||tool==='pick')tool='pencil';chrome()}},h('span',{},i.toString(16).toUpperCase()))),
-   plain('',()=>{push();doc.palette.push(DEFAULT.find(c=>!doc.palette.some(x=>x.toUpperCase()===c))||'#FFFFFF');current=doc.palette.length-1;commit()},{icon:'plus',kind:'icon',label:'Добавить цвет',disabled:doc.palette.length>=16}),
-   plain('',removeColor,{icon:'minus',kind:'icon',label:'Убрать выбранный цвет',disabled:doc.palette.length<=1||current===0}))
-  let before=true
-  const colorField=color('Выбранный цвет '+current.toString(16).toUpperCase(),doc.palette[current],v=>{if(before){push();before=false}doc.palette[current]=v;onchange(copy(doc));const b=palette.querySelector(`[data-k="c${current}"]`);b?.style.setProperty('--dot',v);draw()})
-  clear(paint,colorField)
+  clear(palette,LEVELS.map((c,i)=>h('button',{type:'button',class:'swab-key','aria-pressed':String(i===level),'aria-label':i?'Яркость '+LEVEL_NAMES[i]:'Выключенный пиксель',title:i?'Яркость '+LEVEL_NAMES[i]:'Выключенный пиксель','data-k':'c'+i,style:{'--dot':tint(c,'#1c1e23')},onclick:()=>{level=i;if(tool==='erase'||tool==='pick')tool='pencil';chrome()}},h('span',{},LEVEL_NAMES[i]))))
   clear(frames,
    doc.frames.map((f,i)=>h('button',{type:'button',class:'key','aria-pressed':String(i===frameAt),'data-k':'f'+i,'data-frame':i+1,onclick:()=>{frameAt=i;stopPlay();chrome()}},'Кадр '+(i+1))),
    plain('Копия',()=>{push();doc.frames.splice(frameAt+1,0,[...doc.frames[frameAt]]);frameAt++;commit()},{icon:'plus',disabled:doc.frames.length>=4,act:'frame-copy'}),
    plain('Пустой',()=>{push();doc.frames.push(blank());frameAt=doc.frames.length-1;commit()},{icon:'plus',disabled:doc.frames.length>=4,act:'frame-new'}),
    plain('Удалить',()=>{push();doc.frames.splice(frameAt,1);frameAt=Math.max(0,frameAt-1);commit()},{icon:'x',disabled:doc.frames.length<=1,act:'frame-delete'}),
    plain(playing?'Стоп':'Проиграть',()=>{playing?stopPlay():startPlay();chrome()},{disabled:doc.frames.length<2,pressed:playing,act:'frame-play'}))
+  clear(limit,doc.frames.length>=4?'Кадров 4 из 4: копия и пустой кадр недоступны.':'Кадров '+doc.frames.length+' из 4.')
   if(focused)el.querySelector(focused)?.focus()
   describe();draw()
- }
- function removeColor(){
-  push()
-  const gone=current
-  doc.frames=doc.frames.map(f=>f.map(row=>[...row].map(ch=>{const v=parseInt(ch,16);return (v===gone?0:v>gone?v-1:v).toString(16)}).join('')))
-  doc.palette.splice(gone,1);current=Math.min(gone,doc.palette.length-1);commit()
  }
  function startPlay(){
   playing=true;playAt=0
@@ -182,12 +182,12 @@ export function bitmapEditor(initial,onchange){
 
  const fps=slider('Частота кадров',doc.fps,1,10,1,v=>{doc.fps=v;onchange(copy(doc))},v=>v+' кадр/с'),fpsInput=fps.querySelector('input')
  const el=h('div',{class:'editor'},
-  toolBox,canvas,where,palette,paint,
-  h('h3',{},'Кадры'),frames,fps,
+  toolBox,canvas,where,h('h3',{},'Яркость'),palette,
+  h('h3',{},'Кадры'),frames,limit,fps,
   h('h3',{},'Экспорт и импорт'),
   h('div',{class:'keys'},plain('Экспорт JSON',exportJSON,{act:'export'}),plain('Выбрать файл',()=>file.click()),plain('Импортировать из поля',()=>importText(text.value),{act:'import'})),
   text,problem,file,
-  note('Отмена и повтор: Ctrl+Z и Ctrl+Shift+Z. С зажатым Shift стрелки рисуют.'))
+  note('Отмена и повтор: Ctrl+Z и Ctrl+Shift+Z. С зажатым Shift стрелки рисуют. Экран монохромный: цветные кадры показаны яркостью и не меняются, пока вы их не правите.'))
  el.addEventListener('keydown',e=>{
   if(!(e.ctrlKey||e.metaKey)||e.target===text)return
   const k=e.key.toLowerCase()

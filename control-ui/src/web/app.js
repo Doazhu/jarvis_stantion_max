@@ -7,7 +7,7 @@ import {voice,modes,persona,routes,models} from '/setup.js'
 import {log} from '/system.js'
 
 const SCREENS={
- home:['Обзор',home],lab:['Display Lab',lab],servers:['Доп. серверы',servers],voice:['Голос и TTS',voice],modes:['Режимы',modes],
+ home:['Обзор',home],lab:['Экран',lab],servers:['Доп. серверы',servers],voice:['Голос и TTS',voice],modes:['Режимы',modes],
  persona:['Личность и речь',persona],routes:['Маршруты и инструменты',routes],models:['Модели и бюджет',models],log:['Журнал и бэкапы',log]
 }
 const DOCK={home:'Обзор',lab:'Экран',voice:'Голос',log:'Журнал'}
@@ -26,6 +26,8 @@ app.toast=(message,bad=false)=>{
  clearTimeout(toastTimer);const el=$('#toast');el.textContent=message;el.hidden=false;el.className=bad?'bad':''
  toastTimer=setTimeout(()=>el.hidden=true,bad?7300:3100)
 }
+app.notice=message=>{const el=$('#notice');el.querySelector('span').textContent=message||'';el.hidden=!message}
+app.hush=()=>{clearTimeout(toastTimer);$('#toast').hidden=true}
 app.confirm=({title,message,ok='Подтвердить',risk=false,detail=null,ack=''})=>{
  const d=$('#dialog');if(d.open)return Promise.resolve(false)
  d.classList.toggle('wide',!!detail)
@@ -62,7 +64,11 @@ async function request(path,body,signal){
 app.api=async(path,body,signal)=>{const v=await request(path,body,signal);return v&&v.ok===true&&v.data!==undefined?v.data:v}
 app.run=async(op,fields={},signal)=>(await request('run',{op,...fields},signal)).data
 app.blob=(op,fields)=>request('run',{op,...fields})
-app.write=(op,args={})=>app.run(op,{...args,confirm:op})
+app.write=async(op,args={})=>{
+ const d=await app.run(op,{...args,confirm:op})
+ if(op==='mode'||op==='save'&&args.item==='options')app.notice(d?.notice)
+ return d
+}
 app.read=(item,signal)=>app.run('read',{item},signal)
 
 app.act=async(fn,button)=>{
@@ -124,7 +130,7 @@ function menu(){
 async function go(k,force=false){
  if(!Object.hasOwn(SCREENS,k)||(!force&&(busy||k===current&&view)))return
  if(!force&&!await discard()){history.replaceState(null,'','#'+current);return}
- stop();$('#toast').hidden=true;pending.clear()
+ stop();app.hush();pending.clear()
  view?.destroy?.();view=null
  const turn=++generation;current=k
  history.replaceState(null,'','#'+k);menu()
@@ -149,7 +155,7 @@ app.reload=()=>go(current,true)
 
 function clearSession(){
  signed=false;generation++;pending.clear();csrf='';app.board={};stop()
- view?.destroy?.();view=null
+ view?.destroy?.();view=null;app.notice('')
  $('#shell').hidden=true;$('#lock').hidden=false;clear($('#view'));$('#password').value=''
  for(const d of document.querySelectorAll('dialog[open]'))d.close()
  $('#login').hidden=true;$('#check').hidden=true
@@ -181,6 +187,7 @@ async function signOut(){
  try{await request('logout',{});clearSession();await start()}catch(e){app.toast(e.message,true)}
 }
 $('#logout').addEventListener('click',signOut)
+$('#notice button').addEventListener('click',()=>app.notice(''))
 $('#refresh').append(icon('refresh'))
 $('#refresh').addEventListener('click',()=>{if($('#view .failure'))go(current,true);else refresh()})
 $('#more-close').append(icon('x'))

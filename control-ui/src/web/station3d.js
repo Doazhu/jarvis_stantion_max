@@ -1,11 +1,11 @@
 const VIEWS={
  front:{yaw:0,pitch:.07,dist:6.4,y:1.22},
- ring:{yaw:0,pitch:1.12,dist:4.1,y:2.22},
+ ring:{yaw:0,pitch:1.12,dist:4.6,y:2.05},
  iso:{yaw:-.56,pitch:.36,dist:7.1,y:1.18},
- led:{yaw:0,pitch:0,dist:2.45,y:1.2}
+ led:{yaw:0,pitch:0,dist:3.2,y:1.2}
 }
 export const VIEW_NAMES={front:'Фронт',ring:'Кольцо',iso:'Изо',led:'Крупно LED'}
-const HALF=.705,RADIUS=.17,TOP=2.31
+const HALF=.705,RADIUS=.17,SEAM=2.2,DECK=2.185,TOP=2.31,DISC=.47,WELL=.53,FOOT=.07
 
 const VS=`#version 300 es
 layout(location=0) in vec3 aP;layout(location=1) in vec3 aN;layout(location=2) in vec2 aU;
@@ -20,7 +20,9 @@ const float PI=3.14159265;
 const vec3 BG=vec3(.0745,.0784,.0902);
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 vec3 lin(vec3 c){return pow(c,vec3(2.2));}
-vec3 glow(vec3 c){return pow(c,vec3(1.55))*1.35;}
+vec3 white(vec3 c){float y=max(c.r,max(c.g,c.b));return pow(y,1.2)*1.25*vec3(.93,.96,1.);}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
 vec3 light(vec3 albedo,vec3 n,float rough,float spec){
  vec3 v=normalize(uEye-vP);
  vec3 l1=normalize(vec3(-.55,.72,.62)),l2=normalize(vec3(.85,.18,.35)),l3=normalize(vec3(.55,.34,-.76));
@@ -37,47 +39,39 @@ vec3 ringColor(float t){
  float s=t*24.;float i=floor(s);float f=fract(s);
  vec3 a=texelFetch(uRing,ivec2(int(mod(i,24.)),0),0).rgb;
  vec3 b=texelFetch(uRing,ivec2(int(mod(i+(f>.5?1.:-1.),24.)),0),0).rgb;
- return glow(mix(a,b,smoothstep(.34,.5,abs(f-.5))*.5));
+ return mix(a,b,abs(f-.5))*1.2;
 }
 vec3 fabric(vec3 n){
- float P=.024;vec2 q=vU/P;vec2 cell=floor(q);vec2 f=fract(q)-.5;
- float fw=max(fwidth(q.x),fwidth(q.y));float k=clamp(1.5-fw*2.1,0.,1.);
- float par=mod(cell.x+cell.y,2.);
- vec2 g=par<.5?vec2(sin(f.x*PI)*.35,sin(f.y*PI)):vec2(sin(f.x*PI),sin(f.y*PI)*.35);
- vec3 T=normalize(cross(vec3(0,1,0),n));vec3 B=vec3(0,1,0);
- vec3 nn=normalize(n+(T*g.x+B*g.y)*.62*k);
- float thread=par<.5?cos(f.y*PI):cos(f.x*PI);
- float hole=smoothstep(.42,.66,length(f));
- float yarn=.9+.2*hash(cell);
- float tone=mix(.8,(.55+.6*thread)*(1.-.7*hole)*yarn,k);
- float wave=.96+.08*hash(floor(q/vec2(9.,3.)));
- vec3 c=light(lin(vec3(.255,.265,.285))*tone*wave,nn,.85,.018*k+.006);
- float transmit=mix(.86,(.72+.34*thread)*(1.-.45*hole),k*.85);
+ float P=.0145;vec2 q=vU/P;q.x+=.5*mod(floor(q.y),2.);vec2 cell=floor(q),f=fract(q)-.5;
+ float fw=max(fwidth(vU.x),fwidth(vU.y))/P;float k=clamp((.38-fw)*5.,0.,1.);
+ float hole=1.-smoothstep(.18,.34,length(f));
+ vec3 T=normalize(cross(vec3(0,1,0),n)),B=vec3(0,1,0);
+ vec3 nn=normalize(n+(T*f.x+B*f.y)*.7*k);
+ float tone=mix(1.,(1.08-.38*hole)*(.92+.16*hash(cell)),k);
+ vec3 c=light(lin(vec3(.23,.24,.258))*tone*(.95+.1*vn(vU*45.)),nn,.9,.008);
+ float transmit=mix(.8,.62+.9*hole,k);
  if(n.z>.96){
   float pitch=.037;vec2 p=vec2(vP.x+12.5*pitch,1.2+8.*pitch-vP.y)/pitch;
   if(p.x>-2.&&p.x<27.&&p.y>-2.&&p.y<18.){
    vec2 id=floor(p);vec2 d=fract(p)-.5;
-   float aa=max(fwidth(p.x),.02);
-   float sd=length(max(abs(d)-.25,0.))-.11;
-   float core=1.-smoothstep(-aa,aa,sd);
+   float r1=length(d);float core=1.-smoothstep(.18,.56,r1);
    bool inside=id.x>=0.&&id.x<25.&&id.y>=0.&&id.y<16.;
    if(inside){
-    vec3 led=glow(texelFetch(uLed,ivec2(id),0).rgb);
-    c*=1.-.16*(1.-core);
-    c+=vec3(.0042,.0046,.0052)*core;
-    c+=led*(core*1.7+.07*(1.-smoothstep(0.,.62,length(d))))*transmit;
+    vec3 led=white(texelFetch(uLed,ivec2(id),0).rgb);
+    c+=vec3(.0025)*core;
+    c+=led*(core*1.2+.14*exp(-r1*r1*5.))*transmit;
    }
    vec3 halo=vec3(0.);
    for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){
     vec2 j=id+vec2(x,y);
     if(j.x<0.||j.x>=25.||j.y<0.||j.y>=16.)continue;
     vec2 r=p-(j+.5);
-    halo+=glow(texelFetch(uLed,ivec2(j),0).rgb)*exp(-dot(r,r)*.95);
+    halo+=white(texelFetch(uLed,ivec2(j),0).rgb)*exp(-dot(r,r)*.7);
    }
-   c+=halo*.055*(.7+.3*transmit);
+   c+=halo*.09*(.7+.3*min(transmit,1.));
   }
  }
- if(n.z<-.96&&abs(vP.x)<.34&&vP.y>1.32&&vP.y<2.2){
+ if(n.z<-.96&&abs(vP.x)<.245&&vP.y>1.32){
   float r=sin(vP.x/.034*PI);
   c=light(lin(vec3(.2,.21,.23)),normalize(n+vec3(cos(vP.x/.034*PI)*.55,0,0)),.6,.03)*(.8+.2*r);
  }
@@ -100,45 +94,42 @@ void main(){
  else if(uMat==1){c=light(lin(vec3(.09,.095,.105)),n,.7,.02);}
  else if(uMat==2){
   float grain=.97+.06*hash(floor(vP.xz*520.));
-  c=light(lin(vec3(.285,.295,.312))*grain,n,.55,.045);
+  c=light(lin(vec3(.16,.167,.18))*grain,n,.55,.035);
   float r=length(vP.xz);
-  if(vP.y>TOPY){
-   c*=1.-.55*exp(-abs(r-.452)*60.)-.25*smoothstep(.52,.512,r)*smoothstep(.496,.506,r);
-   c+=ringColor(ringAngle(vP.xz))*exp(-abs(r-.484)*17.)*.34;
-  }
+  c*=1.-.45*exp(-max(r-WELL,0.)*70.);
+  if(vP.y>DECK-.005)c+=ringColor(ringAngle(vP.xz))*exp(-max(r-WELL,0.)*14.)*.3;
  }
  else if(uMat==3){
-  float a=atan(vP.x,vP.z)*96.;float k=clamp(1.3-fwidth(a)*.45,0.,1.);
-  vec3 T=normalize(cross(vec3(0,1,0),n));
-  vec3 nn=normalize(n+T*cos(a)*.7*k);
-  c=light(lin(vec3(.36,.375,.395))*(1.-.3*k*step(sin(a),0.)),nn,.35,.16);
-  c+=ringColor(ringAngle(vP.xz))*exp(-(vP.y-2.336)*55.)*.5;
+  c=light(lin(vec3(.12,.125,.135)),n,.4,.1);
+  c+=ringColor(ringAngle(vP.xz))*exp(-(vP.y-DECK)*16.)*1.1;
  }
  else if(uMat==4){
-  float r=length(vP.xz);
-  vec2 uv=vec2(vP.x,vP.z)/.86+.5;
-  float ink=texture(uIcon,uv).r,hi=texture(uIcon,uv-vec2(.004,.006)).r;
-  float turned=.965+.07*hash(vec2(floor(r*300.),3.));
-  c=light(lin(vec3(.32,.333,.352))*turned,n,.45,.09);
-  c*=1.-.72*ink;
-  c+=vec3(.05)*max(hi-ink,0.);
-  c*=1.-.35*smoothstep(.006,0.,abs(r-.355));
-  c+=vec3(.02)*smoothstep(.006,0.,abs(r-.364));
+  float r=length(vP.xz);vec2 bp=vec2(abs(vP.x)-.225,vP.z);float b=length(bp);
+  vec2 dir=vec2(bp.x*sign(vP.x),bp.y)/max(b,1e-4);
+  vec3 nn=normalize(n+vec3(dir.x,0.,dir.y)*.8*step(.06,b)*step(b,.075));
+  c=light(lin(vec3(.17,.176,.19)),nn,.5,.07);
+  c*=1.+.12*(1.-step(.075,b));
+  float a=atan(vP.x,vP.z)/(2.*PI)*90.+(r-.42)*16.;
+  float k=clamp(1.5-fwidth(r)*150.,0.,1.);
+  float slot=smoothstep(.2,.7,cos(a*2.*PI));
+  c*=1.-.65*mix(.2,slot,k)*step(.40,r)*step(r,.44);
+  c*=1.-.85*(1.-smoothstep(.007,.010,r));
+  c*=1.-.7*texture(uIcon,vec2(vP.x,vP.z)/.94+.5).r;
  }
  else if(uMat==5){
-  float t=ringAngle(vP.xz);float f=fract(t*24.);
-  float gap=smoothstep(0.,.07,f)*smoothstep(1.,.93,f);
-  c=light(lin(vec3(.2,.21,.225)),n,.8,.015)*(.45+.55*gap);
-  c+=ringColor(t)*(.45+1.9*gap);
+  c=vec3(.004)+ringColor(ringAngle(vP.xz))*2.2;
  }
  else{
   vec2 p=vP.xz;float r=length(p);
-  vec2 q=abs(p)-vec2(.705-.17);
-  float d=length(max(q,0.))+min(max(q.x,q.y),0.)-.17;
-  float contact=exp(-max(d,0.)*8.5)*.82;
+  vec2 q=abs(p)-vec2(HALF-.18-(RADIUS-.06));
+  float d=length(max(q,0.))+min(max(q.x,q.y),0.)-(RADIUS-.06);
+  vec2 w=abs(p)-vec2(HALF-RADIUS);
+  float d2=length(max(w,0.))+min(max(w.x,w.y),0.)-RADIUS;
+  float contact=exp(-max(d,0.)*14.)*.82;
+  float wide=exp(-max(d2,0.)*5.)*.45;
   float cast_=exp(-max(length(p-vec2(.42,-.42))-.78,0.)*2.3)*.42;
   vec3 floorC=mix(lin(BG),lin(vec3(.165,.172,.19)),exp(-r*r/3.6));
-  c=floorC*(1.-contact)*(1.-cast_);
+  c=floorC*(1.-contact)*(1.-wide)*(1.-cast_);
   float front=exp(-max(p.y-.72,0.)*2.6)*step(.71,p.y)*exp(-p.x*p.x*2.2);
   c+=uSpill*front*.16;
   c=mix(lin(BG),c,1.-smoothstep(2.6,4.6,r));
@@ -146,7 +137,7 @@ void main(){
  }
  c=c/(1.+max(c-.8,0.)*.45);
  o=vec4(pow(c,vec3(1./2.2))+(hash(gl_FragCoord.xy)-.5)/255.,1.);
-}`.replace('TOPY',(TOP+.02).toFixed(3))
+}`.replace(/\bDECK\b/g,DECK.toFixed(3)).replace(/\bWELL\b/g,WELL.toFixed(3)).replace(/\bHALF\b/g,HALF.toFixed(3)).replace(/\bRADIUS\b/g,RADIUS.toFixed(3))
 
 function outline(half,radius,steps=12){
  const pts=[],c=half-radius
@@ -182,22 +173,19 @@ function cap(data,ring,y){
 function meshes(){
  const body=[],base=[],plate=[],knob=[],knobTop=[],ring=[],floor=[]
  const wall=outline(HALF,RADIUS)
- band(body,wall,.055,wall,TOP-.07)
- const inner=outline(HALF-.022,RADIUS-.012)
- band(base,inner,0,inner,.055)
- band(base,inner,.055,wall,.055,1)
- const edge=outline(HALF-.012,RADIUS-.006),lid=outline(HALF-.03,RADIUS-.012)
- band(plate,wall,TOP-.07,wall,TOP)
- band(plate,wall,TOP,edge,TOP+.018,.55)
- band(plate,edge,TOP+.018,lid,TOP+.026,.92)
- cap(plate,lid,TOP+.026)
- const y=TOP+.026
- band(knob,circle(.442),y,circle(.442),y+.1)
- band(knob,circle(.442),y+.1,circle(.424),y+.118,.6)
- cap(knobTop,circle(.424),y+.118)
- band(ring,circle(.505),y+.002,circle(.492),y+.012,.8)
- band(ring,circle(.492),y+.012,circle(.462),y+.012,1)
- band(ring,circle(.462),y+.012,circle(.452),y+.002,.8)
+ band(body,wall,FOOT,wall,SEAM-.03)
+ const inner=outline(HALF-.18,RADIUS-.06)
+ band(base,inner,0,inner,FOOT)
+ band(base,inner,FOOT,wall,FOOT,1)
+ const edge=outline(HALF-.012,RADIUS-.006),lip=outline(HALF-.045,RADIUS-.035)
+ band(body,wall,SEAM-.03,edge,SEAM-.008,.55)
+ band(body,edge,SEAM-.008,lip,SEAM,.92)
+ band(plate,lip,SEAM,lip,DECK)
+ cap(plate,lip,DECK)
+ band(ring,circle(WELL),DECK+.001,circle(DISC),DECK+.001,1)
+ band(knob,circle(DISC),DECK,circle(DISC),TOP-.006)
+ band(knob,circle(DISC),TOP-.006,circle(DISC-.006),TOP,.6)
+ cap(knobTop,circle(DISC-.006),TOP)
  const g=[[-5,-5],[5,-5],[5,5],[-5,-5],[5,5],[-5,5]]
  for(const [x,z] of g)floor.push(x,-.001,z,0,1,0,x,z)
  return [[floor,6],[body,0],[base,1],[plate,2],[knob,3],[knobTop,4],[ring,5]]
@@ -208,11 +196,11 @@ function iconImage(){
  const x=c.getContext('2d')
  x.fillStyle='#000';x.fillRect(0,0,512,512)
  x.strokeStyle='#fff';x.fillStyle='#fff';x.lineWidth=7;x.lineCap='round';x.lineJoin='round'
- x.beginPath();x.arc(166,256,27,0,7);x.stroke()
- x.beginPath();x.arc(166,256,9,0,7);x.fill()
- x.beginPath();x.roundRect(334,224,24,42,12);x.stroke()
- x.beginPath();x.arc(346,254,24,.1*Math.PI,.9*Math.PI);x.stroke()
- x.beginPath();x.moveTo(346,278);x.lineTo(346,292);x.moveTo(318,226);x.lineTo(376,286);x.stroke()
+ x.beginPath();x.arc(134,256,27,0,7);x.stroke()
+ x.beginPath();x.arc(134,256,9,0,7);x.fill()
+ x.beginPath();x.roundRect(366,224,24,42,12);x.stroke()
+ x.beginPath();x.arc(378,254,24,.1*Math.PI,.9*Math.PI);x.stroke()
+ x.beginPath();x.moveTo(378,278);x.lineTo(378,292);x.moveTo(350,226);x.lineTo(408,286);x.stroke()
  return c
 }
 
@@ -236,6 +224,7 @@ function camera(view,aspect,out){
  return eye
 }
 
+const level=(a,i)=>Math.max(a[i],a[i+1],a[i+2])/255
 function webgl(canvas){
  const gl=canvas.getContext('webgl2',{antialias:true,alpha:false,powerPreference:'low-power'})
  if(!gl)return null
@@ -266,9 +255,9 @@ function webgl(canvas){
   kind:'webgl',
   screen(px){
    data(led,0,25,16,px)
-   const sum=[0,0,0]
-   for(let i=0;i<px.length;i++)sum[i%3]+=(px[i]/255)**2.2
-   spill=sum.map(x=>Math.min(1,x/70))
+   let sum=0
+   for(let i=0;i<px.length;i+=3)sum+=level(px,i)**2.2
+   spill=[.93,.96,1].map(x=>Math.min(1,sum*x/70))
   },
   ring(px){data(ring,1,24,1,px)},
   draw(view){
@@ -289,9 +278,9 @@ function flat(canvas){
  const box=(l,t,w,hh,r,fill)=>{x.beginPath();x.roundRect(l,t,w,hh,r);x.fillStyle=fill;x.fill()}
  function matrix(cx,cy,pitch){
   for(let j=0;j<16;j++)for(let i=0;i<25;i++){
-   const o=(j*25+i)*3,lit=screen[o]+screen[o+1]+screen[o+2]>12
-   x.shadowBlur=lit?pitch*1.4:0;x.shadowColor=lit?rgb(screen,o):'transparent'
-   box(cx+(i-12.5)*pitch+pitch*.12,cy+(j-8)*pitch+pitch*.12,pitch*.76,pitch*.76,pitch*.18,lit?rgb(screen,o):'rgba(0,0,0,.22)')
+   const y=level(screen,(j*25+i)*3),lit=y>.03,tone=`rgba(237,245,255,${y.toFixed(3)})`
+   x.shadowBlur=lit?pitch*1.4:0;x.shadowColor=lit?tone:'transparent'
+   box(cx+(i-12.5)*pitch+pitch*.12,cy+(j-8)*pitch+pitch*.12,pitch*.76,pitch*.76,pitch*.38,lit?tone:'rgba(0,0,0,.22)')
   }
   x.shadowBlur=0
  }
@@ -336,7 +325,7 @@ function flat(canvas){
 
 export function createStation(host,{view='iso',onMode}={}){
  let canvas=document.createElement('canvas'),gfx=null
- try{gfx=webgl(canvas)}catch{gfx=null}
+ try{gfx=webgl(canvas)}catch(e){gfx=null;host.dataset.glError=String(e.message||e).slice(0,400)}
  if(!gfx){canvas=document.createElement('canvas');gfx=flat(canvas)}
  canvas.className='station-canvas'
  canvas.tabIndex=0
@@ -372,7 +361,7 @@ export function createStation(host,{view='iso',onMode}={}){
   if(moving)kick();else last=0
  }
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
- const zoom=f=>{goal.dist=clamp(goal.dist*f,1.7,11);kick()}
+ const zoom=f=>{goal.dist=clamp(goal.dist*f,name==='led'?2.4:4.2,11);kick()}
  const rotate=(a,b)=>{goal.yaw+=a;goal.pitch=clamp(goal.pitch+b,-.04,1.38);kick()}
  function setView(v){
   if(!VIEWS[v])return

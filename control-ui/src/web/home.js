@@ -18,8 +18,9 @@ export async function setMode(k){
  const eco=k==='eco',doc=await app.read(eco?'rules':'options'),enable=!eco||!doc.value.eco
  const message={normal:'Выключатся гостевой и ночной режимы. Экономия управляется отдельно.',night:'До начала ночного интервала стиль будет обычным. Гостевой режим выключится. Громкость останется прежней.',guest:'Лексика станет нейтральной. Ночной режим выключится.',eco:enable?'Обычные диалоги перейдут в Яндекс. «Подумай» и Spotify останутся в своих маршрутах. Мост перечитает правила.':'Обычные диалоги снова пойдут в GigaChat. Возможен расход квоты. Мост перечитает правила.'}[k]
  if(!await app.confirm({title:(enable?'Включить':'Отключить')+' режим «'+MODES[k]+'»?',message,ok:'Применить'}))return
- await app.write('mode',{item:k,data:enable,rev:doc.rev})
- app.toast('Режим подтверждён');await app.reload()
+ const done=await app.write('mode',{item:k,data:enable,rev:doc.rev})
+ await app.reload()
+ if(!done?.notice)app.toast('Режим подтверждён')
 }
 
 export function modeKeys(){
@@ -50,7 +51,7 @@ function spotify(){
 }
 
 function services(){
- return h('ul',{class:'svc-list'},proc('Мост','bridge'),proc('Роутер','router'),proc('Wakeword','wake'),external(),spotify())
+ return h('ul',{class:'svc-list'},proc('Мост','bridge'),proc('Роутер','router'),proc('Ключевое слово','wake'),external(),spotify())
 }
 function station(){
  const n=app.nodes().find(x=>x.probe!=='http'),m=n&&n.status!=='offline'?n.metrics||{}:{}
@@ -77,7 +78,7 @@ function summary(){
   line('Информационные ответы Яндекса',up&&b?(b.replace_yandex_tts?'озвучивает Piper':'голос Алисы'):NA),
   line('Правил маршрутизации',up&&fin(b?.routing_rules)?num(b.routing_rules,0):NA),
   line('Микрофон',up?(s.mic?'в норме':'нет подтверждения'):NA,up&&!s.mic?'warn':''),
-  line('Образцов wakeword',up&&fin(s.takes)?num(s.takes,0):NA),
+  line('Записей ключевого слова',up&&fin(s.takes)?num(s.takes,0):NA),
   plain('Открыть журнал',()=>app.go('log'),{kind:'wide'}))
 }
 
@@ -86,16 +87,16 @@ function graphs(m){
  const {start,step_s:step}=m,sm=m.summary?.tts||{},station=m.nodes?.station||{}
  const ids=Object.keys(m.nodes||{})
  return h('div',{class:'charts'},
-  chart({title:'Синтез Piper',unit:'мс',start,step,series:[{name:'p50',values:m.tts?.piper_ms?.p50,tone:0},{name:'p95',values:m.tts?.piper_ms?.p95,tone:1}]}),
+  chart({title:'Синтез Piper',unit:'мс',start,step,series:[{name:'обычно',values:m.tts?.piper_ms?.p50,tone:0},{name:'худшие 5%',values:m.tts?.piper_ms?.p95,tone:1}]}),
   chart({title:'Память процессов',unit:'МиБ',digits:1,start,step,series:[['piper','Piper'],['bridge','мост'],['router','роутер'],['panel','панель']].map(([id,name],i)=>({name,values:m.services?.[id]?.rss_mib,tone:i}))}),
   chart({title:'CPU узлов',unit:'%',digits:1,start,step,series:(ids.length?ids:['station']).slice(0,4).map((id,i)=>({name:id==='station'?'Станция':id,values:m.nodes?.[id]?.cpu_pct,tone:i}))}),
   chart({title:'RAM свободно на Станции',unit:'МиБ',start,step,series:[{name:'доступно',values:station.ram_avail_mib,tone:0},{name:'занято',values:station.ram_used_mib,tone:1}]}),
-  chart({title:'Доля запасного голоса',unit:'%',digits:1,max:100,start,step,series:[{name:'fallback',values:m.tts?.fallback_pct,tone:0}]}),
+  chart({title:'Доля запасного голоса',unit:'%',digits:1,max:100,start,step,series:[{name:'запасной',values:m.tts?.fallback_pct,tone:0}]}),
   bars({title:'Фразы озвучки',values:m.tts?.count,start,step}),
   h('div',{class:'readouts metrics-sum'},
-   readout('Piper p50',unit(sm.piper_ms?.p50,'мс',0),'p95 '+unit(sm.piper_ms?.p95,'мс',0)),
-   readout('Первый звук p50',unit(sm.first_audio_ms?.p50,'мс',0),'p95 '+unit(sm.first_audio_ms?.p95,'мс',0)),
-   readout('Opus p50',unit(sm.opus_encode_ms?.p50,'мс',0),'p95 '+unit(sm.opus_encode_ms?.p95,'мс',0)),
+   readout('Синтез обычно',unit(sm.piper_ms?.p50,'мс',0),'в худших 5%: '+unit(sm.piper_ms?.p95,'мс',0)),
+   readout('Первый звук обычно',unit(sm.first_audio_ms?.p50,'мс',0),'в худших 5%: '+unit(sm.first_audio_ms?.p95,'мс',0)),
+   readout('Кодирование обычно',unit(sm.opus_encode_ms?.p50,'мс',0),'в худших 5%: '+unit(sm.opus_encode_ms?.p95,'мс',0)),
    readout('Запасной голос',unit(sm.fallback_pct,'%'),fin(sm.fallback)&&fin(sm.count)?num(sm.fallback,0)+' из '+num(sm.count,0):null)))
 }
 

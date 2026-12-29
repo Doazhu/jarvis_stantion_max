@@ -27,8 +27,16 @@ export async function lab(root,{alive}){
  }
  let forced=''
  const tw=twin({view:'front',draft:previewDraft,onState:v=>{forced='';if(tab==='ring'&&v!=='live'){ringState=v;render()}describe(v)}})
- const body=h('div',{class:'tab-body'}),notice=h('div',{class:'lab-notice','aria-live':'polite'}),state=h('span',{class:'save-state'}),history=h('div'),shown=h('p',{class:'hint preview-note'})
- const tabs=seg('Разделы Display Lab',TABS,tab,v=>{tab=v;render();preview(0)},{cls:'tabs'})
+ const body=h('div',{class:'tab-body'}),notice=h('div',{class:'lab-notice','aria-live':'polite'}),state=h('div',{class:'save-state'}),history=h('div'),shown=h('p',{class:'hint preview-note'})
+ const tabs=seg('Разделы экрана',TABS,tab,v=>open(v),{cls:'tabs'})
+ function open(v){
+  app.hush();tab=v;tabs.set(v);render();tw.setView(v==='ring'?'ring':'front');preview(0)
+ }
+ const scheduleError=()=>{
+  const x=cfg.display.schedule
+  if(!/^\d\d:\d\d$/.test(x.start)||!/^\d\d:\d\d$/.test(x.end))return 'Заполните время начала и конца расписания.'
+  return x.start===x.end?'Начало и конец расписания совпадают.':''
+ }
 
  function persist(){
   try{if(dirty())localStorage.setItem(DRAFT,JSON.stringify({rev:draftRev,config:cfg}));else localStorage.removeItem(DRAFT);broken=''}
@@ -36,15 +44,16 @@ export async function lab(root,{alive}){
  }
  function status(){
   const d=dirty()
-  clear(state,d?'Черновик не записан':'Совпадает с записанным')
+  clear(state,h('span',{},d?'Черновик: только в этом браузере':base.configured?'Сохранено на Станции':'Настройка по умолчанию'),
+   h('span',{},base.hardware_active?'Экран Станции: выводит панель':'Экран Станции: штатная прошивка'))
   state.classList.toggle('dirty',d)
   saveKey.disabled=!d;revertKey.disabled=!d
   const stale=d&&draftRev!==base.rev
   clear(notice,
    broken?h('p',{class:'banner warn'},broken):null,
-   stale?h('div',{class:'banner warn'},h('span',{},'Настройка изменилась после того, как начат этот черновик. Сравните перед записью.'),
-    plain('Сравнить',()=>app.confirm({title:'Записано и черновик',message:'Слева записанная настройка, справа черновик.',ok:'Понятно',detail:compare(base.config,cfg)})),
-    plain('Оставить черновик',()=>{draftRev=base.rev;persist();status()})):d?h('p',{class:'banner'},'Черновик хранится в этом браузере и переживёт перезагрузку страницы.'):null,
+   stale?h('div',{class:'banner warn'},h('span',{},'Настройка изменилась после того, как начат этот черновик. Сравните перед сохранением.'),
+    plain('Сравнить',()=>app.confirm({title:'Сохранённое и черновик',message:'Слева сохранённая настройка, справа черновик.',ok:'Понятно',detail:compare(base.config,cfg)})),
+    plain('Оставить черновик',()=>{draftRev=base.rev;persist();status()})):null,
    base.notice?h('p',{class:'banner warn'},base.notice):null)
  }
  function preview(delay=220){
@@ -67,17 +76,14 @@ export async function lab(root,{alive}){
   const k=sceneFocus,c=d()[k]
   if(k==='clock')return h('div',{class:'form-grid'},
    select('Шрифт',c.font,{'3x5':'3×5','4x6':'4×6'},v=>{c.font=v;changed()}),
-   color('Цвет часов',c.color,v=>{c.color=v;changed()}),
    toggle('Мигающее двоеточие',c.blink,v=>{c.blink=v;changed()}),
    toggle('Показывать дату',c.show_date,v=>{c.show_date=v;changed()}))
-  if(k==='weather')return h('div',{},h('div',{class:'form-grid'},color('Цвет погоды',c.color,v=>{c.color=v;changed()})),
+  if(k==='weather')return h('div',{},h('div',{class:'form-grid'},note('Экран монохромный: настраивается только яркость.')),
    line('Источник погоды',base.capabilities?.sources?.weather?'подключён':NA))
   if(k==='jarvis_state')return note('Сцена рисует текущее состояние Джарвиса. Отдельных параметров нет, цвета состояний настраиваются на вкладке «Кольцо».')
   if(k==='audio_level')return h('div',{},h('div',{class:'form-grid'},
    select('Вид',c.style,{bars:'Столбики',wave:'Волна'},v=>{c.style=v;changed()}),
-   slider('Число столбиков',c.bars,8,12,1,v=>{c.bars=v;changed()}),
-   color('Нижний цвет',c.low_color,v=>{c.low_color=v;changed()}),
-   color('Верхний цвет',c.high_color,v=>{c.high_color=v;changed()})),
+   slider('Число столбиков',c.bars,8,12,1,v=>{c.bars=v;changed()})),
    base.capabilities?.sources?.audio_level?null:note('Настоящего сигнала уровня нет: на модели идёт тестовый.'))
   if(k==='ticker')return h('div',{},
    h('fieldset',{class:'checks'},h('legend',{},'Что показывать'),Object.entries(FIELDS).map(([f,name])=>{
@@ -87,9 +93,8 @@ export async function lab(root,{alive}){
    })),
    h('div',{class:'form-grid'},
     input('Свой текст',c.text,v=>{c.text=v;changed()},{maxlength:80,hint:'До 80 знаков: буквы, цифры, пробел и . , : ! ? + - % ° ·'}),
-    color('Цвет строки',c.color,v=>{c.color=v;changed()}),
     slider('Скорость',c.speed_px_s,2,20,1,v=>{c.speed_px_s=v;changed()},v=>v+' пикс/с')))
-  return h('div',{},note('Кадры рисуются в редакторе. Сейчас кадров: '+d().custom_bitmap.frames.length+' из 4.'),plain('Открыть редактор',()=>{tab='editor';tabs.set(tab);render();preview(0)},{icon:'pencil'}))
+  return h('div',{},note('Кадры рисуются в редакторе. Сейчас кадров: '+d().custom_bitmap.frames.length+' из 4.'),plain('Открыть редактор',()=>open('editor'),{icon:'pencil'}))
  }
 
  function scenes(){
@@ -125,6 +130,8 @@ export async function lab(root,{alive}){
  }
  function night(){
   const b=d().brightness,s=d().schedule
+  const problem=h('p',{class:'error',role:'alert'},scheduleError())
+  const check=()=>clear(problem,scheduleError())
   return h('div',{},
    h('div',{class:'form-grid'},
     slider('Яркость днём',b.day_pct,0,100,1,v=>{b.day_pct=v;changed()},v=>v+'%'),
@@ -133,8 +140,9 @@ export async function lab(root,{alive}){
    h('div',{class:'form-grid'},
     toggle('По расписанию',s.enabled,v=>{s.enabled=v;changed()}),
     toggle('Гасить экран ночью',s.off_at_night,v=>{s.off_at_night=v;changed()}),
-    input('Начало',s.start,v=>{s.start=v;changed()},{type:'time',required:true}),
-    input('Конец',s.end,v=>{s.end=v;changed()},{type:'time',required:true})),
+    input('Начало',s.start,v=>{s.start=v;changed();check()},{type:'time',required:true}),
+    input('Конец',s.end,v=>{s.end=v;changed();check()},{type:'time',required:true})),
+   problem,
    note('Начало и конец должны различаться. Ночью яркость не поднимается выше потолка.'))
  }
  function render(){
@@ -147,41 +155,46 @@ export async function lab(root,{alive}){
   base=await app.api('display/config')
  }
  async function save(){
-  try{for(const k of ['start','end'])if(!/^\d\d:\d\d$/.test(d().schedule[k]))throw Error('Заполните время ночного расписания')
-   if(d().schedule.start===d().schedule.end)throw Error('Начало и конец расписания совпадают')
+  const wrong=scheduleError()
+  if(wrong){
+   if(tab!=='night')open('night')
+   body.querySelector('input[type=time]')?.focus()
+   throw Error(wrong+' Черновик сохранён в браузере.')
+  }
+  try{
    if(d().custom_bitmap.frames.length)checkBitmap(d().custom_bitmap)
-   if(!await app.confirm({title:'Сохранить экран и кольцо?',message:'Изменятся сцены и кольцо в предпросмотре. На экран Станции панель не выводит. Перед записью создаётся снимок.',ok:'Сохранить'}))return
+   if(!await app.confirm({title:'Сохранить настройку?',message:'Изменятся сцены и кольцо в предпросмотре. На экран Станции панель не выводит. Прошлая версия сохранится, к ней можно вернуться.',ok:'Сохранить'}))return
    await app.api('display/config',{rev:draftRev,config:cfg})
   }catch(e){
-   if(e.status===409){await refreshBase();status();throw Error('Настройка уже изменилась на Станции. Черновик сохранён — сравните и запишите снова.')}
-   throw Error(e.message+'. Черновик сохранён.')
+   if(e.status===409){await refreshBase();status();throw Error('Настройка уже изменилась на Станции. Черновик сохранён — сравните и сохраните снова.')}
+   throw Error(e.message+'. Черновик сохранён в браузере.')
   }
-  await refreshBase();cfg=copy(base.config);draftRev=base.rev;persist();status();render();await loadSnapshots();tw.load();app.toast('Записано · Экран и кольцо')
+  await refreshBase();cfg=copy(base.config);draftRev=base.rev;persist();status();render();await loadSnapshots();tw.load();app.toast('Настройка сохранена')
  }
  async function revert(){
-  if(!await app.confirm({title:'Отбросить черновик?',message:'Все незаписанные изменения экрана и кольца пропадут.',ok:'Отбросить',risk:true}))return
+  if(!await app.confirm({title:'Отбросить черновик?',message:'Все несохранённые изменения экрана и кольца пропадут.',ok:'Отбросить',risk:true}))return
   await refreshBase();cfg=copy(base.config);draftRev=base.rev;persist();status();render();preview(0)
  }
  async function reset(){
-  if(!await app.confirm({title:'Убрать настройку из файла?',message:'Экран и кольцо вернутся к значениям по умолчанию. Перед записью создаётся снимок.',ok:'Убрать',risk:true}))return
+  if(!await app.confirm({title:'Сбросить настройки экрана и кольца?',message:'Вернутся значения по умолчанию. Прошлая версия сохранится, к ней можно вернуться.',ok:'Сбросить',risk:true}))return
   await app.api('display/config',{rev:base.rev,reset:true})
-  await refreshBase();cfg=copy(base.config);draftRev=base.rev;persist();status();render();await loadSnapshots();preview(0);app.toast('Настройка убрана из файла')
+  await refreshBase();cfg=copy(base.config);draftRev=base.rev;persist();status();render();await loadSnapshots();preview(0);app.toast('Настройки сброшены')
  }
  async function restore(entry){
   const x=await app.run('diff',{item:'display',data:entry.id})
-  if(!await app.confirm({title:'Вернуть снимок '+stamp(entry.at)+'?',message:'Слева сейчас, справа после возврата. Незаписанный черновик будет отброшен.',ok:'Вернуть снимок',risk:true,detail:compare(x.before,x.after)}))return
+  if(!await app.confirm({title:'Вернуть версию от '+stamp(entry.at)+'?',message:'Слева сейчас, справа после возврата. Несохранённый черновик будет отброшен.',ok:'Вернуть',risk:true,detail:compare(x.before,x.after)}))return
   await app.write('restore',{item:'display',data:entry.id,rev:x.rev})
-  await refreshBase();cfg=copy(base.config);draftRev=base.rev;persist();status();render();await loadSnapshots();preview(0);app.toast('Снимок возвращён')
+  await refreshBase();cfg=copy(base.config);draftRev=base.rev;persist();status();render();await loadSnapshots();preview(0);app.toast('Версия возвращена')
  }
  async function loadSnapshots(){
   try{
    snapshots=(await app.run('catalog')||[]).filter(x=>x.item==='display')
    if(!alive())return
-   clear(history,snapshots.length?h('ul',{class:'snap-list'},snapshots.slice(0,7).map(x=>h('li',{},h('span',{},stamp(x.at)),h('span',{class:'dim'},WHY[x.why]||x.why),h('code',{},String(x.hash).slice(0,8)),key('Сравнить и вернуть',()=>restore(x),{act:'restore-display'})))):empty('Снимков экрана ещё нет.'))
-  }catch(e){if(alive())clear(history,note('Список снимков не получен: '+e.message))}
+   clear(history,snapshots.length?h('ul',{class:'snap-list'},snapshots.slice(0,7).map(x=>h('li',{},h('span',{},stamp(x.at)),h('span',{class:'dim'},WHY[x.why]||x.why),h('code',{},String(x.hash).slice(0,8)),key('Сравнить и вернуть',()=>restore(x),{act:'restore-display'})))):empty('Сохранённых версий пока нет.'))
+  }catch(e){if(alive())clear(history,note('Список версий не получен: '+e.message))}
  }
 
- const saveKey=key('Сохранить на Станцию',save,{kind:'primary',act:'save-display'})
+ const saveKey=key('Сохранить настройку',save,{kind:'primary',act:'save-display'})
  const revertKey=key('Отбросить черновик',revert,{act:'revert-display'})
  const hw=base.hardware||{}
  const known=v=>v===true?'да':v===false?'нет':v||NA
@@ -193,13 +206,14 @@ export async function lab(root,{alive}){
     notice,tabs,
     h('section',{class:'panel'},h('div',{class:'panel-b'},body),h('div',{class:'savebar'},state,revertKey,saveKey)))),
   h('div',{class:'lab-low'},
-   panel('Кто управляет железом',{},
-    note(base.hardware_active?'Панель выводит на устройство.':'Экран fb4 и кольцо fb5 принадлежат штатной прошивке. Панель на них не пишет: всё, что вы видите здесь, — симуляция.'),
-    line('Экран',known(hw.screen)),line('Кольцо',known(hw.ring)),line('Устройства найдены',known(hw.present)),line('Владелец',known(hw.owner)),line('Монопольный захват',known(hw.exclusive)),line('Панель пишет в устройство',known(hw.writer))),
-   panel('Снимки и откат',{aside:plain('Убрать из файла',()=>app.act(reset),{kind:'quiet',disabled:!base.configured})},history)))
+   panel('Экран и кольцо Станции',{},
+    note(base.hardware_active?'Панель выводит на устройство.':'Экраном и кольцом управляет прошивка Станции. Всё, что вы видите здесь, — симуляция.'),
+    h('details',{class:'more'},h('summary',{},'Подробности'),
+     line('Экран',known(hw.screen)),line('Кольцо',known(hw.ring)),line('Устройства найдены',known(hw.present)),line('Владелец',known(hw.owner)),line('Занято только прошивкой',known(hw.exclusive)),line('Панель пишет в устройство',known(hw.writer)))),
+   panel('Прошлые настройки',{aside:plain('Сбросить настройки',()=>app.act(reset),{kind:'quiet',disabled:!base.configured})},history)))
  render();status()
  return {
-  mounted(){if(dirty()||tab!=='scenes')preview(0);else{tw.load();describe('live')}loadSnapshots()},
+  mounted(){if(tab==='ring')tw.setView('ring');if(dirty()||tab!=='scenes')preview(0);else{tw.load();describe('live')}loadSnapshots()},
   refresh(){tw.refresh()},
   destroy(){clearTimeout(debounce);editor?.destroy();tw.destroy()}
  }
