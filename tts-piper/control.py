@@ -1,12 +1,22 @@
-"""Manual Termux-only lifecycle. No boot script or automatic restart."""
-import os, signal, sys, json, time, subprocess, fcntl, http.client, socket, re
+"""Termux-only lifecycle of Piper and its reverse link. voice-watch.py calls keep()."""
+import os, signal, sys, json, time, subprocess, fcntl, http.client, socket, re, ipaddress
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from common import DIR, RUNTIME, config, mem, atomic, ensure
 
 HOME=Path.home()
 PREFIX=Path(os.environ.get('PREFIX','/nonexistent'))
-PB=HOME/'piper-runtime'
+
+def local():
+    f=DIR/'local.json'
+    d=json.loads(f.read_text()) if f.exists() else {}
+    ensure(type(d) is dict and set(d)<={'station_ip','runtime'},'local')
+    name=d.get('runtime','piper-runtime')
+    ensure(type(name) is str and re.fullmatch('[A-Za-z0-9._-]{1,64}',name) and name not in ('.','..'),'local')
+    return d.get('station_ip') or os.environ.get('JARVIS_STATION_IP',''),name
+
+STATION,RUNTIME_DIR=local()
+PB=HOME/RUNTIME_DIR
 HA_ARG=b'homeassistant'
 HA_FORWARD=b'127.0.0.1:18090:127.0.0.1:8090'
 FORWARD='127.0.0.1:18095:127.0.0.1:18095'
@@ -17,7 +27,12 @@ SSH=[str(PREFIX/'bin/ssh'),'-F','/dev/null','-NT','-p','2222',
      '-o','BatchMode=yes','-o','IdentitiesOnly=yes','-o','StrictHostKeyChecking=yes',
      '-o','UpdateHostKeys=no','-o','ServerAliveInterval=15','-o','ServerAliveCountMax=3',
      '-o','ExitOnForwardFailure=yes','-o','Compression=no','-o','ConnectTimeout=6',
-     '-o','ConnectionAttempts=1','-o','LogLevel=ERROR','-R',FORWARD,'root@'+os.environ.get('JARVIS_STATION_IP','192.0.2.10')]
+     '-o','ConnectionAttempts=1','-o','LogLevel=ERROR','-R',FORWARD]
+
+def ssh():
+    try:ip=str(ipaddress.IPv4Address(STATION))
+    except ValueError:raise ValueError('station_ip') from None
+    return SSH+['root@'+ip]
 
 def proc(pid):
     try:
@@ -73,7 +88,7 @@ def safe_stop(name):
     old=json.loads(f.read_text())
     d=current(name)
     if d is None:
-        ensure(not any(groups(old['pg'])),'unconfirmed_group')
+        ensure(proc(old['pid']) or not any(groups(old['pg'])),'unconfirmed_group')
         f.unlink(missing_ok=True)
         return
     pid=d['pid']
@@ -136,6 +151,29 @@ def launch(name,argv):
         if not any(groups(p.pid)):idfile(name).unlink(missing_ok=True)
         raise
 
+def start_piper(c):
+    check_ha()
+    ensure(mem()>c['min_start_mib'],'headroom')
+    with socket.socket() as test:
+        test.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+        test.bind(('127.0.0.1',18095))
+    for sub in ('home','tmp'):(RUNTIME/sub).mkdir(mode=0o700,exist_ok=True)
+    launch('piper',PROOT)
+
+def healthy():
+    return bool(current('piper') and current('tunnel'))
+
+def keep():
+    if not (RUNTIME/'auth').exists():return False
+    if not current('piper'):
+        safe_stop('piper')
+        (RUNTIME/'ids.json').unlink(missing_ok=True)
+        start_piper(config())
+    if not current('tunnel'):
+        safe_stop('tunnel')
+        launch('tunnel',ssh())
+    return True
+
 def grant():
     # The client only sends the SHA-256 digest of a new short-lived, per-run test capability.
     data=sys.stdin.readline(68).strip()
@@ -163,15 +201,18 @@ def run():
     if mode=='start':
         c=config()
         check_ha()
-        ensure(mem()>c['min_start_mib'] and not current('piper') and not current('tunnel'),'headroom')
-        with socket.socket() as test:test.bind(('127.0.0.1',18095))
-        for sub in ('home','tmp'):(RUNTIME/sub).mkdir(mode=0o700,exist_ok=True)
+        ensure(mem()>c['min_start_mib'],'headroom')
+        ensure(not current('piper') and not current('tunnel'),'already_started')
+        safe_stop('piper')
+        (RUNTIME/'ids.json').unlink(missing_ok=True)
         grant()
-        launch('piper',PROOT)
+        start_piper(c)
     elif mode=='tunnel':
-        check_ha()
         ensure(current('piper') and ok(),'offline')
-        launch('tunnel',SSH)
+        if not current('tunnel'):safe_stop('tunnel')
+        launch('tunnel',ssh())
+    elif mode=='keep':
+        print('enabled='+str(int(keep())))
     elif mode!='status':
         raise ValueError('action')
     for key in ('piper','tunnel'):
