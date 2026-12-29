@@ -357,7 +357,7 @@ textarea.prompt{min-height:150px;max-height:60vh;field-sizing:content;font:13px/
 textarea.code,.rules pre{font:12px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:6px}
 textarea.code{min-height:74px}
 textarea[readonly]{color:var(--mid);border-style:dashed}
-.tool-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:1px;padding:1px;overflow:hidden}
+.tool-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:1px;padding:1px;overflow:hidden}
 .tool{box-shadow:0 0 0 1px var(--line);padding:10px 12px;display:grid;gap:7px;align-content:start;font-size:13px}
 .tool h3{display:flex;align-items:center;color:var(--text)}
 .tool h3 span.dim{margin-left:auto;text-transform:none;letter-spacing:0;font:12px var(--sans);color:var(--low)}
@@ -460,7 +460,7 @@ dialog form{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:18
  .procs th{flex:1 1 0;order:0;font-size:13px}
  .procs td{order:3}
  .procs td[data-l="Состояние"]{order:1}
- .procs td[data-l="Состояние"]::before{content:none}
+ .procs tr td[data-l="Состояние"]::before,.procs tr td[data-l="Узел"]::before{content:none}
  .procs tr::after{content:"";order:2;width:100%}
  .procs th,.procs td,.journal td{border:0;padding:0;min-width:0}
  .procs td[data-l]::before,.journal td[data-l]::before{content:attr(data-l) " ";color:var(--low);font-size:12px}
@@ -475,7 +475,7 @@ dialog form{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:18
  .swab-key{width:52px}
  .switch{width:44px;height:44px}.switch span{inset:11px 3px}
  input[type=range]{height:44px}.checks label{min-height:44px}
- .nav,summary{min-height:44px}
+ .nav,summary,.rules summary{min-height:44px}
  .more summary,.prices summary{display:flex;align-items:center}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}

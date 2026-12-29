@@ -55,7 +55,7 @@ export const speech=r=>[
 function journalRow(r){
  const bad=r.http>=400||r.moderated||r.tts==='yandex_fallback'
  const result=r.tts?r.tts:r.http?'HTTP '+r.http:'без API'
- const flags=[r.matched?'зеркало':null,r.fallback?'переход':null,r.moderated?'модерация':null,r.reason||null,...speech(r)].filter(Boolean)
+ const flags=[r.matched?'зеркало':null,r.fallback?'переход':null,r.moderated?'модерация':null,r.reason&&r.reason!=='ok'?r.reason:null,...speech(r)].filter(Boolean)
  return h('tr',{class:bad?'bad':''},
   h('td',{class:'when',title:stamp(r.at)},h('time',{},clock(r.at))),
   h('td',{class:'what'},h('code',{},r.route),h('span',{class:'dim'},PROVIDER[r.provider]||NA)),
