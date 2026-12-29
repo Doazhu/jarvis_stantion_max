@@ -1,10 +1,128 @@
-# Джарвис на Яндекс Станции Макс
+# Джарвис · Яндекс Станция Макс
 
-Сайт пока на вайбкоде , потом поправлю !!!!!
+**Голосовой помощник, локальная озвучка и пиксельная Студия 25×16.** Станция распознаёт речь. Мост направляет запрос в сервисы Яндекса или в роутер, а Piper на телефоне озвучивает ответы. В Jarvis Control можно выбрать голос, проверить маршруты, собрать анимацию и отправить её на экран.
 
-Голосовой помощник для Яндекс Станции Макс (YNDX-0008). Распознавание речи остаётся за Станцией, ответы дают выбранные модели, голос синтезируется дома на старом Redmi Note 12.
+[Галерея](#галерея) · [Архитектура](#как-это-устроено) · [Панель](control-ui/README.md) · [Восстановление](RECOVERY.md) · [Безопасность](SECURITY.md)
 
-![Jarvis Control](control-ui/screenshots/preview-home-1440.png)
+![Студия 3D с темой Драконы и сценой Огненное дыхание](control-ui/screenshots/preview-tour-studio-1440.png)
+
+## Первая анимация
+
+1. Откройте **Экран → Темы**. Выберите «Котики», «Аниме», «Драконы» или «Игры».
+2. Нажмите «Говорю» или «Таймер». Настройте скорость, яркость и рисунок верхнего кольца. «Пример диалога» покажет на модели, как меняются реакции.
+3. Включите **Движение** и нажмите **Показать на Станции**. Убедитесь, что картинка движется на самой матрице. Кнопка **Вернуть штатный экран** возвращает часы Яндекса.
+4. Чтобы сохранить все 11 назначений пакета, нажмите **Применить тему → Сохранить**. Для переноса исходного пака используйте «Скачать пак».
+
+> Для вывода нужны агент, панель и [мост](bridge/) с патчем 0014. Станция получает одну выбранную сцену через SDK. Циферблат отправляется снимком. Кольцо и автоматическая смена реакций в примере диалога видны только на модели. [Как устроен показ](docs/contracts/studio.md)
+
+## Галерея
+
+Снимки сделаны в WebKit на автономном стенде с вымышленными данными. Нажмите на название раздела, чтобы развернуть снимок.
+
+<details>
+<summary><b>Обзор</b> · Службы, режим, Spotify, ресурсы Станции и история метрик.</summary>
+
+![Обзор](control-ui/screenshots/preview-tour-home-1440.png)
+
+</details>
+
+<details>
+<summary><b>Экран</b> · Один черновик со Студией 3D. При переходе в Обзор сохраняются сцена, яркость и выбранная реакция.</summary>
+
+![Экран](control-ui/screenshots/preview-tour-lab-1440.png)
+
+</details>
+
+<details>
+<summary><b>Циферблат</b> · Шрифты, формат времени, виджеты, ночное расписание и предел яркости.</summary>
+
+![Циферблат](control-ui/screenshots/preview-tour-clock-1440.png)
+
+</details>
+
+<details>
+<summary><b>Галерея сцен</b> · Погода, музыка, реакции Джарвиса и загруженные сцены.</summary>
+
+![Галерея сцен](control-ui/screenshots/preview-tour-gallery-1440.png)
+
+</details>
+
+<details>
+<summary><b>Верхнее кольцо</b> · Предпросмотр палитры, эффектов и направления вращения для каждого состояния.</summary>
+
+![Верхнее кольцо](control-ui/screenshots/preview-tour-ring-1440.png)
+
+</details>
+
+<details>
+<summary><b>Редактор кадров</b> · Рисование по точкам, последовательность кадров, частота и плавные переходы.</summary>
+
+![Редактор кадров](control-ui/screenshots/preview-tour-frames-1440.png)
+
+</details>
+
+<details>
+<summary><b>Дополнения</b> · Импорт и экспорт наборов с проверкой формата JSON.</summary>
+
+![Дополнения](control-ui/screenshots/preview-tour-addons-1440.png)
+
+</details>
+
+<details>
+<summary><b>Дополнительные серверы</b> · Узлы, доступность служб и потребление ресурсов.</summary>
+
+![Дополнительные серверы](control-ui/screenshots/preview-tour-servers-1440.png)
+
+</details>
+
+<details>
+<summary><b>Голос и TTS</b> · Параметры синтеза и внешняя озвучка ответов.</summary>
+
+![Голос и TTS](control-ui/screenshots/preview-tour-voice-1440.png)
+
+</details>
+
+<details>
+<summary><b>Режимы</b> · Профили работы помощника и переключатели функций.</summary>
+
+![Режимы](control-ui/screenshots/preview-tour-modes-1440.png)
+
+</details>
+
+<details>
+<summary><b>Личность и речь</b> · Инструкции для ответов и настройки речи.</summary>
+
+![Личность и речь](control-ui/screenshots/preview-tour-persona-1440.png)
+
+</details>
+
+<details>
+<summary><b>Маршруты и инструменты</b> · Порядок правил, проверка фраз и доступность инструментов.</summary>
+
+![Маршруты и инструменты](control-ui/screenshots/preview-tour-routes-1440.png)
+
+</details>
+
+<details>
+<summary><b>Модели и бюджет</b> · Выбор модели, статистика запросов и расходы.</summary>
+
+![Модели и бюджет](control-ui/screenshots/preview-tour-models-1440.png)
+
+</details>
+
+<details>
+<summary><b>Журнал и копии</b> · События, сравнение версий и восстановление настроек.</summary>
+
+![Журнал и копии](control-ui/screenshots/preview-tour-log-1440.png)
+
+</details>
+
+<details>
+<summary><b>Звук 0–100</b> · Настройка шкалы громкости и плавности переходов.</summary>
+
+![Звук 0–100](control-ui/screenshots/preview-tour-sound-1440.png)
+
+</details>
 
 ## Как это устроено
 
@@ -46,7 +164,8 @@
 
 ```sh
 python3 scripts/scan.py .
-(cd router && go test ./...)
+(cd router && GOEXPERIMENT=jsonv2 go test ./...)
+node --test control-ui/qa/studio-screen.mjs
 (cd control-ui/src && GOEXPERIMENT=jsonv2 go test ./...)
 ```
 
