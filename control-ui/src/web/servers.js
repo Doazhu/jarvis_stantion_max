@@ -20,7 +20,7 @@ function link(port,name,id,rtt){
  const health=x?x.health:fin(rtt)?'ok':'unknown'
  const tone=health==='ok'?'ok':health==='down'?'bad':''
  const value=fin(rtt)?rtt:x?.latency_ms
- return h('li',{class:'link '+tone},h('code',{},port),h('span',{},name),h('span',{class:'link-health'},health==='ok'?'открыт':health==='down'?'не отвечает':NA),h('b',{class:fin(value)?'':'na'},fin(value)?'RTT '+ms(value):'RTT: '+NA))
+ return h('li',{class:'link '+tone},h('code',{},port),h('span',{},name),h('span',{class:'link-health'},health==='ok'?'открыт':health==='down'?'не отвечает':NA),h('b',{class:fin(value)?'':'na'},fin(value)?'задержка '+ms(value):'задержка: '+NA))
 }
 function topology(){
  const st=root(),hub=app.nodes().find(n=>n.probe==='local')||node('edge-01'),others=app.nodes().filter(n=>n!==st&&n!==hub)
@@ -89,8 +89,7 @@ export async function servers(box){
  }
  paint()
  box.append(
-  panel('Связи',{},topo,note('Станция — корень схемы. RTT измеряется панелью, «нет данных» значит, что замера не было.')),
-  cards,
+  h('div',{class:'srv-top'},panel('Связи',{},topo,note('Станция — корень схемы. Задержку измеряет панель, «нет данных» значит, что замера не было.')),cards),
   panel('Процессы',{aside:filters},table))
  return {refresh(){paint()}}
 }

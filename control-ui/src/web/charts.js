@@ -19,13 +19,15 @@ export function chart({title,unit='',digits=0,series,start,step,max}){
  const last=a=>{for(let i=(a?.length||0)-1;i>=0;i--)if(fin(a[i]))return a[i];return null}
  const lines=series.map((x,n)=>{
   let d='',pen=false
+  const sparse=(x.values||[]).filter(fin).length<(x.values?.length||0)/2
   ;(x.values||[]).forEach((v,i,a)=>{
    if(!fin(v)){pen=false;return}
+   if(sparse){d+='M'+X(i).toFixed(1)+' '+Y(v).toFixed(2)+'h.01';return}
    d+=(pen?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(2)
    if(!pen&&!fin(a[i+1]))d+='h.01'
    pen=true
   })
-  return s('path',{d,class:'trace t'+(x.tone??n),'vector-effect':'non-scaling-stroke'})
+  return s('path',{d,class:'trace t'+(x.tone??n)+(sparse?' pts':''),'vector-effect':'non-scaling-stroke'})
  })
  const cursor=s('line',{class:'cursor',x1:0,x2:0,y1:0,y2:100,'vector-effect':'non-scaling-stroke'})
  cursor.setAttribute('visibility','hidden')

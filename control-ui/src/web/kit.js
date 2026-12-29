@@ -157,13 +157,15 @@ export function bytes(b64){
 export function player(target){
  let list=[],fps=10,at=0,timer=0,dead=false
  const show=()=>{const f=list[at];if(f)target.setFrame(bytes(f.screen.data),bytes(f.ring.data))}
+ const weight=f=>bytes(f.ring.data).reduce((a,b)=>a+b,0)
+ const brightest=()=>list.reduce((best,f,i)=>weight(f)>weight(list[best])?i:best,0)
  const still=()=>document.hidden||!document.hasFocus()||reduced()||list.length<2
  const tick=()=>{clearTimeout(timer);if(dead||still())return;timer=setTimeout(()=>{at=(at+1)%list.length;show();tick()},1000/fps)}
  const wake=()=>tick()
  const sleep=()=>clearTimeout(timer)
  document.addEventListener('visibilitychange',wake);addEventListener('focus',wake);addEventListener('blur',sleep)
  return {
-  play(frames,rate){list=frames||[];fps=rate||10;at=0;show();tick()},
+  play(frames,rate){list=frames||[];fps=rate||10;at=reduced()?brightest():0;show();tick()},
   stop(){clearTimeout(timer);list=[]},
   destroy(){dead=true;clearTimeout(timer);document.removeEventListener('visibilitychange',wake);removeEventListener('focus',wake);removeEventListener('blur',sleep)}
  }
@@ -189,7 +191,7 @@ export const effect=k=>EFFECT[k]||'Новая инструкция будет и
 export async function saveDoc(key,data,doc){
  if(!await app.confirm({title:'Сохранить · '+NAMES[key]+'?',message:effect(key),ok:'Сохранить'}))return null
  const next=await app.write('save',{item:key,data,rev:doc.rev})
- app.mark(key,false);app.toast('Применено · '+NAMES[key])
+ app.mark(key,false);if(!next?.notice)app.toast('Применено · '+NAMES[key])
  return next
 }
 export function saveBar(key,read,onsaved,hint){
@@ -198,6 +200,6 @@ export function saveBar(key,read,onsaved,hint){
   const next=await saveDoc(key,data,doc)
   if(next)onsaved(next)
  },'save-'+key)
- return h('div',{class:'savebar'},h('span',{class:'save-state'},hint||'Перед записью создаётся снимок.'),b)
+ return h('div',{class:'savebar'},h('span',{class:'save-state'},hint||'Перед сохранением создаётся копия прошлой версии.'),b)
 }
 const key_=(label,fn,act)=>key(label,fn,{kind:'primary',act})

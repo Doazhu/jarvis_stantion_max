@@ -1,4 +1,5 @@
-import {app,h,s,clear,patch,panel,readout,line,led,tag,key,plain,seg,toggle,select,input,slider,color,meter,note,empty,copy,num,unit,text,span,clock,stamp,fin,nextId,saveBar,NA} from '/kit.js'
+import {app,h,s,clear,patch,panel,readout,line,led,tag,key,plain,seg,toggle,select,input,slider,meter,note,empty,copy,num,unit,text,span,clock,stamp,fin,nextId,saveBar,effect,NA} from '/kit.js'
+import {speech} from '/system.js'
 import {modeKeys} from '/home.js'
 import {chart} from '/charts.js'
 
@@ -12,6 +13,8 @@ const whole=n=>fin(n)?num(n,0):NA
 const life=v=>fin(v)&&v>0?span(v):NA
 let promptTab='persona-core'
 
+const plural=(n,one,few,many)=>{const d=n%10,t=n%100;return d===1&&t!==11?one:d>1&&d<5&&(t<12||t>14)?few:many}
+const VOICE_NAME={piper:'Piper',yandex_fallback:'запасной'}
 const form=(...kids)=>h('div',{class:'form-grid'},...kids)
 const guardNumber=(v,label)=>{if(!fin(v))throw Error('Заполните число: '+label)}
 
@@ -26,8 +29,8 @@ export async function voice(root,{alive}){
   const x=app.service('piper'),t=app.board.tts||{},up=app.board.online
   patch(vitals,
    readout('Piper',x?(x.health==='ok'?'работает':x.health==='down'?'не отвечает':NA):NA,up?VOICES[t.voice]||t.voice||null:null,x?.health==='ok'?'ok':x?.health==='down'?'bad':''),
-   readout('RSS',unit(x?.rss_mib,'МиБ'),'процесс синтеза'),
-   readout('Последний RTF',fin(t.rtf)&&t.rtf>0?num(t.rtf,3):NA,'меньше 1 быстрее речи'),
+   readout('Память',unit(x?.rss_mib,'МиБ'),'процесс синтеза'),
+   readout('Скорость синтеза',fin(t.rtf)&&t.rtf>0?num(t.rtf,3):NA,'меньше 1 — быстрее речи'),
    readout('Запасной голос',events?.count?unit(100*events.failures/events.count,'%'):NA,events?.count?events.failures+' из '+events.count+' в журнале':'нет попыток в журнале'))
  }
  function paintReady(){
@@ -41,18 +44,23 @@ export async function voice(root,{alive}){
   const [m,ev]=await Promise.all([app.api('metrics?range=24h',undefined,signal).catch(x=>{if(x.name==='AbortError')throw x;return null}),app.run('events',{},signal).catch(x=>{if(x.name==='AbortError')throw x;return null})])
   if(!alive())return
   events=ev;paintVitals()
+  const reasons=Object.entries(m?.summary?.reasons||{}).filter(([k])=>k!=='ok')
   const sum=m?.summary?.tts||{},recent=(ev?.events||[]).filter(x=>x.tts).slice(-8).reverse()
   patch(bench,
    h('div',{class:'readouts'},
-    readout('Синтез p50',unit(sum.piper_ms?.p50,'мс',0),'p95 '+unit(sum.piper_ms?.p95,'мс',0)),
-    readout('Кодирование Opus p50',unit(sum.opus_encode_ms?.p50,'мс',0),'p95 '+unit(sum.opus_encode_ms?.p95,'мс',0)),
-    readout('До первого звука p50',unit(sum.first_audio_ms?.p50,'мс',0),'p95 '+unit(sum.first_audio_ms?.p95,'мс',0)),
+    readout('Синтез обычно',unit(sum.piper_ms?.p50,'мс',0),'в худших 5%: '+unit(sum.piper_ms?.p95,'мс',0)),
+    readout('Кодирование обычно',unit(sum.opus_encode_ms?.p50,'мс',0),'в худших 5%: '+unit(sum.opus_encode_ms?.p95,'мс',0)),
+    readout('Первый звук обычно',unit(sum.first_audio_ms?.p50,'мс',0),'в худших 5%: '+unit(sum.first_audio_ms?.p95,'мс',0)),
     readout('Фраз за сутки',whole(sum.count),fin(sum.fallback)?'запасным голосом: '+num(sum.fallback,0):null)),
-   m?chart({title:'Синтез за 24 часа',unit:'мс',start:m.start,step:m.step_s,series:[{name:'p50',values:m.tts?.piper_ms?.p50,tone:0},{name:'p95',values:m.tts?.piper_ms?.p95,tone:1}]}):note('История метрик не получена.'),
-   Object.keys(m?.summary?.reasons||{}).length?h('div',{},h('h3',{},'Причины запасного голоса'),Object.entries(m.summary.reasons).map(([k,v])=>line(k,whole(v)))):null,
+   m?chart({title:'Синтез за 24 часа',unit:'мс',start:m.start,step:m.step_s,series:[{name:'обычно',values:m.tts?.piper_ms?.p50,tone:0},{name:'худшие 5%',values:m.tts?.piper_ms?.p95,tone:1}]}):note('История метрик не получена.'),
+   reasons.length?h('div',{},h('h3',{},'Причины запасного голоса'),reasons.map(([k,v])=>line(k,whole(v)))):null,
    h('h3',{},'Последние фразы'),
    recent.length?h('table',{class:'data compact'},h('thead',{},h('tr',{},['Время','Голос','Синтез','Знаков','Частей'].map(x=>h('th',{scope:'col'},x)))),
-    h('tbody',{},recent.map(x=>h('tr',{},h('td',{},clock(x.at)),h('td',{class:x.tts==='yandex_fallback'?'warn':''},x.tts),h('td',{},unit(x.ms,'мс',0)),h('td',{},whole(x.length)),h('td',{},whole(x.chunks)))))):empty('Фраз в журнале нет.'))
+    h('tbody',{},recent.map(x=>{
+     const more=speech(x).filter(Boolean)
+     return [h('tr',{},h('td',{},clock(x.at)),h('td',{class:x.tts==='yandex_fallback'?'warn':''},VOICE_NAME[x.tts]||x.tts),h('td',{},unit(x.ms,'мс',0)),h('td',{},whole(x.length)),h('td',{},whole(x.chunks))),
+      more.length?h('tr',{class:'sub'},h('td',{colspan:5},more.join(' · '))):null]
+    }))):empty('Фраз в журнале нет.'))
  }
 
  const say=h('textarea',{id:nextId(),rows:'2',maxlength:'82',value:'Проверка связи. Система в норме.'})
@@ -92,9 +100,9 @@ export async function voice(root,{alive}){
   h('div',{class:'two'},
    h('div',{class:'column'},
     panel('Синтезатор Piper',{aside:tag('4 потока')},model,
-     slider('Длительность · length_scale',p.length_scale,.8,1.4,.01,v=>{p.length_scale=v;app.mark('voice')},v=>v.toFixed(2)),
-     slider('Интонация · noise_scale',p.noise_scale,0,1.2,.01,v=>{p.noise_scale=v;app.mark('voice')},v=>v.toFixed(2)),
-     slider('Ритм · noise_w',p.noise_w,0,1.2,.01,v=>{p.noise_w=v;app.mark('voice')},v=>v.toFixed(2)),
+     slider('Длительность речи',p.length_scale,.8,1.4,.01,v=>{p.length_scale=v;app.mark('voice')},v=>v.toFixed(2)),
+     slider('Живость',p.noise_scale,0,1.2,.01,v=>{p.noise_scale=v;app.mark('voice')},v=>v.toFixed(2)),
+     slider('Разброс длительности',p.noise_w,0,1.2,.01,v=>{p.noise_w=v;app.mark('voice')},v=>v.toFixed(2)),
      saveBar('voice',()=>({data:p,doc:voiceDoc}),n=>voiceDoc=n,'Перезапускается только синтезатор.')),
     panel('Проверка голоса',{},
      h('div',{class:'field'},h('label',{for:say.id},'Короткая фраза'),say,counter),
@@ -103,8 +111,8 @@ export async function voice(root,{alive}){
      h('div',{class:'danger-zone'},h('h3',{},'Вслух на Станции'),readiness,h('div',{class:'keys'},station),h('p',{class:'hint'},'Два подтверждения: второе нажатие и отметка в окне.')))),
    h('div',{class:'column'},
     panel('Маршрут озвучки',{},
-     toggle('Локальная озвучка',e.enabled,v=>{e.enabled=v;app.mark('external')},'Ответы Джарвиса озвучивает Piper (external_tts). При ошибке отвечает Яндекс.'),
-     toggle('Ответы Алисы своим голосом',e.replace_yandex_tts,v=>{e.replace_yandex_tts=v;app.mark('external')},'replace_yandex_tts: только готовый текст без управляющих директив. Сигналы и таймеры остаются у Яндекса.'),
+     toggle('Локальная озвучка',e.enabled,v=>{e.enabled=v;app.mark('external')},'Ответы Джарвиса озвучивает Piper. При ошибке отвечает Яндекс.'),
+     toggle('Ответы Алисы своим голосом',e.replace_yandex_tts,v=>{e.replace_yandex_tts=v;app.mark('external')},'Только готовый текст без управляющих команд. Сигналы и таймеры остаются у Яндекса.'),
      form(
       input('Общий предел, знаков',e.max_chars,v=>{e.max_chars=v;app.mark('external')},{type:'number',min:136,max:480,step:1}),
       input('Запрос к Piper, мс',e.timeout_ms,v=>{e.timeout_ms=v;app.mark('external')},{type:'number',min:1000,max:5500,step:1}),
@@ -143,16 +151,10 @@ export async function modes(root){
    h('select',{'aria-label':'Ответ '+(i+1),value:m.reply,onchange:ev=>{m.reply=ev.target.value;touch()}},REPLIES.map(x=>h('option',{value:x},x))),
    plain('',()=>{o.macros.items.splice(i,1);touch();paintMacros();addMacro.focus()},{icon:'x',kind:'icon',label:'Удалить макрос '+(i+1)}))))
  }
- const ring=s('ellipse',{cx:70,cy:24,rx:62,ry:19,fill:'none','stroke-width':5})
- const digits=h('output',{class:'sample-clock','aria-label':'Образец часов'},clock(app.board.ts).slice(0,5))
- function sample(){
-  ring.setAttribute('stroke',p.ring_color);ring.setAttribute('opacity',Math.max(.1,p.brightness_pct/100))
-  digits.style.color=p.clock_color;digits.style.opacity=Math.max(.15,n.brightness_preview_pct/35)
- }
  const flag=(name,title,desc,...kids)=>h('section',{class:'panel flag'},h('div',{class:'panel-b'},toggle(title,o[name].enabled,v=>{o[name].enabled=v;touch()},desc),...kids))
- paintWords();paintMacros();sample();patch(head,modeKeys())
+ paintWords();paintMacros();patch(head,modeKeys())
  root.append(
-  panel('Пресеты',{},head,note('Гости и ночной стиль сменяют друг друга. Экономия независимо переводит обычные разговоры в Яндекс. Явный запрос «подумай» остаётся в DeepSeek.')),
+  panel('Пресеты',{aside:plain('Настроить экран',()=>app.go('lab'))},head,note('Гости и ночной стиль сменяют друг друга. Экономия независимо переводит обычные разговоры в Яндекс. Явный запрос «подумай» остаётся в DeepSeek.')),
   h('div',{class:'flags'},
    flag('night','Ночной режим','Только стиль речи по часам Станции. Звук, подсветка и музыка не меняются.',
     form(input('Начало',n.start,v=>{n.start=v;touch()},{type:'time'}),input('Конец',n.end,v=>{n.end=v;touch()},{type:'time'}))),
@@ -162,13 +164,6 @@ export async function modes(root){
    flag('greeting','Приветствие','Локальный ответ на «поприветствуй гостей».'),
    flag('pronunciation','Произношение','До 32 замен для голосовых ответов. Системный словарь моста сохраняется.',words,addWord),
    flag('macros','Голосовые макросы','Только точные фразы из разрешённого списка, без обращения к моделям. До 4.',macros,addMacro)),
-  panel('Образец вида',{aside:tag('Предпросмотр','warn')},
-   h('div',{class:'sample'},s('svg',{viewBox:'0 0 140 48',role:'img','aria-label':'Образец кольца'},ring),digits),
-   form(color('Цвет кольца',p.ring_color,v=>{p.ring_color=v;sample();touch()}),color('Цвет часов',p.clock_color,v=>{p.clock_color=v;sample();touch()}),
-    slider('Яркость',p.brightness_pct,0,100,1,v=>{p.brightness_pct=v;sample();touch()},v=>v+'%'),
-    slider('Ночная яркость',n.brightness_preview_pct,0,35,1,v=>{n.brightness_preview_pct=v;sample();touch()},v=>v+'%'),
-    slider('Ночная громкость',n.volume_preview_pct,0,35,1,v=>{n.volume_preview_pct=v;touch()},v=>v+'%')),
-   note('Образец хранится в настройках. Физические экран, кольцо и громкость не меняются. Сцены настраиваются в Display Lab.')),
   h('div',{class:'sticky-save'},saveBar('options',()=>{
    const data=copy(o)
    for(const w of data.pronunciation.words){w.from=w.from.trim();w.to=w.to.trim()}
@@ -183,7 +178,7 @@ export async function persona(root,{alive}){
  const policy=copy(policyDoc.value),lang=copy(langDoc.value)
  const area=h('textarea',{id:nextId(),class:'prompt',spellcheck:'false',autocomplete:'off',maxlength:'65000',value:doc.value})
  const file=h('code'),size=h('span',{class:'count','aria-live':'off'}),memory=h('div')
- const count=()=>{const n=Array.from(area.value).length;clear(size,n.toLocaleString('ru-RU')+' зн. · ≈ '+Math.ceil(n/3.3).toLocaleString('ru-RU')+' ток.')}
+ const count=()=>{const n=Array.from(area.value).length,t=Math.ceil(n/3.3);area.rows=Math.min(24,Math.max(6,area.value.split('\n').reduce((sum,l)=>sum+Math.max(1,Math.ceil(l.length/90)),1)));clear(size,n.toLocaleString('ru-RU')+' зн. · ≈ '+t.toLocaleString('ru-RU')+' '+plural(t,'токен','токена','токенов'))}
  area.addEventListener('input',()=>{app.mark('prompt');count()})
  const bar=h('div')
  function paintBar(){
@@ -207,7 +202,7 @@ export async function persona(root,{alive}){
   const m=app.meta(),up=app.board.online&&m.configured!==undefined
   const openings=m.openings??lang.openings,jokes=m.jokes??lang.jokes,address=m.address??lang.address
   patch(memory,
-   line('Последняя подсказка тона (turn_hint)',up&&HINTS[m.hint]?HINTS[m.hint]:NA),
+   line('Последняя подсказка тона',up&&HINTS[m.hint]?HINTS[m.hint]:NA),
    meter('Начала ответов',fin(openings)?openings/8*100:null,fin(openings)?openings+' / 8':NA),
    meter('Шутки',fin(jokes)?jokes/5*100:null,fin(jokes)?jokes+' / 5':NA),
    line('Обращение',text(address)),
@@ -220,22 +215,30 @@ export async function persona(root,{alive}){
   await app.write('forget',{rev:d.rev})
   app.toast('Память повторов очищена');await app.reload()
  }
+ async function saveTone(){
+  const words=app.dirty('language'),route=app.dirty('policy')
+  if(!words&&!route){app.toast('Изменений нет');return}
+  if(route)guardNumber(policy.profanity_sticky_turns,'число реплик')
+  if(!await app.confirm({title:'Сохранить · Мат и тон?',message:[words?effect('language'):'',route?effect('policy'):''].filter(Boolean).join(' '),ok:'Сохранить'}))return
+  if(words){langDoc=await app.write('save',{item:'language',data:{profanity:lang.profanity},rev:langDoc.rev});app.mark('language',false);paintMemory()}
+  if(route){policyDoc=await app.write('save',{item:'policy',data:policy,rev:policyDoc.rev});app.mark('policy',false)}
+  app.toast('Применено · Мат и тон')
+ }
  paintBar();paintMemory()
  root.append(
   panel('Системные инструкции',{aside:h('span',{class:'file'},file,size)},tabs,h('label',{for:area.id,class:'sr-only'},'Текст инструкции'),area,bar),
   h('div',{class:'two'},
    h('div',{class:'column'},
-    panel('Лексика и зеркало',{},
+    panel('Мат и тон',{},
      select('Допустимая речь',lang.profanity,{mirror:'Зеркально',off:'Без мата',contextual:'По контексту',free:'Свободно'},v=>{lang.profanity=v;app.mark('language')}),
      h('p',{class:'hint'},'При гостях мат запрещён независимо от выбора.'),
-     saveBar('language',()=>({data:{profanity:lang.profanity},doc:langDoc}),n=>{langDoc=n;paintMemory()}),
      form(input('Сколько реплик сохранять тон',policy.profanity_sticky_turns,v=>{policy.profanity_sticky_turns=v;app.mark('policy')},{type:'number',min:0,max:100,step:1})),
      toggle('Сразу отправлять в DeepSeek',policy.route_profanity_to_think,v=>{policy.route_profanity_to_think=v;app.mark('policy')},'Для фраз с матом при активном зеркале.'),
      toggle('Повторить в DeepSeek после отказа',policy.profanity_fallback_to_think,v=>{policy.profanity_fallback_to_think=v;app.mark('policy')},'При блокировке GigaChat возможен дополнительный платный запрос.'),
-     saveBar('policy',()=>{guardNumber(policy.profanity_sticky_turns,'число реплик');return {data:policy,doc:policyDoc}},n=>policyDoc=n))),
+     h('div',{class:'savebar'},h('span',{class:'save-state'},'Перед сохранением создаётся копия прошлой версии.'),key('Сохранить',saveTone,{kind:'primary',act:'save-tone'})))),
    h('div',{class:'column'},
     panel('Память речи',{},memory,h('div',{class:'keys'},key('Очистить повторы',forget,{act:'forget'})),
-     note('Контекст диалога мост держит в кольцевом буфере в оперативной памяти. Панель его не читает и не показывает: текстов разговоров здесь нет.')))))
+     note('Контекст диалога мост держит в памяти. Панель его не читает и не показывает: текстов разговоров здесь нет.')))))
  return {refresh(){paintMemory()}}
 }
 
@@ -275,13 +278,13 @@ export async function routes(root,{alive}){
   patch(tools,
    t.error?h('p',{class:'banner warn'},t.error):null,
    h('div',{class:'tool-grid'},
-    module('Home Assistant',ha.enabled,ha.ok?'ok':'bad',ha.enabled?[line('Доступ',ha.ok?'отвечает':'не отвечает',ha.ok?'':'bad'),line('Сущностей',fin(ha.entities)?ha.entities+' из '+(ha.limit??24):NA),line('Задержка',unit(ha.latency_ms,'мс',0))]:note('Команды домом идут без модели, не больше 24 сущностей.')),
-    module('Заметки',n.enabled,'ok',n.enabled?[line('Заметок',whole(n.notes)),line('Покупок',whole(n.shopping)),line('Напоминаний',whole(n.reminders))]:null),
+    module('Home Assistant',ha.enabled,ha.ok?'ok':fin(ha.latency_ms)?'bad':'warn',ha.enabled?[line('Доступ',ha.ok?'отвечает':fin(ha.latency_ms)?'не отвечает':NA,ha.ok||!fin(ha.latency_ms)?'':'bad'),line('Сущностей',fin(ha.entities)?ha.entities+' из '+(ha.limit??24):NA),line('Задержка',unit(ha.latency_ms,'мс',0))]:note('Команды домом идут без модели, не больше 24 сущностей.')),
+    module('Заметки',n.enabled,'ok',n.enabled?[line('Заметок',whole(n.notes)),line('Покупок',whole(n.shopping)),line('Напоминаний',whole(n.reminders)),note('Напоминания сами не звучат: они только попадают в брифинг.')]:null),
     module('Веб-страницы',t.web?.enabled),
     module('Перезапуск служб',sv.enabled,'ok',sv.enabled?line('Разрешено',(sv.restart||[]).join(', ')||NA):null),
     module('Звуки',t.sounds?.enabled),
     module('Брифинг',t.briefing?.enabled),
-    module('MCP',mcp.enabled,'ok',(mcp.servers||[]).length?h('ul',{class:'plain'},mcp.servers.map(x=>h('li',{},typeof x==='string'?x:[x.name,x.ok===false?'не отвечает':x.ok?'отвечает':null,fin(x.tools)?x.tools+' инстр.':null].filter(Boolean).join(' · ')))):note('Серверов нет.'))),
+    module('MCP',mcp.enabled,'ok',(mcp.servers||[]).length?h('ul',{class:'plain'},mcp.servers.map(x=>h('li',{},typeof x==='string'?x:[x.name,x.ok?'отвечает':x.ok===false?(fin(x.latency_ms)?'не отвечает':'ещё не проверялся'):null,fin(x.tools)?x.tools+' инстр.':null].filter(Boolean).join(' · ')))):note('Серверов нет.'))),
    h('section',{class:'pin'+(pin.pending?' pending':'')},
     h('div',{},h('h3',{},'Голосовой код'),h('p',{class:'hint'},pin.mode==='spoken'?'Код называет колонка. Это защита от случайности, а не от людей в комнате.':'Код из трёх цифр виден только здесь и только пока действует.'),
      locked?h('p',{class:'banner warn'},'Блокировка до '+clock(pin.locked_until)):null,
@@ -296,14 +299,15 @@ export async function routes(root,{alive}){
  const revision=h('code',{},text(app.board.station?.bridge?.routing_revision))
  root.append(
   h('div',{class:'two'},
-   panel('Проверка без выполнения',{aside:tag('Dry-Run','ok')},sandbox,
+   panel('Проверка без выполнения',{},sandbox,
     h('div',{class:'keys wrap'},['Который сейчас час','Дневной плейлист','Подумай, почему','Кто такой диджей'].map(x=>plain(x,()=>{phrase.value=x;app.act(dry)},{kind:'chip'}))),
     result,note('Тест не запускает музыку, не отправляет команды и не обращается к моделям.')),
    panel('Локальные инструменты и MCP',{},tools)),
-  panel('Правила · '+rules.rules.length,{aside:revision},
+  panel('Правила · '+rules.rules.length,{},
    note('Сначала проверяются правила 0, 1, 3 и 4 с системными инструкциями, затем остальные по порядку. Классификатор выключен.'),
    list,
-   saveBar('rules',()=>({data:rules,doc}),n=>doc=n,'Мост перечитает правила после проверки.')))
+   saveBar('rules',()=>({data:rules,doc}),n=>doc=n,'Мост перечитает правила после проверки.'),
+   h('details',{class:'more'},h('summary',{},'Подробности'),h('p',{class:'hint'},'Версия правил в мосте: ',revision))))
  patch(tools,note('Читаю состояние…'))
  return {
   mounted(){loadTools().catch(()=>{})},
@@ -335,7 +339,7 @@ export async function models(root,{alive}){
   patch(giga,
    line('Доступ',up?(m.configured?'настроен':'не настроен'):NA,up&&!m.configured?'warn':''),
    line('Сертификат Минцифры',up?(st.ca?'проверен':'не подтверждён'):NA,up&&!st.ca?'warn':''),
-   line('OAuth, осталось',up?(m.ttl>0?span(m.ttl):'нет токена в кэше'):NA),
+   up&&!(m.ttl>0)?line('Токен','появится при первом запросе'):line('Токен действует ещё',up?span(m.ttl):NA),
    line('До обновления',up?(m.refreshing?'идёт обновление':m.refresh>0?span(m.refresh):'по запросу'):NA),
    line('Последний HTTP',text(http.gigachat||null)))
   patch(deep,
@@ -349,7 +353,7 @@ export async function models(root,{alive}){
   const x=budget.periods?.[source]?.[Number(period)]
   patch(usage,x?h('div',{},
    h('div',{class:'readouts'},
-    readout('Вызовы API',whole(x.calls),fin(x.responses)?num(x.responses,0)+' ответов':null),
+    readout('Вызовы API',whole(x.calls),fin(x.responses)?'ответов: '+num(x.responses,0):null),
     readout('Токены на входе',whole(x.in)),
     readout('Токены на выходе',whole(x.out)),
     readout('Среднее время ответа',x.responses?unit(x.ms/x.responses/1000,'с'):NA),
@@ -379,7 +383,7 @@ export async function models(root,{alive}){
    h('details',{class:'prices'},h('summary',{},'Цены для оценки'),form(priceFields()),h('p',{class:'hint'},'Цены хранятся только в этом браузере. Без них стоимость не считается.')),
    note('Метрики роутера по московскому времени. Суммы при переходе между моделями выделены отдельно. После ротации журнала данные могут быть неполными.')),
   panel('Параметры запросов',{},
-   line('Основная модель',text(p.primary_model)),line('Модель «подумай»',text(p.think_model)),
+   p.primary_model?line('Основная модель',p.primary_model):null,p.think_model?line('Модель «подумай»',p.think_model):null,
    form(
     input('Таймаут GigaChat, с',p.primary_timeout_s,v=>{p.primary_timeout_s=v;app.mark('policy')},{type:'number',min:2,max:30,step:1}),
     input('Общий бюджет, мс',p.voice_budget_ms,v=>{p.voice_budget_ms=v;app.mark('policy')},{type:'number',min:5000,max:45000,step:1}),

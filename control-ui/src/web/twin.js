@@ -1,18 +1,19 @@
 import {h,clear,plain,seg,led,player,bytes,app,fin,STATES,SCENES,PATTERNS,NA,reduced} from '/kit.js'
 import {createStation,VIEW_NAMES} from '/station3d.js'
 
-const DATA={ok:'данные есть',missing:'нет данных',synthetic:'тестовый сигнал'}
+const DATA={ok:'',missing:'нет данных',synthetic:'тестовый сигнал'}
 
 export function twin({view='iso',draft=()=>undefined,onState}={}){
  let state='live',timer=0,sequence=0,dead=false,abort=null,views
  const stage=h('div',{class:'stage'})
- const badge=h('p',{class:'sim',role:'status'},led('warn'),'Симуляция')
+ const simText=h('span',{},'Симуляция')
+ const badge=h('p',{class:'sim',role:'status'},led('warn'),simText)
  const info=h('p',{class:'twin-info'},'Жду кадр')
  const mode=h('span',{class:'twin-mode'})
  const station=createStation(stage,{view,onMode:m=>mode.textContent=m==='webgl'?'':'2D: WebGL 2 недоступен'})
  views=seg('Вид модели',VIEW_NAMES,view,v=>station.setView(v),{cls:'views'})
  const zoom=h('div',{class:'zoom'},plain('',()=>station.zoom?.(.85),{icon:'plus',kind:'icon',label:'Приблизить'}),plain('',()=>station.zoom?.(1.18),{icon:'minus',kind:'icon',label:'Отдалить'}))
- const states=seg('Состояние на модели',{live:'Сейчас',...STATES},state,v=>{state=v;onState?.(v);load()},{cls:'states'})
+ const states=seg('Состояние на модели',{live:'Авто',...STATES},state,v=>{state=v;onState?.(v);load()},{cls:'states'})
  const loop=player(station)
  const el=h('div',{class:'twin'},
   h('div',{class:'twin-view'},stage,h('div',{class:'twin-top'},badge,mode),station.mode==='webgl'?zoom:null),
@@ -21,10 +22,11 @@ export function twin({view='iso',draft=()=>undefined,onState}={}){
 
  function describe(x,frame){
   badge.hidden=x.hardware_active===true
+  clear(simText,frame.screen?.data_status==='synthetic'?'Симуляция · тестовый сигнал':'Симуляция')
   const off=x.output_mode==='sdk_native'?'Режим «Штатный SDK»: панель не знает, что на экране':x.output_mode==='hardware_disabled'?'Вывод выключен в настройке':''
   if(off){clear(info,off);return}
   const sc=frame.screen,ring=frame.ring
-  clear(info,[x.state_source==='preview'?null:(STATES[x.state]||x.state),SCENES[sc.scene]||sc.scene||NA,'экран '+(fin(sc.brightness_pct)?sc.brightness_pct+'%':NA),'кольцо: '+(PATTERNS[ring.pattern]||ring.pattern||NA).toLowerCase(),DATA[sc.data_status]].filter(Boolean).join(' · '))
+  clear(info,[x.state_source==='preview'?null:(STATES[x.state]||x.state),SCENES[sc.scene]||sc.scene||NA,'экран '+(fin(sc.brightness_pct)?sc.brightness_pct+'%':NA),'кольцо: '+(PATTERNS[ring.pattern]||ring.pattern||NA).toLowerCase(),sc.data_status==='synthetic'?'':DATA[sc.data_status]].filter(Boolean).join(' · '))
  }
  const awake=()=>!dead&&!document.hidden&&document.hasFocus()
  function halt(){clearTimeout(timer);abort?.abort();abort=null}

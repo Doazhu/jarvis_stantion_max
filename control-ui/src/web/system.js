@@ -1,4 +1,4 @@
-import {app,h,patch,panel,note,empty,key,seg,led,num,stamp,clock,fin,NA,NAMES,effect} from '/kit.js'
+import {app,h,patch,panel,note,empty,key,seg,led,num,stamp,clock,fin,NA,NAMES,effect,STATES} from '/kit.js'
 
 export const WHY={edit:'Перед записью',reset:'Очистка',restore:'До отката',manual:'Вручную',mode:'Режим',restart:'Перезапуск',install:'Установка',reload:'Перечитывание'}
 const PROVIDER={polza:'DeepSeek',gigachat:'GigaChat',none:'Локально',tts:'Озвучка'}
@@ -11,25 +11,51 @@ const FILTERS={
 }
 let filter='all'
 
-export function compare(before,after){
- const lines=v=>(typeof v==='string'?v:JSON.stringify(v??null,null,1)).split('\n')
- const a=lines(before),b=lines(after)
- const side=(title,mine,other,cls)=>{
-  const left=new Map()
-  for(const l of other)left.set(l,(left.get(l)||0)+1)
-  return h('div',{},h('h3',{},title),h('pre',{tabindex:'0','aria-label':title},mine.map(l=>{
-   const n=left.get(l)||0
-   if(n){left.set(l,n-1);return h('span',{},l+'\n')}
-   return h('span',{class:cls},l+'\n')
-  })))
+const WORDS={night:'Ночной режим',guest:'Гостевой режим',speech:'Стиль ответа',greeting:'Приветствие',pronunciation:'Произношение',macros:'Голосовые макросы',preview:'Образец вида',display:'Экран',ring:'Кольцо',brightness:'яркость',schedule:'расписание',states:'состояния',clock:'часы',weather:'погода',audio_level:'уровень звука',ticker:'бегущая строка',custom_bitmap:'свой кадр',
+ start:'начало',end:'конец',style:'вид',day_pct:'днём, %',night_max_pct:'ночной потолок, %',auto_scene:'сцена по состоянию',scene:'постоянная сцена',output_mode:'режим вывода',off_at_night:'гасить ночью',profanity:'мат',profanity_sticky_turns:'сколько реплик держать тон',route_profanity_to_think:'сразу в DeepSeek',profanity_fallback_to_think:'повтор в DeepSeek',primary_timeout_s:'таймаут GigaChat, с',voice_budget_ms:'общий бюджет, мс',think_reasoning_effort:'глубина рассуждения',max_chars:'предел знаков',timeout_ms:'запрос к Piper, мс',buffered_reply_ms:'общий бюджет, мс',replace_yandex_tts:'ответы Алисы своим голосом',length_scale:'длительность речи',noise_scale:'живость',noise_w:'разброс длительности',model:'модель',items:'список',words:'список',brightness_pct:'яркость, %',brightness_preview_pct:'ночная яркость, %',volume_preview_pct:'ночная громкость, %',color:'цвет',ring_color:'цвет кольца',clock_color:'цвет часов',pattern:'рисунок',speed:'скорость',frames:'кадры',palette:'палитра',text:'текст',fields:'поля',bars:'столбики',blink:'мигание',show_date:'дата',font:'шрифт',fps:'кадров в секунду',speed_px_s:'скорость строки',rules:'правила',eco:'экономия'}
+const spoken=v=>v===true?'включено':v===false?'выключено':v===undefined?'не задано':Array.isArray(v)||v&&typeof v==='object'?null:String(v).length>40?String(v).slice(0,40)+'…':v===''?'пусто':String(v)
+function changes(a,b,path=[],out=[]){
+ if(JSON.stringify(a)===JSON.stringify(b))return out
+ if(a&&b&&typeof a==='object'&&typeof b==='object'&&!Array.isArray(a)&&!Array.isArray(b)){
+  for(const k of new Set([...Object.keys(a),...Object.keys(b)]))changes(a[k],b[k],[...path,k],out)
+  return out
  }
- return h('div',{class:'compare'},side('Было',a,b,'gone'),side('Станет',b,a,'added'))
+ const name=path.filter(k=>k!=='enabled').map(k=>WORDS[k]||STATES[k]||k).join(', ')||'Включено'
+ const was=spoken(a),now=spoken(b)
+ out.push(name[0].toUpperCase()+name.slice(1)+(was===null||now===null?': список изменится':': сейчас '+was+', станет '+now))
+ return out
 }
+export function compare(before,after){
+ const parse=v=>{if(typeof v!=='string')return v;try{return JSON.parse(v)}catch{return v}}
+ const lines=v=>(typeof v==='string'?v:JSON.stringify(v??null,null,1)).split('\n')
+ const a=lines(before),b=lines(after),n=a.length,m=b.length
+ const same=[new Set(),new Set()]
+ if(n*m<=4e6){
+  const L=Array.from({length:n+1},()=>new Uint16Array(m+1))
+  for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)L[i][j]=a[i]===b[j]?L[i+1][j+1]+1:Math.max(L[i+1][j],L[i][j+1])
+  for(let i=0,j=0;i<n&&j<m;){if(a[i]===b[j]){same[0].add(i++);same[1].add(j++)}else if(L[i+1][j]>=L[i][j+1])i++;else j++}
+ }
+ const side=(title,mine,kept,cls)=>h('div',{},h('h3',{},title),h('pre',{tabindex:'0','aria-label':title},mine.map((l,i)=>h('span',{class:kept.has(i)?null:cls},l+'\n'))))
+ const x=parse(before),y=parse(after),found=x&&y&&typeof x==='object'&&typeof y==='object'?changes(x,y):[]
+ return h('div',{},
+  found.length?h('ul',{class:'change-list'},found.slice(0,12).map(t=>h('li',{},t)),found.length>12?h('li',{},'И ещё изменений: '+(found.length-12)):null):null,
+  h('div',{class:'compare'},side('Было',a,same[0],'gone'),side('Станет',b,same[1],'added')))
+}
+
+const END={complete:'до конца',cancelled:'отменено',cut:'оборвано',fallback:'запасным голосом'}
+export const speech=r=>[
+ END[r.end]?'фраза: '+(r.end==='cancelled'&&fin(r.played_ms)&&r.played_ms<1000?END.cut:END[r.end]):null,
+ fin(r.first_audio_ms)?'первый звук '+num(r.first_audio_ms,0)+' мс':null,
+ fin(r.underruns)?'задержек подачи: '+num(r.underruns,0):null,
+ fin(r.played_ms)?'сыграно '+num(r.played_ms,0)+' мс':null,
+ typeof r.interruption_spotted==='boolean'?'перебивание: '+(r.interruption_spotted?'да':'нет'):null,
+ fin(r.player_start_after_last_chunk)?'старт плеера после последней части: '+num(r.player_start_after_last_chunk,0):null
+]
 
 function journalRow(r){
  const bad=r.http>=400||r.moderated||r.tts==='yandex_fallback'
  const result=r.tts?r.tts:r.http?'HTTP '+r.http:'без API'
- const flags=[r.matched?'зеркало':null,r.fallback?'переход':null,r.moderated?'модерация':null,r.reason||null].filter(Boolean)
+ const flags=[r.matched?'зеркало':null,r.fallback?'переход':null,r.moderated?'модерация':null,r.reason&&r.reason!=='ok'?r.reason:null,...speech(r)].filter(Boolean)
  return h('tr',{class:bad?'bad':''},
   h('td',{class:'when',title:stamp(r.at)},h('time',{},clock(r.at))),
   h('td',{class:'what'},h('code',{},r.route),h('span',{class:'dim'},PROVIDER[r.provider]||NA)),
@@ -75,7 +101,7 @@ export async function log(root,{alive}){
    panel('Снимки и откат',{aside:key('Создать снимок',maintain('snap','Создать снимок?','Сохраняются только управляемые файлы панели на своих устройствах. После седьмого снимка заменяется старейший в группе.','Создать','Снимок сохранён',false),{kind:'primary',act:'snap'})},list),
    panel('Обслуживание',{},
     h('div',{class:'maintain'},
-     h('div',{},h('h3',{},'Правила маршрутов'),h('p',{class:'hint'},'Мост получит SIGHUP после проверки. Устройства не перезагружаются.'),key('Перечитать правила',maintain('reload','Перечитать профиль?','Мост получит SIGHUP после валидации. Перезагрузки устройств не будет.','Перечитать','Профиль перечитан',false),{act:'reload'})),
+     h('div',{},h('h3',{},'Правила маршрутов'),h('p',{class:'hint'},'Мост перечитает настройки после проверки. Устройства не перезагружаются.'),key('Перечитать правила',maintain('reload','Перечитать профиль?','Мост перечитает настройки после проверки. Перезагрузки устройств не будет.','Перечитать','Профиль перечитан',false),{act:'reload'})),
      h('div',{},h('h3',{},'Роутер'),h('p',{class:'hint'},'Текущая фраза может оборваться. Запуск занимает до 38 секунд.'),key('Перезапустить роутер',maintain('router-restart','Перезапустить роутер?','Текущая фраза может оборваться. Запуск через локальный наблюдатель занимает до 38 секунд.','Перезапустить','Роутер перезапущен'),{kind:'danger',act:'router-restart'})),
      h('div',{},h('h3',{},'Piper'),h('p',{class:'hint'},'Во время запуска может ответить Алиса.'),key('Перезапустить Piper',maintain('piper-restart','Перезапустить Piper?','Во время запуска может ответить Алиса. Сессия SSH и Home Assistant сохранятся.','Перезапустить','Piper перезапущен'),{kind:'danger',act:'piper-restart'}))))))
  return {async refresh(signal){const next=await app.run('events',{},signal);if(!alive())return;events=next;paintRows()}}

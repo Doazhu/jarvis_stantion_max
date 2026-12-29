@@ -9,7 +9,7 @@ import WebKit
         let a=ControlAgent()
         agent=a
         a.next()
-        DispatchQueue.main.asyncAfter(deadline:.now()+158){print("timeout");exit(21)}
+        DispatchQueue.main.asyncAfter(deadline:.now()+232){print("timeout");exit(21)}
         app.run()
     }
 }
@@ -27,7 +27,15 @@ addEventListener('unhandledrejection',e=>__bad.push('rejection:'+String(e.reason
 addEventListener('securitypolicyviolation',e=>__bad.push('csp:'+e.violatedDirective))
 const log=console.error.bind(console);console.error=(...a)=>{__bad.push('console:'+a.join(' '));log(...a)}
 const original=fetch
-window.fetch=async(u,o)=>{__calls++;const r=await original(u,o);if(!r.ok&&!window.__expect)__bad.push('net:'+r.status+':'+u);return r}
+const fake=v=>new Response(JSON.stringify(v),{status:200,headers:{'Content-Type':'application/json'}})
+const media=window.matchMedia.bind(window)
+window.matchMedia=q=>window.__reduced&&q.includes('prefers-reduced-motion')?{matches:true,media:q,addEventListener(){},removeEventListener(){}}:media(q)
+window.fetch=async(u,o)=>{__calls++
+const body=String(o?.body||'')
+if(window.__notice&&body.includes('"op":"mode"'))return fake({ok:true,data:{notice:__notice}})
+if(window.__tools&&String(u).endsWith('/api/tools'))return fake({ok:true,data:__tools})
+if(window.__speech&&body.includes('"op":"events"')){const v=await (await original(u,o)).json();let n=0;for(const x of v.data.events)if(x.tts)Object.assign(x,n++?{end:'complete',first_audio_ms:410,underruns:0,played_ms:2200,interruption_spotted:false,player_start_after_last_chunk:-30}:{end:'cancelled',underruns:0,played_ms:640,interruption_spotted:true});return fake(v)}
+const r=await original(u,o);if(!r.ok&&!window.__expect)__bad.push('net:'+r.status+':'+u);return r}
 const raf=requestAnimationFrame.bind(window)
 window.requestAnimationFrame=f=>{__frames++;return raf(f)}
 })()
@@ -61,8 +69,10 @@ for(const e of $$('#shell *')){
  const s=getComputedStyle(e),a=lum(rgb(s.color)),b=lum(back(e)),ratio=(Math.max(a,b)+.05)/(Math.min(a,b)+.05)
  if(ratio<(parseFloat(s.fontSize)>=24?3:4.5))low.add(e.tagName.toLowerCase()+'.'+e.className+'='+ratio.toFixed(2))
 }
+const small=new Set()
+for(const e of $$('#shell *'))if(e.offsetParent&&!e.closest('.sr-only,.skip,svg,option')&&[...e.childNodes].some(n=>n.nodeType===3&&n.textContent.trim())){const f=parseFloat(getComputedStyle(e).fontSize);if(f<11.5)small.add(e.tagName.toLowerCase()+'.'+e.className+'='+f)}
 const cut=$$('#view .key,#view .readout strong,#view .nav,#dock>*').filter(e=>e.offsetParent&&e.scrollWidth>e.clientWidth+1).map(e=>e.textContent.trim().slice(0,24))
-return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,over:over.map(e=>e.className||e.tagName).slice(0,6),nameless:nameless.length,banned,junk,contrast:[...low].slice(0,8),clipped:cut.slice(0,8),bad:__bad.slice(0,6)})
+return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,over:over.map(e=>e.className||e.tagName).slice(0,6),nameless:nameless.length,banned,junk,contrast:[...low].slice(0,8),clipped:cut.slice(0,8),small:[...small].slice(0,6),bad:__bad.slice(0,6)})
 """#
 
 @MainActor final class ControlAgent: NSObject, WKNavigationDelegate {
@@ -125,7 +135,7 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
     }
     func check(_ name:String)async throws{
         let value=try await js(audit)
-        let clean=value.contains("\"scroll\":0")&&value.contains("\"over\":[]")&&value.contains("\"nameless\":0")&&value.contains("\"banned\":0")&&value.contains("\"junk\":0")&&value.contains("\"contrast\":[]")&&value.contains("\"clipped\":[]")&&value.contains("\"bad\":[]")
+        let clean=value.contains("\"scroll\":0")&&value.contains("\"over\":[]")&&value.contains("\"nameless\":0")&&value.contains("\"banned\":0")&&value.contains("\"junk\":0")&&value.contains("\"contrast\":[]")&&value.contains("\"clipped\":[]")&&value.contains("\"small\":[]")&&value.contains("\"bad\":[]")
         if !clean{errs+=1}
         print(width,name,clean ? "clean":value)
     }
@@ -175,9 +185,21 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
             at('pointerdown',200,300,1);at('pointerdown',260,300,2);at('pointermove',180,300,1);at('pointermove',290,300,2);at('pointerup',180,300,1);at('pointerup',290,300,2)
             c.dispatchEvent(new WheelEvent('wheel',{deltaY:-60,ctrlKey:true,bubbles:true,cancelable:true}))
             await wait(500);if(!$('.twin-mode').textContent)must(__frames>before,'raf-orbit')
+            if(!nogl)must(!$('[data-gl-error]')&&!$('.twin-mode').textContent,'shader '+($('[data-gl-error]')?.dataset.glError||''))
             return 'frames='+(__frames-before)+' mode='+($('.twin-mode').textContent||'webgl2')
-            """#))
+            """#,["nogl":ProcessInfo.processInfo.environment["QA_NOGL"] != nil]))
             try await shot("orbit")
+            print(width,"fps",try await js(#"""
+            const c=$('.station-canvas'),gl=c.getContext('webgl2'),px=new Uint8Array(4)
+            const at=(t,x,y)=>c.dispatchEvent(new PointerEvent(t,{pointerId:7,clientX:x,clientY:y,bubbles:true}))
+            const next=()=>new Promise(r=>{requestAnimationFrame(()=>r(true));setTimeout(()=>r(false),300)})
+            at('pointerdown',300,300)
+            let n=0,x=300;const start=performance.now()
+            while(performance.now()-start<3000){x=300+Math.sin(n/12)*90;at('pointermove',x,300);if(!await next())return 'rAF не идёт, замера нет';gl?.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);n++}
+            const seconds=(performance.now()-start)/1000
+            at('pointerup',x,300)
+            return (n/seconds).toFixed(1)+' canvas='+c.width+'x'+c.height+' dpr='+devicePixelRatio+(gl?' webgl2+readPixels':' 2d')
+            """#))
             try await js("click('.views [data-v=\"led\"]');click('.states [data-v=\"speaking\"]');await wait(900)")
             try await shot("view-led")
             try await js("click('.views [data-v=\"ring\"]');click('.states [data-v=\"listening\"]');await wait(900)")
@@ -191,7 +213,7 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
             await until(()=>$('.editor-grid')&&$('.editor-grid').width>0,'editor')
             const c=$('.editor-grid'),r=c.getBoundingClientRect(),cell=r.width/25
             const at=(t,x,y)=>c.dispatchEvent(new PointerEvent(t,{pointerId:3,button:0,clientX:r.left+(x+.5)*cell,clientY:r.top+(y+.5)*cell,bubbles:true,cancelable:true}))
-            while($$('.swab-key').length<4)click('.palette [aria-label="Добавить цвет"]')
+            must($$('.swab-key').length===4&&!$('.editor input[type="color"]'),'mono-palette')
             const swab=n=>click('.swab-key[data-k="c'+(n%$$('.swab-key').length)+'"]')
             swab(1);at('pointerdown',4,3);at('pointermove',12,11);at('pointerup',12,11)
             click('[data-act="tool-mirror"]');swab(2);at('pointerdown',3,13);at('pointermove',9,13);at('pointerup',9,13)
@@ -228,7 +250,7 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
             try await check("ring-tab")
             try await shot("ring-tab")
             try await js("byText('.tabs .key','Сцены').click();await wait(500)")
-            try await js("click('[data-act=\"save-display\"]');await ok();await until(()=>!$('#toast').hidden&&$('#toast').textContent.includes('Записано'),'save-display');must(!localStorage.getItem('jc.lab.draft'),'draft-cleared')")
+            try await js("click('[data-act=\"save-display\"]');await ok();await until(()=>!$('#toast').hidden&&$('#toast').textContent.includes('Настройка сохранена'),'save-display');must(!localStorage.getItem('jc.lab.draft'),'draft-cleared')")
             print(width,"editor","frames=4 reload=kept bad_import=kept bad_schedule=kept saved=ok")
             try await js(#"""
             await go('modes')
@@ -251,6 +273,7 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
             await go('log')
             const tops=new Set($$('.filters .key').map(b=>Math.round(b.getBoundingClientRect().top)));must(tops.size===1,'filters-one-row')
             byText('.filters .key','Отказы').click();await wait(60)
+            must($$('.filters .key').every(b=>b.scrollWidth<=b.clientWidth+1),'filters-words')
             click('[data-act="restore"]');await until(()=>$('#dialog').open&&$('.compare'),'compare');$('#dialog').close();await wait(150)
             """#)
             print(width,"actions","guest=saved dry=ok invalid_rx=kept speaker=double filters=one_row compare=ok")
@@ -265,6 +288,23 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
             must(list.every(e=>e.tabIndex>=0),'tabbable')
             return 'digits=ok focusable='+list.length
             """#))
+            print(width,"extra",try await js(#"""
+            window.__notice='Режим изменён в роутере, но мост не переключён. Перезапустите мост.'
+            await go('modes');click('[data-act="mode-night"]');await ok()
+            await until(()=>!$('#notice').hidden&&$('#notice').textContent.includes('мост не переключён')&&!$('#view[aria-busy]'),'mode-notice')
+            must(!$('#toast').textContent.includes('Режим подтверждён')||$('#toast').hidden,'no-false-success')
+            await go('log');must(!$('#notice').hidden,'notice-stays');click('#notice button');must($('#notice').hidden,'notice-close');window.__notice=''
+            window.__speech=true;await go('home');await go('log');byText('.filters .key','Все').click();await wait(80)
+            const flags=$('.journal').textContent
+            must(flags.includes('фраза: оборвано')&&flags.includes('перебивание: да')&&flags.includes('задержек подачи: 0'),'speech-journal '+[...$$('.journal .flags')].map(x=>x.textContent).join('|').slice(0,150))
+            await go('voice');await until(()=>$('.data tr.sub'),'speech-voice');must($('.data tr.sub').textContent.includes('фраза:'),'speech-voice-text');window.__speech=false
+            window.__tools={configured:true,home_assistant:{enabled:true,ok:false,latency_ms:null},notes:{enabled:true,notes:1,shopping:0,reminders:2},mcp:{enabled:true,servers:[{name:'a',ok:false},{name:'b',ok:false,latency_ms:0},'c']},servers:{enabled:false},pin:{}}
+            await go('routes');await until(()=>$('.tool-grid'),'tools')
+            const tools=$('.tool-grid').textContent
+            must(tools.includes('ещё не проверялся')&&tools.includes('не отвечает')&&tools.includes('нет данных')&&tools.includes('только попадают в брифинг'),'tools-null');window.__tools=null
+            window.__reduced=true;await go('home');await wait(1800);const frames=__frames;await wait(2200);must(__frames===frames,'reduced-raf');window.__reduced=false
+            return 'notice=sticky speech=shown tools_null=ok reduced_motion_raf=0'
+            """#))
             print(width,"pause",try await js(#"""
             await go('home');await wait(600)
             __show(false);await wait(150);const calls=__calls,frames=__frames
@@ -272,6 +312,20 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
             __show(true);await until(()=>__calls>calls,'resumed')
             return 'hidden_fetch=0 hidden_raf=0 resumed=1'
             """#))
+        }
+        if width<600{
+            for key in ["home","lab","editor","servers","modes","log","routes"]{
+                print(width,"touch",key,try await js(#"""
+                await go(page==='editor'?'lab':page)
+                if(page==='editor'){byText('.tabs .key','Редактор').click();await wait(200)}
+                const changed=[]
+                for(const sheet of document.styleSheets)for(const rule of sheet.cssRules)if(rule.media&&rule.media.mediaText.includes('pointer')){changed.push([rule,rule.media.mediaText]);rule.media.mediaText='all'}
+                must(changed.length,'coarse-rule')
+                const bad=$$('#shell button,#shell input:not([type=checkbox]),#shell select,#shell summary').filter(e=>{const r=e.getBoundingClientRect();return e.offsetParent&&r.height&&r.height<43.5&&!e.closest('.sr-only')}).map(e=>(e.textContent.trim()||e.getAttribute('aria-label')||e.tagName).slice(0,20)+'='+Math.round(e.getBoundingClientRect().height))
+                for(const [rule,text] of changed)rule.media.mediaText=text
+                return bad.length?'small '+bad.slice(0,6).join(', '):'targets>=44'
+                """#,["page":key]))
+            }
         }
         try await check("end")
         try await js("click('#logout');await until(()=>!$('#lock').hidden,'logout')")
