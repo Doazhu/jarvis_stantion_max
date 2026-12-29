@@ -1,0 +1,18 @@
+#[test]
+fn cycle_d_frozen_snapshot_recovery() {
+    let body: Arc<str> = r#"{"status":"online","metrics":{"load":1},"services":[]}"#.into();
+    let mut snapshot = Snapshot {
+        measured: Instant::now() - Duration::from_secs(11),
+        body: body.clone(),
+    };
+    let stale = snapshot.response();
+    assert!(stale.contains(r#""status":"degraded""#));
+    assert!(!stale.contains("load"));
+    let started = Instant::now();
+    snapshot.measured = started;
+    assert_eq!(snapshot.response(), body);
+    eprintln!(
+        "edge_frozen_snapshot_recovery_ns={}",
+        started.elapsed().as_nanos()
+    );
+}
