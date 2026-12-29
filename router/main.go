@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -69,7 +70,11 @@ func loadConfig(path string) (Config, error) {
 	if err != nil {
 		return cfg, err
 	}
-	if err = json.Unmarshal(data, &cfg); err != nil {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return cfg, errors.New("config_invalid")
+	}
+	if err = json.Unmarshal(trimmed, &cfg); err != nil {
 		return cfg, err
 	}
 	if cfg.Listen != "127.0.0.1:8090" || !providers.ValidModel(providers.Primary, cfg.PrimaryModel) ||

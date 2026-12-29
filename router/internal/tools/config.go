@@ -173,8 +173,26 @@ func ParseConfig(data []byte) (Config, error) {
 	if len(data) == 0 || len(data) > MaxConfigBytes {
 		return Config{}, ErrConfigInvalid
 	}
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return Config{}, ErrConfigInvalid
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &top); err != nil || top == nil {
+		return Config{}, ErrConfigInvalid
+	}
+	for k, raw := range top {
+		v := bytes.TrimSpace(raw)
+		if len(v) == 0 || bytes.Equal(v, []byte("null")) {
+			return Config{}, ErrConfigInvalid
+		}
+		if k != "version" && v[0] != '{' {
+			return Config{}, ErrConfigInvalid
+		}
+	}
 	cfg := defaultConfig()
-	dec := json.NewDecoder(bytes.NewReader(data))
+	cfg.Version = 0
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&cfg); err != nil {
 		return Config{}, ErrConfigInvalid

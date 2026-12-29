@@ -27,6 +27,22 @@ func TestParseContractSampleAndValidation(t *testing.T) {
 	}
 
 	badCases := []string{
+		``,
+		`   `,
+		`null`,
+		`  null  `,
+		`[]`,
+		`"hello"`,
+		`123`,
+		`true`,
+		`{}`,
+		`{"version": 1} {}`,
+		`{"version": 1} null`,
+		`{"version": 1} trailing`,
+		`{"version": null}`,
+		`{"version": 1, "home_assistant": null}`,
+		`{"version": 1, "mcp": null}`,
+		`{"version": 1, "notes": null}`,
 		`{"version": 2}`,
 		`{"version": 1, "unknown_field": true}`,
 		`{"version": 1, "home_assistant": {"max_entities": 25}}`,
@@ -103,4 +119,31 @@ func TestLoadConfigMissingPermAndErrorShape(t *testing.T) {
 	if exCfg.HomeAssistant.Enabled || exCfg.Web.Enabled || exCfg.Notes.Enabled || exCfg.Servers.Enabled || exCfg.Sounds.Enabled || exCfg.Briefing.Enabled || exCfg.MCP.Enabled {
 		t.Fatalf("tools.example.json must have all sections disabled by default: %+v", exCfg)
 	}
+}
+
+func FuzzParseConfig(f *testing.F) {
+	for _, seed := range []string{
+		contractSample,
+		`{"version":1}`,
+		`null`,
+		`[]`,
+		`"text"`,
+		`123`,
+		``,
+		`{}`,
+		`{"version":1}{}`,
+		`{"version":1,"home_assistant":null}`,
+	} {
+		f.Add([]byte(seed))
+	}
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		cfg, err := ParseConfig(raw)
+		if err != nil {
+			return
+		}
+		trimmed := strings.TrimSpace(string(raw))
+		if trimmed == "" || trimmed[0] != '{' || cfg.Version != 1 {
+			t.Fatalf("accepted non-object or invalid version: raw=%q cfg=%+v", raw, cfg)
+		}
+	})
 }

@@ -293,7 +293,11 @@ func (s *serverClient) rpc(ctx context.Context, method string, params any) (json
 	if env.ID != id || env.Error != nil {
 		return nil, ErrProtocol
 	}
-	return env.Result, nil
+	res := bytes.TrimSpace(env.Result)
+	if len(res) == 0 || res[0] != '{' {
+		return nil, ErrProtocol
+	}
+	return res, nil
 }
 
 func (s *serverClient) ensureInit(ctx context.Context) error {

@@ -165,7 +165,7 @@ func TestCancelledAndShortDeadline(t *testing.T) {
 func TestDefaultSettingsAndLocalModels(t *testing.T) {
 	a, _ := makeApp(t)
 	path := filepath.Join(t.TempDir(), "router.json")
-	for _, s := range []string{`{"primary_model":"claude-haiku-4-5"}`, `{"think_model":"gpt-5.4"}`, `{"think_reasoning_effort":"auto_anything"}`, `{"voice_budget_ms":45001}`} {
+	for _, s := range []string{`null`, `[]`, `"x"`, `123`, ``, `{} {}`, `{"primary_model":"claude-haiku-4-5"}`, `{"think_model":"gpt-5.4"}`, `{"think_reasoning_effort":"auto_anything"}`, `{"voice_budget_ms":45001}`} {
 		if os.WriteFile(path, []byte(s), 0600) != nil {
 			t.Fatal("write")
 		}

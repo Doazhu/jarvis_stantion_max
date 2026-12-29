@@ -108,8 +108,12 @@ func (s *ServerOps) FetchHealth(ctx context.Context) (NodeHealth, error) {
 	if err != nil || len(raw) > 32<<10 {
 		return NodeHealth{}, errors.New("servers_body_invalid")
 	}
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return NodeHealth{}, errors.New("servers_body_invalid")
+	}
 	var h NodeHealth
-	if err = json.Unmarshal(raw, &h); err != nil {
+	if err = json.Unmarshal(trimmed, &h); err != nil {
 		return NodeHealth{}, err
 	}
 	return h, nil
