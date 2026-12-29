@@ -51,7 +51,7 @@ const until=async(fn,why)=>{for(let i=0;i<120;i++){if(fn())return;await wait(50)
 const click=q=>{must($(q),'selector '+q);$(q).click()}
 const press=(el,key,o={})=>el.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...o}))
 const byText=(q,t)=>$$(q).find(x=>x.textContent.trim()===t)
-const go=async s=>{click('#navigation [data-nav="'+s+'"]');await until(()=>location.hash==='#'+s&&!$('#view[aria-busy]')&&$('#view .screen'),'load-'+s);must(!$('#view .failure'),'failure-'+s);await wait(350)}
+const go=async s=>{if(s==='legacy'){location.hash=s;await until(()=>$('.screen-legacy'),'legacy')}else click('#navigation [data-nav="'+s+'"]');await until(()=>location.hash==='#'+s&&!$('#view[aria-busy]')&&$('#view .screen'),'load-'+s);must(!$('#view .failure'),'failure-'+s);await wait(350)}
 const ok=async()=>{await until(()=>$('#dialog').open,'confirm');click('#ok')}
 """#
 
@@ -150,7 +150,7 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
     func shot(_ key:String)async throws{
         try await Task.sleep(nanoseconds:250_000_000)
         let cfg=WKSnapshotConfiguration()
-        cfg.snapshotWidth=NSNumber(value:width)
+        cfg.snapshotWidth=NSNumber(value:ProcessInfo.processInfo.environment["QA_ONLY"] == "tour" ? min(width,840) : width)
         let img=try await web.takeSnapshot(configuration:cfg)
         guard let data=img.tiffRepresentation, let rep=NSBitmapImageRep(data:data),let png=rep.representation(using:.png,properties:[:]) else{exit(4)}
         try png.write(to:URL(fileURLWithPath:(local ? "preview-":"device-")+key+"-"+String(width)+".png"))
@@ -183,12 +183,36 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
             web.navigationDelegate=nil;web=nil;next();return
         }
         if ProcessInfo.processInfo.environment["QA_ONLY"] == "lab" {
-            try await js("await go('lab');await wait(350)")
+            try await js("await go('legacy');await wait(350)")
             for (tab,key) in [("Сцены","lab-scenes"),("Редактор","lab-editor"),("Кольцо","lab-ring"),("Яркость и ночь","lab-night")]{
                 try await js("byText('.tabs .key',tab).click();await wait(400);scrollTo(0,0)",["tab":tab])
                 print(width,key,"selected",try await js("return $$('.tabs .key').filter(x=>x.getAttribute('aria-selected')==='true'||x.getAttribute('aria-pressed')==='true').map(x=>x.textContent.trim()).join()"))
                 try await check(key)
                 try await pagesShot(key)
+            }
+            web.navigationDelegate=nil;web=nil;next();return
+        }
+        if local && ProcessInfo.processInfo.environment["QA_ONLY"] == "tour" {
+            try await js(#"""
+            await go('studio');byText('.tabs .key','Темы').click()
+            click('[data-theme="jc-drake"]');click('[data-event="speaking"]')
+            click('[data-act="theme-use"]');await wait(750)
+            window.sharedCaption=$('.twin-info').textContent
+            must(sharedCaption.includes('Огненное дыхание'),'theme')
+            """#)
+            for key in ["studio","lab","home","servers","voice","modes","persona","routes","models","log","sound"]{
+                try await js(#"""
+                await go(page);await wait(400)
+                if(['studio','home','lab'].includes(page))must($('.twin-info').textContent===sharedCaption,'shared-'+page)
+                """#,["page":key])
+                try await check(key)
+                try await shot("tour-"+key)
+            }
+            try await js("await go('studio');if(localStorage.getItem('jc.studio.draft')){click('[data-act=\"save-studio\"]');await ok();await until(()=>!localStorage.getItem('jc.studio.draft'),'save-theme')}")
+            for (tab,key) in [("Циферблат","clock"),("Галерея","gallery"),("Кольцо","ring"),("Кадры","frames"),("Дополнения","addons")]{
+                try await js("byText('.tabs .key',tab).click();await wait(850);scrollTo(0,0)",["tab":tab])
+                try await check(key)
+                try await shot("tour-"+key)
             }
             web.navigationDelegate=nil;web=nil;next();return
         }
@@ -241,7 +265,7 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
             at('pointerup',x,300)
             return (n/seconds).toFixed(1)+' canvas='+c.width+'x'+c.height+' dpr='+devicePixelRatio+(gl?' webgl2+readPixels':' 2d')
             """#))
-            try await js("click('.views [data-v=\"led\"]');click('.states [data-v=\"speaking\"]');await wait(900)")
+            try await js("await go('legacy');click('.views [data-v=\"led\"]');click('.states [data-v=\"speaking\"]');await wait(900)")
             try await shot("view-led")
             try await js("click('.views [data-v=\"ring\"]');click('.states [data-v=\"listening\"]');await wait(900)")
             try await shot("view-ring")
@@ -249,7 +273,7 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
             try await shot("view-front")
             try await js(#"""
             click('.views [data-v="iso"]');click('.states [data-v="live"]')
-            await go('lab')
+            await go('legacy')
             byText('.tabs .key','Редактор').click()
             await until(()=>$('.editor-grid')&&$('.editor-grid').width>0,'editor')
             const c=$('.editor-grid'),r=c.getBoundingClientRect(),cell=r.width/25
@@ -386,7 +410,7 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
             return 'hops=20 created='+__gls.length+' live_max='+most+' after_leave='+left
             """#))
             print(width,"offscreen",try await js(#"""
-            await go('home');click('.states [data-v="speaking"]');await wait(900)
+            await go('legacy');click('.states [data-v="speaking"]');await wait(900)
             const before=__frames;await wait(600);const running=__frames-before
             scrollTo(0,document.documentElement.scrollHeight);await wait(200)
             let how='scroll'
@@ -408,7 +432,7 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
         if width<600{
             for key in ["home","lab","editor","servers","modes","log","routes"]{
                 print(width,"touch",key,try await js(#"""
-                await go(page==='editor'?'lab':page)
+                await go(page==='editor'?'legacy':page)
                 if(page==='editor'){byText('.tabs .key','Редактор').click();await wait(200)}
                 const changed=[]
                 for(const sheet of document.styleSheets)for(const rule of sheet.cssRules)if(rule.media&&rule.media.mediaText.includes('pointer')){changed.push([rule,rule.media.mediaText]);rule.media.mediaText='all'}
@@ -500,7 +524,7 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
         click('[data-act="pack-add"]');await until(()=>$('.tab-body .error').textContent.includes('type'),'bad-pack');const why=$('.tab-body .error').textContent
         window.__expect=0
         area.value='{"format":"jarvis-pack","version":1,"id":"qa","title":"Проверка","scenes":[{"id":"rings","title":"Круги","group":"own","speed":50,"brightness":80,"layers":[{"type":"ripple","x":12.5,"y":8,"r":12,"ms":2600,"count":3}]}]}'
-        await until(()=>!$('[aria-busy=true]'),'idle');click('[data-act="pack-add"]');await ok();await until(()=>$$('.pack-list li').length===5,'added')
+        await until(()=>!$('[aria-busy=true]'),'idle');click('[data-act="pack-add"]');await ok();await until(()=>$$('.pack-list li').length===9,'added')
         byText('.tabs .key','Галерея').click();await wait(150);byText('.tab-body .seg .key','Дополнения').click();await wait(500);must($('[data-scene="qa/rings"]'),'own-card');click('[data-scene="qa/rings"]');await wait(600)
         return 'rejected: '+why
         """#))

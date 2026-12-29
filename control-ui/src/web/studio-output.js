@@ -17,12 +17,17 @@ export function studioClip(x,live,sound){
   delays.push(100)
  }else{
   const loop=createShow(),f=x.frames
+  const layer=x.scene?.layers.length===1?x.scene.layers[0]:null
+  const exact=layer?.type==='frames'&&!layer.fade&&!layer.mod&&layer.ms/rate(x.speed)>=30&&layer.ms*layer.items.length/rate(x.speed)<=60000
   let count,seconds
   if(f){
    if(!Number.isInteger(f.fps)||f.fps<1||f.fps>30||f.list.length>8)throw Error('Проверьте число кадров и скорость.')
    const steps=f.fade?Math.floor(30/f.fps):1
    count=f.list.length*steps
    seconds=f.list.length/f.fps
+  }else if(exact){
+   count=layer.items.length
+   seconds=count*layer.ms/1000/rate(x.speed)
   }else{
    const periods=x.scene.layers.map(l=>Math.max((l.ms||0)*(l.items?.length||1),l.sway_ms||0,l.mod?.period_ms||0))
    seconds=Math.min(60,Math.max(12,Math.max(...periods)/1000/rate(x.speed)))
@@ -33,8 +38,8 @@ export function studioClip(x,live,sound){
   let best=Infinity,end=count
   for(let i=0;i<=count;i++){
    if(demo)ctx.audio=demo.step(dt,i===0)
-   const row=pixels(loop.step(i?dt:0,{...x,ctx}))
-   if(!f&&i*dt>=seconds/2){
+   const row=pixels(loop.step(i?dt:exact?dt/2:0,{...x,ctx}))
+   if(!exact&&!f&&i*dt>=seconds/2){
     let error=0
     for(let j=0;j<N;j++)error+=(row[j]-rows[0][j])**2
     if(error<best){best=error;end=i}

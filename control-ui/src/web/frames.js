@@ -32,6 +32,7 @@ export function download(name,value){
 }
 
 const ink=k=>{const v=30+218*k|0;return v+','+v+','+v}
+export const selectedFrame=()=>at
 export function framesEditor(initial,onchange,onselect){
  const doc={fps:initial.fps,fade:initial.fade,list:initial.items.map(unpack)}
  if(!doc.list.length)doc.list=[new Float32Array(N)]

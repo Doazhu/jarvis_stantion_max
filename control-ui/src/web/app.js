@@ -9,10 +9,11 @@ import {studio} from '/studio.js'
 import {sound} from '/sound.js'
 
 const SCREENS={
- home:['Обзор',home],lab:['Экран',lab],servers:['Доп. серверы',servers],voice:['Голос и TTS',voice],modes:['Режимы',modes],
+ home:['Обзор',home],lab:['Экран',studio],servers:['Доп. серверы',servers],voice:['Голос и TTS',voice],modes:['Режимы',modes],
  persona:['Личность и речь',persona],routes:['Маршруты и инструменты',routes],models:['Модели и бюджет',models],log:['Журнал и копии',log],
  studio:['Студия 3D',studio],sound:['Звук 0–100',sound]
 }
+Object.defineProperty(SCREENS,'legacy',{value:['Архив макетов',lab]})
 const DOCK={home:'Обзор',lab:'Экран',voice:'Голос',log:'Журнал'}
 let csrf='',signed=false,current='home',view=null,generation=0,pollTimer=0,foreground=null,busy=false,toastTimer=0
 const pending=new Set()

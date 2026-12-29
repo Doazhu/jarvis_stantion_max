@@ -67,3 +67,17 @@ test('clock snapshot, empty drawings and low brightness',()=>{
  assert.throws(()=>clip({...base,frames:{list:[]}}),/рисунка/)
  assert.throws(()=>clip({...base,gain:0}),/яркость/)
 })
+test('four themes preserve all six frames and timing in eleven states',async()=>{
+ const {themes}=await import('/themes.js')
+ assert.equal(themes.length,4)
+ for(const pack of themes){
+  assert.ok(JSON.stringify(pack).length<49152)
+  assert.equal(pack.scenes.length,11)
+  for(const scene of arrange([pack]).map.values()){
+   const {frames,delays}=clip({...base,key:scene.key,scene})
+   assert.equal(frames.length,6,scene.key)
+   assert.ok(new Set(frames).size>1,scene.key)
+   assert.equal(delays.reduce((a,b)=>a+b),Math.round(scene.layers[0].ms*.6))
+  }
+ }
+})

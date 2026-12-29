@@ -577,3 +577,13 @@ dialog form{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:18
  .more summary,.prices summary{display:flex;align-items:center}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+.cast{grid-template-columns:repeat(4,minmax(0,1fr))}
+.character{gap:5px;overflow-wrap:anywhere}
+.character[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.character b{color:var(--accent);font-size:14px}
+.character small{color:var(--low);font-size:12px}
+.theme-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+.theme-head h3{margin:0 auto 0 0}
+.studio .ring-state{overflow-wrap:anywhere}
+.studio .tabs{flex-wrap:wrap}
+@media(max-width:620px){.cast{grid-template-columns:1fr 1fr}.studio .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}}
