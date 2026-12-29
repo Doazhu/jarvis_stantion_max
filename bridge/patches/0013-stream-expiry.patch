@@ -1,0 +1,478 @@
+diff --git a/internal/bridge/native.go b/internal/bridge/native.go
+index eee7c19..4cee0ce 100644
+--- a/internal/bridge/native.go
++++ b/internal/bridge/native.go
+@@ -374,6 +374,10 @@ func (n *Native) findLocked(h *header.TEventHeader) (*nativeRequest, bool) {
+ 	}
+ 	return nil, false
+ }
++func (p *nativeRequest) isProbe(h *header.TEventHeader) bool {
++	return p.progressTTS != "" && slices.Contains([]string{h.GetRefMessageId(), h.GetSubRequestRef().GetMessageId(), h.GetSubRequestRef().GetRequestId()}, p.progressTTS)
++}
++
+ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byte) error {
+ 	return n.serverFrame(ctx, k, data, nil)
+ }
+@@ -400,7 +404,7 @@ func (n *Native) serverFrame(ctx context.Context, k websocket.MessageType, data
+ 			streamID := binary.BigEndian.Uint32(data)
+ 			n.mu.Lock()
+ 			p := n.streams[streamID]
+-			drop := n.blocked[streamID] != nil || (p != nil && p.canceled)
++			drop := n.blocked[streamID] != nil || (p != nil && p.endedLocked())
+ 			if p != nil && p.streaming && !drop {
+ 				n.diagFeedSeq++
+ 				logFeed := n.diagFeedSeq <= 8 || n.diagFeedSeq%50 == 0
+@@ -456,7 +460,7 @@ func (n *Native) serverFrame(ctx context.Context, k websocket.MessageType, data
+ 		}
+ 		original := n.requests[sc.GetMessageId()]
+ 		if p != nil {
+-			if p.canceled {
++			if p.canceled || sc.GetClose() != nil && p.endedLocked() {
+ 				n.mu.Unlock()
+ 				return ctx.Err()
+ 			}
+@@ -590,6 +594,7 @@ func (n *Native) serverFrame(ctx context.Context, k websocket.MessageType, data
+ 			n.closeStream(p, stale)
+ 			return nil
+ 		}
++		probe := p.isProbe(e.Header)
+ 		e.Header.RefMessageId = p.id
+ 		if ref := e.Header.SubRequestRef; ref != nil {
+ 			ref.MessageId = p.id
+@@ -603,7 +608,7 @@ func (n *Native) serverFrame(ctx context.Context, k websocket.MessageType, data
+ 					n.mu.Unlock()
+ 					return errors.New("streaming progress requires Opus")
+ 				}
+-				p.audioIsProgress = p.ttsID == p.progressTTS
++				p.audioIsProgress = probe
+ 				p.audio.next()
+ 				p.audio.source.discardAudio = p.audioIsProgress
+ 				if p.audioStarted {
+diff --git a/internal/bridge/review_round3_test.go b/internal/bridge/review_round3_test.go
+new file mode 100644
+index 0000000..ef67e1d
+--- /dev/null
++++ b/internal/bridge/review_round3_test.go
+@@ -0,0 +1,157 @@
++package bridge
++
++import (
++	"context"
++	"encoding/binary"
++	"github.com/coder/websocket"
++	"net/http"
++	"quasarbridge/internal/wire"
++	"testing"
++	"testing/synctest"
++	"time"
++)
++
++func r3Frame(t *testing.T, n *Native, b []byte) {
++	t.Helper()
++	if err := n.Server(n.ctx, websocket.MessageBinary, b); err != nil {
++		t.Fatal(err)
++	}
++}
++
++func r3Start(t *testing.T, stale bool) (*Native, *externalWire, func(), []byte) {
++	captureLog(t)
++	n, w := nativeWithSpeech(t, func(*http.Request) (*http.Response, error) { panic("unexpected transport") })
++	n.ExternalTTS = nil
++	release := delayedProgress(t, n)
++	if stale {
++		wake := make(chan struct{})
++		release = func() { close(wake) }
++		n.resolver = bufferedRouted{resolverFunc(func(ctx context.Context, _ string) (Resolution, error) { <-wake; return Resolution{}, context.Canceled }), "jarvis_default"}
++	}
++	sendInput(t, n, deviceVoice(t, "A", "D1", false))
++	time.Sleep(2 * time.Millisecond)
++	synctest.Wait()
++	id := awaitExternal(t, w.msg)
++	p := n.tts[id]
++	sid, head, end, err := n.speechEnvelope(p)
++	if err != nil {
++		t.Fatal(err)
++	}
++	audio, err := externalWAVToOpus(t.Context(), toneWAV(100, 250), 0)
++	if err != nil {
++		t.Fatal(err)
++	}
++	r3Frame(t, n, head)
++	r3Frame(t, n, append(binary.BigEndian.AppendUint32(nil, sid), audio...))
++	return n, w, release, end
++}
++
++func TestR3DeferredDeadline(t *testing.T) {
++	for _, mode := range []string{"waitingProbe", "waitingGate", "writingEnd", "lateCloud"} {
++		t.Run(mode, func(t *testing.T) {
++			synctest.Test(t, func(t *testing.T) {
++				n, w, release, end := r3Start(t, false)
++				p := n.requests["A"]
++				if mode != "waitingProbe" {
++					r3Frame(t, n, end)
++				}
++				if mode == "waitingGate" || mode == "writingEnd" {
++					deadline, _ := p.ctx.Deadline()
++					time.Sleep(time.Until(deadline) - 50*time.Millisecond)
++					sendInput(t, n, deviceVoice(t, "B", "D1", true))
++					if mode == "waitingGate" {
++						if err := n.downGate.enter(n.ctx); err != nil {
++							t.Fatal(err)
++						}
++					} else {
++						down := n.down
++						n.down = func(ctx context.Context, k websocket.MessageType, b []byte) error {
++							if wire.Decode(b, wire.ServerToClient).Kind() == "opaque" {
++								time.Sleep(100 * time.Millisecond)
++							}
++							return down(ctx, k, b)
++						}
++					}
++				}
++				release()
++				synctest.Wait()
++				if mode == "lateCloud" {
++					awaitExternal(t, w.msg)
++				}
++				deadline, _ := p.ctx.Deadline()
++				time.Sleep(time.Until(deadline) + time.Second)
++				synctest.Wait()
++				if mode == "waitingGate" {
++					n.downGate.leave()
++				}
++				n.wg.Wait()
++				if _, s, c := w.counts(); s != 1 || c != 1 {
++					t.Errorf("speak=%d close=%d open=%v expired=%v registered=%v", s, c, p.openStream != 0, p.ctx.Err() != nil, n.requests["A"] != nil)
++				}
++				n.Close()
++			})
++		})
++	}
++}
++
++func TestR3StaleErrorClose(t *testing.T) {
++	synctest.Test(t, func(t *testing.T) {
++		n, w, release, end := r3Start(t, true)
++		f := wire.Decode(end, wire.ServerToClient)
++		f.Server.GetStreamControl().GetClose().Reason = 1
++		end, err := f.Marshal()
++		if err != nil {
++			t.Fatal(err)
++		}
++		sent, allow := make(chan struct{}), make(chan struct{})
++		old := n.down
++		n.down = func(ctx context.Context, k websocket.MessageType, b []byte) error {
++			err := old(ctx, k, b)
++			if wire.Decode(b, wire.ServerToClient).Server.GetStreamControl().GetClose() != nil {
++				select {
++				case <-sent:
++				default:
++					close(sent)
++					<-allow
++				}
++			}
++			return err
++		}
++		release()
++		awaitExternal(t, sent)
++		upstream := make(chan error, 1)
++		go func() { upstream <- n.Server(n.ctx, websocket.MessageBinary, end) }()
++		synctest.Wait()
++		close(allow)
++		if err := awaitExternal(t, upstream); err != nil {
++			t.Fatal(err)
++		}
++		n.wg.Wait()
++		if _, s, c := w.counts(); s != 1 || c != 1 {
++			t.Errorf("speak=%d close=%d", s, c)
++		}
++		n.Close()
++	})
++}
++
++func TestR3StopClose(t *testing.T) {
++	synctest.Test(t, func(t *testing.T) {
++		n, _, release, end := r3Start(t, false)
++		r3Frame(t, n, end)
++		release()
++		synctest.Wait()
++		p := n.requests["A"]
++		_, head, _, err := n.speechEnvelope(p)
++		if err != nil {
++			t.Fatal(err)
++		}
++		r3Frame(t, n, head)
++		if err := n.downGate.enter(n.ctx); err != nil {
++			t.Fatal(err)
++		}
++		sendInput(t, n, deviceVoice(t, "B", "D1", true))
++		synctest.Wait()
++		n.Close()
++		n.downGate.leave()
++	})
++}
+diff --git a/internal/bridge/speech_expiry_test.go b/internal/bridge/speech_expiry_test.go
+new file mode 100644
+index 0000000..5568e44
+--- /dev/null
++++ b/internal/bridge/speech_expiry_test.go
+@@ -0,0 +1,190 @@
++package bridge
++
++import (
++	"errors"
++	"net/http"
++	"testing"
++	"testing/synctest"
++	"time"
++
++	"github.com/coder/websocket"
++)
++
++func silentAfterClose(t *testing.T, w *externalWire, streams int) {
++	t.Helper()
++	if _, s, c := w.counts(); s != streams || c != streams {
++		t.Errorf("TtsSpeak=%d Close=%d, want %d", s, c, streams)
++	}
++	w.mu.Lock()
++	defer w.mu.Unlock()
++	closed := streams == 0
++	for _, f := range w.down {
++		if closed && f.Kind() == "opaque" {
++			t.Error("audio follows the end of the stream")
++		}
++		closed = closed || f.Server.GetStreamControl().GetClose() != nil
++	}
++}
++
++func TestLateSpeechAfterExpiry(t *testing.T) {
++	for _, mode := range []string{"probe", "cloud", "speak"} {
++		t.Run(mode, func(t *testing.T) {
++			synctest.Test(t, func(t *testing.T) {
++				captureLog(t)
++				audio, err := externalWAVToOpus(t.Context(), toneWAV(100, 250), 0)
++				if err != nil {
++					t.Fatal(err)
++				}
++				var n *Native
++				var w *externalWire
++				var frames [][]byte
++				streams := 1
++				if mode == "probe" {
++					var end []byte
++					n, w, _, end = r3Start(t, false)
++					var sid uint32
++					n.mu.Lock()
++					for sid = range n.streams {
++					}
++					n.mu.Unlock()
++					frames = [][]byte{yPacket(sid, audio), end}
++				} else {
++					n, w = nativeWithSpeech(t, func(*http.Request) (*http.Response, error) { return nil, errors.New("fixture") })
++					sendInput(t, n, deviceVoice(t, "A", "D1", false))
++					id := awaitExternal(t, w.msg)
++					n.wg.Wait()
++					n.mu.Lock()
++					p := n.tts[id]
++					n.mu.Unlock()
++					sid, open, end, err := n.speechEnvelope(p)
++					if err != nil {
++						t.Fatal(err)
++					}
++					frames = [][]byte{yPacket(sid, audio), end}
++					if mode == "cloud" {
++						r3Frame(t, n, open)
++						r3Frame(t, n, frames[0])
++					} else {
++						streams, frames = 0, append([][]byte{open}, frames...)
++					}
++				}
++				time.Sleep(91 * time.Second)
++				synctest.Wait()
++				silentAfterClose(t, w, streams)
++				for _, b := range frames {
++					r3Frame(t, n, b)
++				}
++				n.wg.Wait()
++				silentAfterClose(t, w, streams)
++				time.Sleep(90 * time.Second)
++				synctest.Wait()
++				n.mu.Lock()
++				left := len(n.requests) + len(n.tts) + len(n.streams) + len(n.blocked)
++				n.mu.Unlock()
++				if left != 0 {
++					t.Errorf("%d bindings outlive the request", left)
++				}
++				n.Close()
++			})
++		})
++	}
++}
++
++func TestProbeFramesAfterSilentClose(t *testing.T) {
++	synctest.Test(t, func(t *testing.T) {
++		n, w, release, end := r3Start(t, false)
++		n.mu.Lock()
++		p := n.requests["A"]
++		sid := p.openStream
++		n.mu.Unlock()
++		if err := n.finishSilentAudio(p); err != nil {
++			t.Fatal(err)
++		}
++		audio, err := externalWAVToOpus(t.Context(), toneWAV(100, 250), 0)
++		if err != nil {
++			t.Fatal(err)
++		}
++		r3Frame(t, n, yPacket(sid, audio))
++		r3Frame(t, n, end)
++		silentAfterClose(t, w, 1)
++		p.cancel()
++		release()
++		n.wg.Wait()
++		n.Close()
++	})
++}
++
++func TestExpiryKeepsCloudAnswer(t *testing.T) {
++	synctest.Test(t, func(t *testing.T) {
++		captureLog(t)
++		n, w := testNative(t, testPolicy(t, "http://127.0.0.1:8080"), nil)
++		sendInput(t, n, deviceVoice(t, "A", "D1", false))
++		n.wg.Wait()
++		n.mu.Lock()
++		p := n.requests["A"]
++		n.streams[ySID] = p
++		n.mu.Unlock()
++		time.Sleep(91 * time.Second)
++		synctest.Wait()
++		if err := n.Server(n.ctx, websocket.MessageBinary, yPacket(ySID, []byte("audio"))); err != nil {
++			t.Fatal(err)
++		}
++		w.mu.Lock()
++		defer w.mu.Unlock()
++		if len(w.down) != 1 || w.down[0].Kind() != "opaque" {
++			t.Errorf("the cloud answer was cut: %d frames", len(w.down))
++		}
++		n.cancel()
++	})
++}
++
++func TestStreamedPhrasesCloseOnce(t *testing.T) {
++	t.Setenv("QUASAR_LLM_STREAM", "1")
++	captureLog(t)
++	n, w := testNative(t, testPolicy(t, "http://127.0.0.1:8080"), nil)
++	defer n.Close()
++	n.ExternalTTS = nil
++	n.resolver = mockStreamResolver{sentences: []string{"Первая фраза.", "Вторая фраза."}}
++	sendInput(t, n, deviceVoice(t, "A", "D1", false))
++	n.wg.Wait()
++	var ids []string
++	w.mu.Lock()
++	for _, f := range w.up {
++		if f.Kind() == "TtsGenerate" {
++			ids = append(ids, f.Client.GetEvent().GetHeader().GetMessageId())
++		}
++	}
++	w.mu.Unlock()
++	if len(ids) != 3 {
++		t.Fatalf("TtsGenerate=%d, want the probe and two phrases", len(ids))
++	}
++	for i, id := range ids {
++		if _, _, c := w.counts(); c != 0 {
++			t.Fatalf("Close precedes segment %d", i)
++		}
++		feedSpeech(t, n, id, uint32(300+i), false)
++	}
++	silentAfterClose(t, w, 1)
++}
++
++func TestReleaseEndsCanceledSpeech(t *testing.T) {
++	captureLog(t)
++	n, w := nativeWithSpeech(t, func(*http.Request) (*http.Response, error) { return nil, errors.New("fixture") })
++	defer n.Close()
++	sendInput(t, n, deviceVoice(t, "A", "D1", false))
++	id := awaitExternal(t, w.msg)
++	n.wg.Wait()
++	n.mu.Lock()
++	p := n.tts[id]
++	n.mu.Unlock()
++	sid, open, end, err := n.speechEnvelope(p)
++	if err != nil {
++		t.Fatal(err)
++	}
++	r3Frame(t, n, open)
++	p.cancel()
++	n.releaseSpeech(p)
++	r3Frame(t, n, yPacket(sid, []byte("audio")))
++	r3Frame(t, n, end)
++	silentAfterClose(t, w, 1)
++}
+diff --git a/internal/bridge/turns.go b/internal/bridge/turns.go
+index 016a986..ce4b32f 100644
+--- a/internal/bridge/turns.go
++++ b/internal/bridge/turns.go
+@@ -51,6 +51,10 @@ func (p *nativeRequest) takeStreamLocked() uint32 {
+ 	return sid
+ }
+ 
++func (p *nativeRequest) endedLocked() bool {
++	return p.canceled || p.streaming && p.openStream == 0
++}
++
+ func (n *Native) retireLocked(p *nativeRequest) uint32 {
+ 	if !p.outdated || p.canceled {
+ 		return 0
+@@ -122,6 +126,7 @@ func (n *Native) releaseSpeech(p *nativeRequest) {
+ 	}
+ 	var sid uint32
+ 	if p.ctx.Err() != nil {
++		p.canceled = true
+ 		sid = p.takeStreamLocked()
+ 	}
+ 	n.mu.Unlock()
+@@ -153,17 +158,36 @@ func (n *Native) expireAfter(p *nativeRequest, limit time.Duration) {
+ 		if n.requests[p.id] == p {
+ 			delete(n.requests, p.id)
+ 		}
+-		delete(n.tts, p.ttsID)
+-		delete(n.tts, p.progressTTS)
+-		for _, streams := range []map[uint32]*nativeRequest{n.blocked, n.streams, n.micStreams} {
+-			for id, q := range streams {
+-				if q == p {
+-					delete(streams, id)
+-				}
+-			}
+-		}
++		p.unbindLocked(n.micStreams)
+ 		if n.currentMicRequest == p {
+ 			n.currentMicRequest = nil
+ 		}
++		if !p.local || n.ctx.Err() != nil {
++			n.forgetSpeechLocked(p)
++			return
++		}
++		if sid := p.takeStreamLocked(); sid != 0 {
++			n.wg.Go(func() { n.closeStream(p, sid) })
++		}
++		time.AfterFunc(limit, func() {
++			n.mu.Lock()
++			defer n.mu.Unlock()
++			n.forgetSpeechLocked(p)
++		})
+ 	})
+ }
++
++func (p *nativeRequest) unbindLocked(streams map[uint32]*nativeRequest) {
++	for id, q := range streams {
++		if q == p {
++			delete(streams, id)
++		}
++	}
++}
++
++func (n *Native) forgetSpeechLocked(p *nativeRequest) {
++	delete(n.tts, p.ttsID)
++	delete(n.tts, p.progressTTS)
++	p.unbindLocked(n.streams)
++	p.unbindLocked(n.blocked)
++}
