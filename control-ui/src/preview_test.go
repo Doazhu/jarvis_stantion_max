@@ -51,6 +51,7 @@ func TestPreview(t *testing.T) {
 		_, err := io.Copy(io.Discard, r.Body)
 		return err == nil && r.StatusCode == 200
 	})
+	go n.led.recoverClock(t.Context())
 	n.led.watch = func(ctx context.Context, ch chan<- string) { ch <- "speaking"; <-ctx.Done() }
 	a := newWeb(n.dir, addr, func(q Request) Reply {
 		switch q.Op {

@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"image/gif"
 	"io"
 	"jarviscontrol/led"
 	"log"
@@ -18,11 +20,16 @@ import (
 )
 
 func validStudioRequest(q Request) bool {
-	if q.Item != "" || q.Rev != "" {
+	if q.Item != "" || (q.Rev != "" && q.Op != "studio-status") {
 		return false
 	}
 	switch q.Op {
 	case "studio-status":
+		if q.Rev != "" && q.Rev != "live" {
+			if _, err := hex.DecodeString(q.Rev); err != nil || len(q.Rev) != 64 {
+				return false
+			}
+		}
 		return q.Confirm == "" && len(q.Data) == 0
 	case "studio-stop":
 		return q.Confirm == q.Op && len(q.Data) == 0
@@ -103,9 +110,13 @@ func studioSocket(dir, url string, endless bool) bool {
 }
 
 type studioGIF struct {
-	url    string
-	got    chan struct{}
-	server *http.Server
+	started  time.Time // published by closing got after the first successful GET
+	data     []byte
+	revision string
+	clip     *led.Clip
+	url      string
+	got      chan struct{}
+	server   *http.Server
 }
 
 func (g *studioGIF) fetched() bool {
@@ -123,7 +134,7 @@ func serveStudioGIF(data []byte) (*studioGIF, error) {
 		return nil, err
 	}
 	host, path := l.Addr().String(), "/"+nonce()+".gif"
-	g := &studioGIF{url: "http://" + host + path, got: make(chan struct{})}
+	g := &studioGIF{data: data, url: "http://" + host + path, got: make(chan struct{})}
 	var once sync.Once
 	g.server = &http.Server{
 		ReadTimeout: 3 * time.Second, WriteTimeout: 4 * time.Second, MaxHeaderBytes: 4 << 10, ErrorLog: log.New(io.Discard, "", 0),
@@ -137,7 +148,7 @@ func serveStudioGIF(data []byte) (*studioGIF, error) {
 			w.Header().Set("Cache-Control", "no-store")
 			if r.Method == "GET" {
 				if n, e := w.Write(data); e == nil && n == len(data) && http.NewResponseController(w).Flush() == nil {
-					once.Do(func() { close(g.got) })
+					once.Do(func() { g.started = time.Now(); close(g.got) })
 				}
 			}
 		}),
@@ -170,7 +181,36 @@ func newStudioOutput(dir string, send studioLink) *studioOutput {
 	return s
 }
 
+// Called under studioOutput.mu, only after fetched(). Mirror the exact
+// generated GIF (including countdown overlays), never the private SDK URL.
+func (g *studioGIF) mirror(out object, rev string) {
+	if g.clip == nil {
+		anim, err := gif.DecodeAll(bytes.NewReader(g.data))
+		if err != nil {
+			return
+		}
+		clip := led.Clip{Delays: anim.Delay}
+		for _, frame := range anim.Image {
+			if len(frame.Pix) != led.Pixels {
+				return
+			}
+			clip.Frames = append(clip.Frames, base64.StdEncoding.EncodeToString(frame.Pix))
+		}
+		g.revision = sum(g.data)
+		g.clip = &clip
+	}
+	out["revision"] = g.revision
+	out["elapsed_ms"] = time.Since(g.started).Milliseconds()
+	if rev != g.revision {
+		out["clip"] = g.clip
+	}
+}
+
 func (s *studioOutput) status(ready bool) Reply {
+	return s.statusFor(ready, "")
+}
+
+func (s *studioOutput) statusFor(ready bool, rev string) Reply {
 	fetched := s.current != nil && s.current.fetched()
 	reason := s.reason
 	if !ready {
@@ -188,7 +228,11 @@ func (s *studioOutput) status(ready bool) Reply {
 			reason = "Авто · состояние таймера недоступно"
 		}
 	}
-	return done(object{"changes": s.history, "left": left, "auto": mode, "available": ready, "active": s.current != nil && !s.reset, "fetched": fetched, "reason": reason})
+	out := object{"changes": s.history, "left": left, "auto": mode, "available": ready, "active": s.current != nil && !s.reset, "fetched": fetched, "reason": reason}
+	if rev != "" && ready && fetched && !s.reset {
+		s.current.mirror(out, rev)
+	}
+	return done(out)
 }
 
 func (s *studioOutput) handle(q Request) Reply {
@@ -199,7 +243,7 @@ func (s *studioOutput) handle(q Request) Reply {
 	defer s.mu.Unlock()
 	switch q.Op {
 	case "studio-status":
-		return s.status(s.send("", false))
+		return s.statusFor(s.send("", false), q.Rev)
 	case "studio-stop":
 		s.reason = ""
 		if !s.pending {

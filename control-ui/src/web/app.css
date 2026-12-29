@@ -587,3 +587,14 @@ dialog form{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:18
 .studio .ring-state{overflow-wrap:anywhere}
 .studio .tabs{flex-wrap:wrap}
 @media(max-width:620px){.cast{grid-template-columns:1fr 1fr}.studio .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* Keep the twin controls within their panel even alongside the service column. */
+.studio-twin,.studio-deck,.home-top>.column{grid-template-columns:minmax(0,1fr)}
+.studio-sim{justify-self:start}
+.studio-output [data-act="follow"]:not([hidden])+[data-act="studio-show"]:not([hidden]){grid-column:1/-1;grid-row:1}
+.home-top .svc-name,.home-top .svc-state,.home-top .key span{min-width:0;overflow-wrap:anywhere}
+.home-top .column{container-type:inline-size}
+@container (max-width:355px){
+ .home-top .mode-keys{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.home-top .savebar:has(.save-state[hidden]){display:none}

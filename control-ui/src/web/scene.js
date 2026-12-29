@@ -263,6 +263,14 @@ const hue=h=>[0,2/3,1/3].map(o=>{const p=mod1(h+o)*6;return clamp(Math.abs(p-3)-
 export const DUAL=new Set(['comet','dual_orbit','gradient_spin','vu_arc','stereo_balance','countdown_ring','pulse_alert'])
 export const spin=speed=>.04*2**((clamp(speed,1,100)-1)/99*5.4)
 
+// Display exposure only. Keep the hue and pulse envelope of a dim night
+// preset visible on a monitor without changing the exported LED pattern.
+export function previewRingGain(ring,pct){
+ const peak=ring.pattern==='rainbow_soft'?1:Math.max(.05,...colour(ring.from),
+  ...(DUAL.has(ring.pattern)?colour(ring.to):[]))
+ return Math.sqrt(pct/100)/peak**(2/3)
+}
+
 export function drawRing(o,s,t,c){
  const a=colour(s.from),b=colour(s.to),tail=s.tail/100,dir=s.reverse?1:-1,head=t*24
  for(let i=0;i<24;i++){
@@ -294,7 +302,7 @@ export function createShow(){
   levels:shown,ring:ringShown,
   step(dt,x){
    if(x.key!==key){old.set(shown);blend=first?1:0;key=x.key;t=x.still?1.35:0;m.drift=0;m.peaks.clear()}
-   const sk=x.ring.pattern+(x.ringKey||'');if(sk!==ringKey){ringOld.set(ringShown);ringBlend=first?1:0;ringKey=sk;spun=x.still?.35:0}
+   const sk=x.ring.pattern+(x.ringKey||'');if(sk!==ringKey){ringOld.set(ringShown);ringBlend=first?1:0;ringKey=sk;spun=x.still?.35:x.ring.pattern==='breathe'?.25:0}
    const r=rate(x.speed);t+=dt*r;m.drift+=dt*r*x.ctx.wind;spun+=dt*spin(x.ring.speed)
    if(x.scene)drawScene(raw,x.scene,t,x.ctx,m,dt);else if(x.frames)drawFrames(raw,x.frames,t);else drawFace(raw,x.face,x.ctx)
    drawRing(ringRaw,x.ring,spun,x.ctx)

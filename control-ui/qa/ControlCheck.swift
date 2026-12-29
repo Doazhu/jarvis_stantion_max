@@ -203,6 +203,10 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
             for key in ["studio","lab","home","servers","voice","modes","persona","routes","models","log","sound"]{
                 try await js(#"""
                 await go(page);await wait(400)
+                if(page==='home'){
+                    await until(()=>$('.twin-info').textContent.includes('Штатные часы'),'native-clock')
+                    click('[data-act="follow"]');await wait(350)
+                }
                 if(['studio','home','lab'].includes(page))must($('.twin-info').textContent===sharedCaption,'shared-'+page)
                 """#,["page":key])
                 try await check(key)

@@ -7,9 +7,9 @@ const root=new URL('../src/web/',import.meta.url)
 registerHooks({resolve(name,ctx,next){
  return next(name.startsWith('/')?new URL(name.slice(1),root).href:name,ctx)
 }})
-const {createShow,arrange,N}=await import('/scene.js')
+const {createShow,previewRingGain,arrange,N}=await import('/scene.js')
 const {createSound}=await import('/sound-source.js')
-const {studioClip}=await import('/studio-output.js')
+const {studioClip,liveClip,nativeClock,liveRing}=await import('/studio-output.js')
 const read=name=>JSON.parse(readFileSync(new URL(name+'.json',root)))
 const face=read('studio'),lib=arrange(['weather','music','jarvis'].map(x=>read('pack-'+x)))
 const sound=createSound()
@@ -62,10 +62,13 @@ test('all bundled scenes fit transport and use the same renderer',()=>{
   assert.deepEqual(decode(shot.frames[0]),Buffer.from(Array.from({length:N},(_,i)=>Math.round(expected[i*3]*255))))
  }
 })
-test('clock snapshot, empty drawings and low brightness',()=>{
- assert.equal(clip(base).frames.length,1)
+test('clock faces cannot be sent as a frozen GIF',()=>{
+ assert.throws(()=>clip(base),/штатный экран/)
+ assert.throws(()=>clip({...base,still:true}),/штатный экран/)
+})
+test('empty drawings and low brightness',()=>{
  assert.throws(()=>clip({...base,frames:{list:[]}}),/рисунка/)
- assert.throws(()=>clip({...base,gain:0}),/яркость/)
+ assert.throws(()=>clip({...base,frames:{list:[new Float32Array(N).fill(1)],fps:6,fade:0},gain:0}),/яркость/)
 })
 test('four themes preserve all six frames and timing in eleven states',async()=>{
  const {themes}=await import('/themes.js')
@@ -107,4 +110,57 @@ test('full height and width for every theme and visible countdown',async()=>{
   assert.deepEqual(a.slice(0,225),b.slice(0,225))
   assert.notDeepEqual(a.slice(250),b.slice(250))
  }
+})
+
+test('live twin follows the fetched clip and resynchronises without a second download',()=>{
+ const frames=[0,180].map(v=>btoa(String.fromCharCode(...new Uint8Array(N).fill(v))))
+ const status={available:true,active:true,fetched:true,revision:'a',elapsed_ms:50,clip:{frames,delays:[10,20]}}
+ const live=liveClip(status,null,1000)
+ assert.equal(live.screen(1000)[0],0)
+ assert.equal(live.screen(1050)[N*3-1],Math.fround(180/255))
+ assert.equal(live.screen(1250)[0],0)
+ assert.equal(liveClip({...status,clip:null,elapsed_ms:160},live,3000),live)
+ assert.ok(live.screen(3000)[0]>0)
+ for(const change of [{available:false},{active:false},{fetched:false},{revision:'b',clip:null}]){
+  assert.equal(liveClip({...status,...change},live,3100),null)
+ }
+})
+
+test('native clock tracks minute changes and midnight even with motion paused',()=>{
+ const show=createShow()
+ const at=(h,m)=>show.step(0,{...base,face:nativeClock,still:true,ctx:{...ctx,
+  now:new Date(2026,0,1,h,m,15,250)}}).screen.slice()
+ assert.notDeepEqual(at(22,33),at(22,34))
+ assert.notDeepEqual(at(23,59),at(0,0))
+ assert.notDeepEqual(at(10,26),at(22,26))
+ assert.ok(at(0,0).some(v=>v>0))
+})
+test('live ring follows state, pulses at night and is independent of the preview',()=>{
+ for(const [state,mode,auto,dark] of [['night','normal','',true],['idle','normal','',false],
+  ['guest','guest','',false],['speaking','normal','speaking',true],['timer','night','timer',false]]){
+  const {ring}=liveRing(face,{meta:{mode}},auto,dark)
+  assert.deepEqual(ring,face.states[state].ring)
+  const show=createShow(),demo=createSound()
+  const input={...base,face:nativeClock,ring,ringGain:previewRingGain(ring,dark?Math.min(ring.brightness,ring.night_max):ring.brightness),ctx:{...ctx,audio:demo.step(.01,false)}}
+  const first=show.step(.01,input).ring.slice()
+  for(let i=0;i<70;i++){
+   input.ctx.audio=demo.step(.05,false)
+   input.ctx.fraction=1-i/70
+   show.step(.05,input)
+  }
+  const last=show.step(.01,input).ring
+  assert.ok(last.some(v=>v>0))
+  assert.notDeepEqual(first,last)
+ }
+})
+
+test('night ring has visible contrast on a monitor and can still be turned off',()=>{
+ const ring=face.states.night.ring
+ const show=createShow()
+ function peak(pct){
+  const x={...base,ring,ringGain:previewRingGain(ring,pct),still:true}
+  return Math.max(...show.step(0,x).ring)
+ }
+ assert.equal(peak(0),0)
+ assert.ok(peak(6)>.025 && peak(6)<peak(30))
 })

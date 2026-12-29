@@ -66,9 +66,23 @@ func TestStudioHTTPAndWire(t *testing.T) {
 		expect(t, r.OK && bytes.Contains(r.Data, []byte(`"active":true`)) && bytes.Contains(r.Data, []byte(`"fetched":true`)) && !bytes.Contains(r.Data, []byte(".gif")))
 	}
 	expect(t, len(urls) == 2 && urls[0] != urls[1])
+	live := func(rev string) Reply {
+		var r Reply
+		mustOK(t, json.Unmarshal(a.want(200, "POST", "/api/run", packedCompact(Request{Op: "studio-status", Rev: rev})), &r))
+		expect(t, r.OK && !bytes.Contains(r.Data, []byte(".gif")))
+		return r
+	}
+	var first struct {
+		Revision string
+		Clip     led.Clip
+	}
+	mustOK(t, json.Unmarshal(live("live").Data, &first))
+	expect(t, len(first.Revision) == 64 && bytes.Equal(packedCompact(first.Clip), q.Data))
+	expect(t, !bytes.Contains(live(first.Revision).Data, []byte(`"clip"`)))
 	_, err := os.Stat(n.led.marker)
 	mustOK(t, err)
 	a.want(200, "POST", "/api/run", packedCompact(Request{Op: "studio-stop", Confirm: "studio-stop"}))
+	expect(t, !bytes.Contains(live("live").Data, []byte(`"clip"`)))
 	n.led.tick(time.Now())
 	_, err = os.Stat(n.led.marker)
 	expect(t, len(urls) == 3 && os.IsNotExist(err))

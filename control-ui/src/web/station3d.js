@@ -1,5 +1,5 @@
 const VIEWS={
- front:{yaw:0,pitch:.07,dist:6.4,y:1.22},
+ front:{yaw:0,pitch:.34,dist:6.6,y:1.22},
  ring:{yaw:0,pitch:1.12,dist:4.8,y:1.95},
  iso:{yaw:-.56,pitch:.36,dist:7.1,y:1.18},
  back:{yaw:2.35,pitch:.3,dist:7.2,y:1.18},
@@ -294,7 +294,7 @@ function flat(canvas){
   for(let i=0;i<24;i++){
    const o=i*3,a=Math.PI/2-i/24*Math.PI*2,b=a-Math.PI*2/24*.86
    x.beginPath();x.ellipse(cx,cy,rx,ry,0,a,b,true)
-   x.lineWidth=width;x.strokeStyle=ring[o]+ring[o+1]+ring[o+2]>.045?rgb(ring,o):'#2d3138';x.stroke()
+   x.lineWidth=width;x.strokeStyle=ring[o]+ring[o+1]+ring[o+2]>0?rgb(ring,o):'#2d3138';x.stroke()
   }
  }
  return {
@@ -315,7 +315,7 @@ function flat(canvas){
     x.beginPath();x.arc(cx,cy,u*.43,0,7);x.fillStyle='#4a4e55';x.fill()
     return
    }
-   const u=Math.min(w/1.9,hh/3.2),cx=w/2,top=hh/2-u*1.05,lid=name==='front'?.12:.36
+   const u=Math.min(w/1.9,hh/3.2),cx=w/2,top=hh/2-u*1.05,lid=name==='front'?.26:.36
    x.fillStyle='rgba(0,0,0,.45)';x.beginPath();x.ellipse(cx,top+u*2.33,u*.86,u*.1,0,0,7);x.fill()
    box(cx-u*.705,top,u*1.41,u*2.31,u*.12,'#33363c')
    x.fillStyle='rgba(255,255,255,.05)'

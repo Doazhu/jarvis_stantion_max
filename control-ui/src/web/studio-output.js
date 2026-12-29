@@ -9,10 +9,11 @@ function pixels({screen}){
 }
 
 export function studioClip(x,live,sound){
+ if(!x.scene&&!x.frames)throw Error('Для часов используйте штатный экран.')
  const rows=[],delays=[]
  if(x.frames&&!x.frames.list.length)throw Error('В редакторе пока нет рисунка.')
  const dynamic=x.scene?.layers.some(l=>l.type==='bars'||l.source==='audio'||l.value==='track'||['level','beat'].includes(l.mod?.wave))
- if(x.still||!x.scene&&!x.frames||dynamic&&sound.kind==='file'){
+ if(x.still||dynamic&&sound.kind==='file'){
   rows.push(pixels(live.step(0,{...x,still:true})))
   delays.push(100)
  }else{
@@ -55,4 +56,41 @@ export function studioClip(x,live,sound){
  const frames=rows.map(encode)
  if(frames.every(v=>v===frames[0]))return {frames:[frames[0]],delays:[100]}
  return {frames,delays}
+}
+
+// The SDK fetch time anchors the loop. No wall clock synchronisation needed.
+export function liveClip(status,previous,now){
+ if(!status?.available||!status.active||!status.fetched||!status.revision)return null
+ const start=now-status.elapsed_ms
+ if(!Number.isFinite(start))return null
+ if(previous?.revision===status.revision){
+  previous.start=start
+  return previous
+ }
+ const {frames,delays}=status.clip||{}
+ if(!frames?.length||frames.length!==delays?.length||frames.length>300)return null
+ let duration=0
+ const ends=delays.map(d=>duration+=d*10)
+ const rows=frames.map(atobFrame)
+ return {revision:status.revision,start,animated:rows.length>1,screen(time){
+  const phase=Math.max(0,time-this.start)%duration
+  return rows[ends.findIndex(end=>phase<end)]
+ }}
+}
+
+function atobFrame(data){
+ const raw=atob(data),rgb=new Float32Array(N*3)
+ if(raw.length!==N)throw Error('Неверный размер кадра')
+ for(let i=0;i<N;i++)rgb.fill(raw.charCodeAt(i)/255,i*3,i*3+3)
+ return rgb
+}
+
+// Native time is rendered independently of the editor, its mocked widgets and pause.
+export const nativeClock={clock:{hours:24,font:'large',colon:'blink'},widgets:[]}
+
+export function liveRing(config,station,auto,dark){
+ const mode=station?.meta?.mode
+ const state=auto||(mode==='guest'?'guest':dark||mode==='night'?'night':'idle')
+ const ring=config.states[state]?.ring||config.states.idle.ring
+ return {state,ring}
 }

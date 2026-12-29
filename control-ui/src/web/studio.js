@@ -2,9 +2,9 @@ import {ringPattern} from '/ring-output.js'
 import {themes} from '/themes.js'
 import {app,h,clear,plain,key,seg,toggle,select,input,slider,color,stepper,timeField,note,led,tag,copy,reduced,TIME,nextId} from '/kit.js'
 import {createStation,VIEW_NAMES} from '/station3d.js'
-import {createShow,arrange,drawScene,paintDots,rate,unpack,N,W,H,DUAL} from '/scene.js'
+import {createShow,previewRingGain,arrange,drawScene,paintDots,rate,unpack,N,W,H,DUAL} from '/scene.js'
 import {createSound} from '/sound-source.js'
-import {studioClip} from '/studio-output.js'
+import {studioClip,liveClip,nativeClock,liveRing} from '/studio-output.js'
 import {framesEditor,selectedFrame,download} from '/frames.js'
 import {compare} from '/system.js'
 
@@ -17,6 +17,7 @@ const FONTS={'3x5':'3×5','4x6':'4×6',large:'Крупный',compact:'Комп�
 const WIDGETS={date:'Дата',weekday:'День недели',seconds:'Секунды',minute:'Полоса минуты',temp:'Температура',status:'Статус Джарвиса',timer:'Таймер',track:'Текущий трек',text:'Свой текст'}
 const GROUPS={weather:'Погода',music:'Музыка',jarvis:'Джарвис',own:'Дополнения'}
 const DAY={auto:'По расписанию',day:'День',night:'Ночь'},SOURCES={demo:'Демо-ритм',file:'Свой файл',off:'Тишина'}
+let autoTheme=null
 let camera='front',selection=null,paused=null,eventID='idle',themeID='',custom=new Map(),tab='',group='weather',ringState='idle',picked='weather/rain',sim={temp:-4,wind:5,day:'auto'}
 
 const stable=v=>Array.isArray(v)?'['+v.map(stable).join()+']':v&&typeof v==='object'?'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+stable(v[k])).join()+'}':JSON.stringify(v)
@@ -57,18 +58,38 @@ export async function studio(root,{alive,compact=false}){
  const views=seg('Ракурс',VIEW,camera,v=>station.setView(camera=v),{cls:'views wrap'})
  stage.addEventListener('station-reset',()=>views.set(camera='front'))
  const flag=(name,label,on,fn,o={})=>{const b=plain(label,()=>{const v=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',String(v));fn(v)},{...o,pressed:on,act:name});return b}
- const run=flag('play','Движение',!still,v=>{paused=still=!v;station.kick()},{title:'Пуск и пауза анимации'})
+ let mirror=null,follow=compact,freeze=0,activeScene='',auto='',native=false,active=false,ready=false
+ const liveShow=createShow()
+ // Pausing a drawing in the editor must not freeze the live dashboard.
+ let livePaused=reduced()
+ const run=flag('play','Движение',follow?!livePaused:!still,v=>{
+  if(follow)livePaused=!v
+  else paused=still=!v
+  freeze=performance.now();station.kick()
+ },{title:'Пуск и пауза анимации'})
  const orbit=flag('orbit','Облёт',false,v=>station.orbit(v),{title:'Медленный автоматический облёт'})
  const hold=flag('hold','Захват касания',false,v=>{station.hold(v);stage.classList.toggle('held',v)},{title:'Пока включён, палец вращает модель во все стороны и не листает страницу'})
  const badge=h('p',{class:'sim'},'25×16'),delivery=h('p',{class:'hint',role:'status'},'Проверяю связь со Станцией…')
  const journal=h('div',{class:'hint'}),history=h('details',{hidden:true},h('summary',{},'Отчёт о смене сцен'),journal)
  const sendKey=key('Показать на Станции',sendScene,{kind:'primary',act:'studio-show',disabled:true})
  const stopKey=key('Вернуть штатный экран',()=>output('studio-stop'),{act:'studio-stop'})
+ const simKeys=seg('Время суток на модели',DAY,sim.day,v=>{sim.day=v;touch()},{cls:'wrap studio-sim'})
+ const switchView=plain('Предпросмотр',()=>{follow=!follow;syncView()},{act:'follow'})
+ switchView.hidden=!compact
+ function syncView(){
+  switchView.textContent=follow?'Открыть предпросмотр':'Следить за Станцией'
+  simKeys.hidden=state.hidden=follow
+  run.setAttribute('aria-pressed',String(follow?!livePaused:!still))
+  stopKey.disabled=!ready||native
+  const label=follow?(mirror?'Сцена Станции':native?'Штатные часы':active?'Загрузка GIF':ready?'Возврат к часам':'Нет данных'):ready?'Предпросмотр':'Макет'
+  clear(badge,led(ready&&(!follow||mirror||native)?'ok':'warn'),label+' · 25×16')
+  station.kick()
+ }
  const twin=h('div',{class:'lab-twin twin studio-twin'},
   h('div',{class:'twin-view studio-view'},stage,h('div',{class:'twin-top'},badge,mode),
    station.mode==='webgl'?h('div',{class:'zoom'},plain('',()=>station.zoom(.85),{icon:'plus',kind:'icon',label:'Приблизить'}),plain('',()=>station.zoom(1.18),{icon:'minus',kind:'icon',label:'Отдалить'})):null),
-  h('div',{class:'studio-deck'},h('div',{class:'studio-output'},sendKey,stopKey,delivery),history,views,h('div',{class:'tools'},run,station.mode==='webgl'?[orbit,hold,plain('Сброс вида',()=>{views.set(camera='front');station.setView('front')})]:null),
-   h('div',{class:'form-grid studio-sim'},seg('Время суток на модели',DAY,sim.day,v=>{sim.day=v;touch()})),caption))
+  h('div',{class:'studio-deck'},h('div',{class:'studio-output'},switchView,sendKey,stopKey,delivery),history,views,h('div',{class:'tools'},run,station.mode==='webgl'?[orbit,hold,plain('Сброс вида',()=>{views.set(camera='front');station.setView('front')})]:null),
+   simKeys,caption))
 
  const sceneOf=name=>name==='face'?'Циферблат':name==='frames'?'Свои кадры':lib.map.get(name)?.title||'Нет сцены: '+name
  const tune=x=>cfg.tunes[x.key]||{speed:x.speed,brightness:x.brightness}
@@ -100,17 +121,36 @@ export async function studio(root,{alive,compact=false}){
    if(still&&list.length)list=[list[Math.min(selectedFrame(),list.length-1)]]
    frames={...cfg.frames,list}
   }
-  return {key:p.scene,still,scene:p.x,frames,face:cfg,speed:p.speed,gain:p.gain,ring:p.ring,ringKey:p.ringKey,ringGain:p.ringPct/100,ctx:context(now,p)}
+  return {key:p.scene,still,scene:p.x,frames,face:cfg,speed:p.speed,gain:p.gain,ring:p.ring,ringKey:p.ringKey,ringGain:previewRingGain(p.ring,p.ringPct),ctx:context(now,p)}
  }
  let last=''
+ function liveFrame(dt,now){
+  const saved=base.value,station=app.board.station
+  const dark=station?.meta?.mode==='night'||night(saved.screen.schedule,now)
+  const {state:who,ring:defaultRing}=liveRing(saved,station,auto,dark)
+  const ring=autoTheme?.rings[auto]||defaultRing
+  const pct=dark?Math.min(ring.brightness,ring.night_max):ring.brightness
+  const ctx=context(now,{who})
+  const out=liveShow.step(livePaused?0:dt,{key:'native',face:nativeClock,still:livePaused,
+   gain:.8,speed:50,ring,ringKey:who,ringGain:previewRingGain(ring,pct),ctx})
+  const origin=mirror?activeScene+' · по загруженному GIF':native?'Штатные часы · время браузера':'Часы модели · нет подтверждения'
+  const label=origin+' · кольцо (макет) '+PATTERNS[ring.pattern].toLowerCase()+' '+pct+'%'+(livePaused?' · анимация на паузе':'')
+  if(last!==label)clear(caption,last=label)
+  return {screen:mirror?mirror.screen(livePaused?freeze:performance.now()):out.screen,ring:out.ring,moving:!livePaused}
+ }
  station.drive(dt=>{
-  const step=still?0:dt,now=new Date()
+  const frozen=follow?livePaused:still,step=frozen?0:dt,now=new Date()
+  sound.step(frozen?.016:dt,frozen)
   timer=Math.max(0,timer-step);if(!timer&&!realTimer)timer=300
-  sound.step(still?.016:dt,still)
+  if(follow){
+   if(!sendKey.hidden)sendKey.hidden=true
+   return liveFrame(dt,now)
+  }
   const p=plan(now),x=inputFor(now,p),c=x.ctx
+  if(sendKey.hidden!==(p.scene==='face'))sendKey.hidden=p.scene==='face'
   const out=show.step(step,x)
   if(cards.length&&(still||(seen+=dt)>.045)){for(const k of cards)k.draw(still?0:seen,c);seen=0}
-  const text='На модели: '+(shown.kind==='theme'?themeSets.find(q=>q.id===p.x?.pack)?.title+' · '+(STATES[p.who]||'Музыка')+' · ':'')+(shown.kind==='state'?STATES[p.who]+' · ':'')+sceneOf(p.scene)+' · экран '+Math.round(p.gain*100)+'%'+(p.scene==='face'?' · отправится снимок часов':still?' · один кадр':'')+' · кольцо (макет) '+PATTERNS[p.ring.pattern].toLowerCase()+' '+p.ringPct+'%'+(p.dark?' · ночь':'')
+  const text='На модели: '+(shown.kind==='theme'?themeSets.find(q=>q.id===p.x?.pack)?.title+' · '+(STATES[p.who]||'Музыка')+' · ':'')+(shown.kind==='state'?STATES[p.who]+' · ':'')+sceneOf(p.scene)+' · экран '+Math.round(p.gain*100)+'%'+(p.scene==='face'?' · на Станции доступны штатные часы':still?' · один кадр':'')+' · кольцо (макет) '+PATTERNS[p.ring.pattern].toLowerCase()+' '+p.ringPct+'%'+(p.dark?' · ночь':'')
   if(text!==last)clear(caption,last=text)
   return {...out,moving:!still}
  })
@@ -118,51 +158,79 @@ export async function studio(root,{alive,compact=false}){
 
  let seq=0
  function report(x){
-  const ready=x?.available===true
+  ready=x?.available===true
+  active=ready&&x.active===true
+  native=ready&&x.active===false&&!x.reason
   sendKey.disabled=!ready
-  clear(badge,led(ready?'ok':'warn'),ready?'Предпросмотр 25×16':'Макет 25×16')
+  if(compact){
+   const prev=mirror
+   mirror=liveClip(x,prev,performance.now())
+   if(mirror!==prev)freeze=performance.now()
+   auto=active?x.auto:''
+   if(autoTheme&&ready&&(!auto||!x.changes?.some(v=>v.at===autoTheme.at)))autoTheme=null
+   if(autoTheme&&auto)autoTheme.at=x.changes.at(-1).at
+   activeScene=(autoTheme?autoTheme.title+' · ':'')+(STATES[auto]||'Своя сцена')
+  }
+  syncView()
   const events=x?.changes||[]
   history.hidden=!events.length
   clear(journal,...events.slice().reverse().map(v=>h('div',{},new Date(v.at).toLocaleTimeString('ru-RU')+' · '+STATES[v.scene]+' · '+(v.fetched?'GIF загружен':'загрузка не подтверждена'))),note('Загрузка GIF не подтверждает изображение на матрице. Последние 12 команд текущего сеанса.'))
   const countdown=x?.left>=0?' · таймер '+Math.floor(x.left/60)+':'+String(x.left%60).padStart(2,'0'):''
   realTimer=!!x?.auto&&x.left>=0
   if(realTimer){timer=x.left;touch()}
-  const msg=x?.reason||(x?.auto?'Авто · '+STATES[x.auto]+countdown+(x.fetched?' · GIF загружен':' · отправлено'):!ready?'Вывод недоступен. Сцены можно редактировать.':x.active?x.fetched?'Станция запросила GIF. Проверьте экран.':'Команда отправлена. Загрузка GIF пока не подтверждена.':'Можно отправить выбранную сцену без сохранения.')
+  const msg=x?.reason||(x?.auto?'Авто · '+STATES[x.auto]+countdown+(x.fetched?' · GIF загружен':' · отправлено'):!ready?'Вывод недоступен. Сцены можно редактировать.':x.active?x.fetched?'Станция запросила GIF. Проверьте экран.':'Команда отправлена. Загрузка GIF пока не подтверждена.':'Показ GIF выключен. Экраном управляет Яндекс.')
   if(delivery.textContent!==msg)clear(delivery,msg)
  }
+ let nextPoll,reading=null,disposed=false,writing=false
  async function refresh(signal){
-  const id=++seq
+  if(disposed||reading||writing||document.hidden)return
+  clearTimeout(nextPoll)
+  const id=++seq,request=new AbortController()
+  reading=request
+  const cancel=()=>request.abort(),deadline=setTimeout(cancel,5000)
+  signal?.addEventListener('abort',cancel,{once:true})
   try{
-   const x=await app.run('studio-status',{},signal)
+   const x=await app.run('studio-status',compact?{rev:mirror?.revision||'live'}:{},request.signal)
    if(alive()&&id===seq)report(x)
-  }catch(e){if(e.name!=='AbortError'&&alive()&&id===seq)report({reason:e.message})}
+  }catch(e){
+   if(!disposed&&!signal?.aborted&&!document.hidden&&alive()&&id===seq)
+    report({reason:e.name==='AbortError'?'Экран не ответил. Повторяю запрос…':e.message})
+  }finally{
+   clearTimeout(deadline)
+   signal?.removeEventListener('abort',cancel)
+   reading=null
+   if(compact&&!disposed&&alive()&&!document.hidden)nextPoll=setTimeout(refresh,1000)
+  }
  }
- async function output(op,args){
-  ++seq
+ async function output(op,args,theme){
+  ++seq;writing=true;clearTimeout(nextPoll);reading?.abort()
   clear(delivery,'Отправляю команду…')
   try{
    const x=await app.write(op,args)
    if(!alive())return
-   report(x)
+   autoTheme=theme&&x?.changes?.length?{...theme,at:x.changes.at(-1).at}:null
+   follow=compact;report(x)
    if(op==='studio-stop')app.toast('Запрошен штатный экран. Проверьте часы.')
    else if(x?.auto)app.toast('Автопоказ запущен. Проверьте Станцию.')
    else if(x?.active)app.toast('Сцена отправлена. Проверьте экран Станции.')
   }catch(e){clear(delivery,e.message);throw e}
+  finally{writing=false;if(compact&&!disposed)refresh()}
  }
  async function autoScene(pack){
   endDemo()
   const now=new Date(),cap=isNight(now)?Math.min(cfg.screen.brightness,cfg.screen.night_max):cfg.screen.brightness
-  const data={}
+  const data={},rings={}
   for(const id of ['idle','listening','thinking','speaking','timer']){
    const scene=lib.map.get(pack.id+'/'+id),t=tune(scene)
    const p={scene:scene.key,x:scene,who:id,ring:themeRing(scene),ringKey:scene.key,ringPct:0,speed:t.speed,gain:cap*t.brightness/10000}
+   rings[id]=copy(p.ring)
    data[id]=studioClip({...inputFor(now,p),still:false},show,sound)
   }
-  await output('studio-auto',{data})
+  await output('studio-auto',{data},{title:pack.title,rings})
  }
  async function sendScene(){
   endDemo();const now=new Date(),p=plan(now),x=inputFor(now,p)
-  if(p.scene==='face'&&!await app.confirm({title:'Показать снимок циферблата?',message:'Время на снимке останется прежним. Для обычных часов нажмите «Вернуть штатный экран».',ok:'Показать снимок'}))return
+  if(p.scene==='face')return output('studio-stop')
   return output('studio-show',{data:studioClip(x,show,sound)})
  }
 
@@ -366,6 +434,6 @@ export async function studio(root,{alive,compact=false}){
  status()
  if(!compact)render()
  look(selection||focusOf[tab]())
- const hidden=()=>{if(document.hidden)sound.hush()};document.addEventListener('visibilitychange',hidden)
- return {mounted:refresh,refresh,destroy(){endDemo();if(wait){clearTimeout(wait);persist()}document.removeEventListener('visibilitychange',hidden);editor?.destroy();sound.destroy();station.destroy()}}
+ const hidden=()=>{if(document.hidden){clearTimeout(nextPoll);reading?.abort();sound.hush()}else if(compact)refresh()};document.addEventListener('visibilitychange',hidden)
+ return {mounted:refresh,refresh,destroy(){disposed=true;clearTimeout(nextPoll);reading?.abort();endDemo();if(wait){clearTimeout(wait);persist()}document.removeEventListener('visibilitychange',hidden);editor?.destroy();sound.destroy();station.destroy()}}
 }
