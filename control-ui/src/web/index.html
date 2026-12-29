@@ -3,48 +3,62 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0c1014">
+<meta name="theme-color" content="#111214">
 <meta name="color-scheme" content="dark">
 <title>Jarvis Control</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/app.css">
-<script src="/app.js" defer></script>
+<script src="/app.js" type="module"></script>
 </head>
 <body>
+<a class="skip" href="#view">К содержимому</a>
 <noscript>Панели нужен JavaScript. Все файлы загружаются с этого устройства.</noscript>
 <section id="lock">
  <div class="access">
-   <div class="brand"><img src="/icon.svg" alt="" width="44" height="44"><span>Jarvis <b>Control</b></span></div>
-   <h1>Вход в панель</h1>
-   <p id="welcome">Проверяю соединение…</p>
-   <form id="login" hidden>
-    <label class="field">Пароль<input id="password" type="password" required autocomplete="current-password" maxlength="256"></label>
-    <button class="primary" type="submit">Войти</button>
-   </form>
-   <button id="check" hidden>Проверить ещё раз</button>
-   <p id="accessError" role="alert"></p>
+  <p class="brand">Jarvis <b>Control</b></p>
+  <h1>Вход в панель</h1>
+  <p id="welcome">Проверяю соединение…</p>
+  <form id="login" hidden>
+   <div class="field"><label for="password">Пароль</label><input id="password" type="password" required autocomplete="current-password" maxlength="256"></div>
+   <button class="key primary" type="submit">Войти</button>
+  </form>
+  <button id="check" type="button" class="key" hidden>Проверить ещё раз</button>
+  <p id="accessError" role="alert"></p>
  </div>
 </section>
 <div id="shell" hidden>
- <aside id="side">
-  <div class="brand"><img src="/icon.svg" alt="" width="35" height="35"><span>Jarvis <b>Control</b></span></div>
+ <aside id="rail">
+  <p class="brand">Jarvis <b>Control</b></p>
+  <p class="model">Станция Макс · YNDX-0053</p>
   <nav id="navigation" aria-label="Разделы"></nav>
-  <div class="foot">
-    <div id="trust"></div>
-    <button id="logout">Выйти</button>
-  </div>
+  <div class="rail-foot"><p>Локальный доступ<br>Клавиши 1–9 — разделы</p><button id="logout" type="button" class="key">Выйти</button></div>
  </aside>
  <main>
-  <header>
-   <div class="top"><div class="mobilebrand"><img src="/icon.svg" width="27" height="27" alt="">Jarvis <b>Control</b></div><span id="link"></span><span class="spacer"></span><span id="stamp" class="number"></span><button id="refresh" class="flat icon" title="Обновить показатели" aria-label="Обновить показатели"></button></div>
-   <div class="row title"><h1 id="title"></h1><div id="actions"></div></div>
+  <header class="top">
+   <p class="brand">Jarvis <b>Control</b></p>
+   <span id="link" role="status"></span>
+   <span class="spacer"></span>
+   <span id="stamp"></span>
+   <button id="refresh" type="button" class="key icon" aria-label="Обновить показатели" title="Обновить показатели"></button>
   </header>
-  <div id="warn" role="status" hidden></div>
-  <section id="view" aria-labelledby="title"></section>
+  <div class="title"><span id="channel" aria-hidden="true"></span><h1 id="title" tabindex="-1"></h1></div>
+  <div id="warn" role="alert" hidden></div>
+  <div id="view" tabindex="-1"></div>
  </main>
  <nav id="dock" aria-label="Быстрый переход"></nav>
 </div>
-<dialog id="more"><div class="row"><h2>Все разделы</h2><button aria-label="Закрыть" class="icon flat" data-action="close"></button></div><div id="extra"></div></dialog>
-<dialog id="dialog" aria-labelledby="confirmTitle"><form method="dialog"><div class="row"><h2 id="confirmTitle"></h2><button aria-label="Закрыть" class="icon flat" value="cancel"></button></div><p id="message"></p><div id="details"></div><div class="buttons"><button value="cancel" autofocus>Отмена</button><button id="ok" value="ok" class="primary">Продолжить</button></div></form></dialog>
+<dialog id="more" aria-label="Все разделы">
+ <div class="dialog-h"><h2>Все разделы</h2><button type="button" id="more-close" class="key icon" aria-label="Закрыть"></button></div>
+ <div id="extra"></div>
+</dialog>
+<dialog id="dialog" aria-labelledby="confirmTitle">
+ <form method="dialog">
+  <div class="dialog-h"><h2 id="confirmTitle"></h2></div>
+  <p id="message"></p>
+  <div id="details"></div>
+  <label id="ack" class="ack" hidden><input type="checkbox"><span id="ackText"></span></label>
+  <div class="dialog-f"><button class="key" value="cancel" autofocus>Отмена</button><button id="ok" value="ok" class="key primary">Продолжить</button></div>
+ </form>
+</dialog>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 </body></html>
