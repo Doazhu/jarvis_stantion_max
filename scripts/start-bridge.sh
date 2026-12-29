@@ -82,6 +82,15 @@ lock_live() {
 take_lock() {
   if ! mkdir "$L" 2>/dev/null; then
     if lock_live; then echo 'another start in progress'; return 1; fi
+    if [ ! -s "$L/pid" ]; then
+      i=0
+      while [ "$i" -lt 20 ]; do
+        sleep .1
+        if lock_live; then echo 'another start in progress'; return 1; fi
+        [ -s "$L/pid" ] && break
+        i=$((i + 1))
+      done
+    fi
     rm -rf "$L"
     mkdir "$L" 2>/dev/null || { echo 'cannot lock'; return 1; }
   fi
@@ -111,6 +120,31 @@ stop_ours() { stop_pids "$D/quasar-bridge"; }
 stop_stock() { stop_pids "$STOCKBIN"; }
 launch() {
   (cd "$Q" && exec setsid "$D/quasar-bridge" -config "$C" </dev/null >>"$LOG" 2>&1) &
+}
+check_runtime_env() {
+  re=$Q/runtime.env
+  [ -f "$re" ] || { echo "runtime.env missing: $re"; return 1; }
+  [ ! -L "$re" ] || { echo "runtime.env is a symlink: $re"; return 1; }
+  [ "$(stat -c %u "$re")" = 0 ] || { echo "runtime.env owner is not root: $re"; return 1; }
+  rem=$(stat -c %a "$re")
+  case $rem in ''|*[!0-9]*) echo "runtime.env mode is not octal: $re"; return 1 ;; esac
+  while [ "${#rem}" -lt 3 ]; do rem="0$rem"; done
+  rem3=${rem#"${rem%???}"}
+  case ${rem3#??} in 2|3|6|7) echo "runtime.env is world-writable: $re"; return 1 ;; esac
+  gr=${rem3#?}
+  gr=${gr%?}
+  case $gr in 2|3|6|7) echo "runtime.env is group-writable: $re"; return 1 ;; esac
+  return 0
+}
+warn_listen() {
+  for bl in "$(dirname "$0")/bridge-listen.sh" "$(dirname "$0")/deploy/bridge-listen.sh"; do
+    if [ -x "$bl" ]; then
+      if ! bl_out=$(sh "$bl" check "$C" 2>/dev/null); then
+        echo "warning: bridge listen is not closed: $bl_out" >&2
+      fi
+      return 0
+    fi
+  done
 }
 wait_listen() {
   i=0
@@ -156,6 +190,7 @@ take_lock || exit 4
 trap 'rm -rf "$L"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+trap 'exit 129' HUP
 [ -f "$LOG" ] || : >"$LOG"
 chmod 600 "$LOG" 2>/dev/null || :
 
@@ -164,6 +199,7 @@ if [ "$TAKEOVER" = 0 ]; then
     echo 'bridge already running'
     exit 3
   fi
+  check_runtime_env || { echo 'staying on stock bridge'; exit 1; }
   set -a
   . "$Q/runtime.env"
   set +a
@@ -186,6 +222,7 @@ else
     fi
     if ! mine_running; then
       http_ok "$ROUTER_PORT" || { echo 'router not healthy, staying on stock bridge'; exit 8; }
+      check_runtime_env || { echo 'runtime.env not safe, staying on stock bridge'; exit 8; }
       set -a
       . "$Q/runtime.env"
       set +a
@@ -204,6 +241,7 @@ else
   fi
 fi
 
+warn_listen
 fails=0
 while :; do
   ours=0

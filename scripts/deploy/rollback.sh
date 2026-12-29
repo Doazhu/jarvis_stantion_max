@@ -68,6 +68,25 @@ done
 [ -f "$B/SHA256SUMS" ] && [ -f "$B/METADATA" ] || die 'backup dir has no SHA256SUMS or METADATA'
 (cd "$B" && sha256sum -c SHA256SUMS >/dev/null) || die 'backup sums check failed'
 
+take_lock() {
+  if ! mkdir "$B/.lock" 2>/dev/null; then
+    lp=$(cat "$B/.lock/pid" 2>/dev/null || :)
+    case $lp in *[!0-9]*|'') lp=0 ;; esac
+    if [ "$lp" -gt 0 ] && kill -0 "$lp" 2>/dev/null; then
+      die "another deploy or rollback is running: pid $lp" 3
+    fi
+    rm -rf "$B/.lock"
+    mkdir "$B/.lock" 2>/dev/null || die 'cannot lock backup dir'
+  fi
+  printf '%s\n' $$ >"$B/.lock/pid"
+}
+take_lock
+cleanup() {
+  if [ "$(cat "$B/.lock/pid" 2>/dev/null || :)" = "$$" ]; then rm -rf "$B/.lock"; fi
+  if [ -n "${tmp:-}" ]; then rm -f "$tmp"; fi
+}
+trap cleanup EXIT
+
 pending=
 if [ -f "$B/PENDING" ]; then
   while IFS=' ' read -r ps pt; do
@@ -92,6 +111,7 @@ if [ "$is_new" = 1 ]; then
   if [ ! -e "$TARGET" ] && [ ! -L "$TARGET" ]; then
     printf 'already rolled back (new): %s\n' "$TARGET"
     drop_pending "$TARGET"
+    drop_new "$TARGET"
     exit 0
   fi
   [ ! -L "$TARGET" ] || die 'target is a symlink'
@@ -114,6 +134,7 @@ if [ "$is_new" = 1 ]; then
   mv "$TARGET" "$B/$(name_of "$TARGET")" || die 'move to backup failed'
   sync
   drop_pending "$TARGET"
+  drop_new "$TARGET"
   printf 'rolled_back target=%s moved_to_backup\n' "$TARGET"
   exit 0
 fi
@@ -128,6 +149,10 @@ while IFS='|' read -r n p ow ctx; do
     found=1
   fi
 done <"$B/METADATA"
+if [ "$found" = 0 ] && [ ! -e "$TARGET" ] && [ ! -L "$TARGET" ] && [ -f "$B/$(name_of "$TARGET")" ]; then
+  printf 'already rolled back (new): %s\n' "$TARGET"
+  exit 0
+fi
 [ "$found" = 1 ] || die 'no backup entry for target'
 
 bsum=$(sha256sum "$B/$BN" | cut -c1-64)
@@ -168,9 +193,9 @@ fi
 dir=$(dirname "$TARGET")
 dev1=$(stat -c %d "$dir")
 tmp=$(mktemp "$dir/.rollback.XXXXXX") || die 'cannot create temp file'
-trap 'rm -f "$tmp"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+trap 'exit 129' HUP
 cp "$B/$BN" "$tmp" || die 'copy from backup failed'
 chmod "$mode" "$tmp"
 if [ "$(id -u)" = 0 ]; then
