@@ -1,12 +1,47 @@
 #!/system/bin/sh
-# Restores one file from a verified backup. Checks backup sums and the current file sum,
-# never deletes the backup, safe to re-run.
 # Usage: rollback.sh -b <backup_dir> <target>
 set -eu
 umask 077
 
 usage() { echo 'usage: rollback.sh -b <backup_dir> <target>' >&2; exit 64; }
 die() { echo "rollback: $1" >&2; exit "${2:-1}"; }
+name_of() { printf '%s' "$1" | sed 's|^/||; s|/|_|g'; }
+drop_pending() {
+  key=$1
+  [ -f "$B/PENDING" ] || return 0
+  : >"$B/.pending.tmp"
+  while IFS=' ' read -r ps rest; do
+    [ -n "$ps" ] || continue
+    if [ "$rest" = "$key" ]; then
+      continue
+    fi
+    printf '%s  %s\n' "$ps" "$rest" >>"$B/.pending.tmp"
+  done <"$B/PENDING"
+  if [ -s "$B/.pending.tmp" ]; then
+    cp "$B/.pending.tmp" "$B/PENDING"
+  else
+    : >"$B/PENDING"
+  fi
+  rm -f "$B/.pending.tmp"
+}
+drop_new() {
+  key=$1
+  [ -f "$B/NEW" ] || return 0
+  : >"$B/.new.tmp"
+  while IFS='|' read -r n p rest; do
+    [ -n "$n" ] || continue
+    if [ "$p" = "$key" ]; then
+      continue
+    fi
+    printf '%s|%s|%s\n' "$n" "$p" "$rest" >>"$B/.new.tmp"
+  done <"$B/NEW"
+  if [ -s "$B/.new.tmp" ]; then
+    cp "$B/.new.tmp" "$B/NEW"
+  else
+    : >"$B/NEW"
+  fi
+  rm -f "$B/.new.tmp"
+}
 
 B=
 while [ $# -gt 0 ]; do
@@ -33,6 +68,56 @@ done
 [ -f "$B/SHA256SUMS" ] && [ -f "$B/METADATA" ] || die 'backup dir has no SHA256SUMS or METADATA'
 (cd "$B" && sha256sum -c SHA256SUMS >/dev/null) || die 'backup sums check failed'
 
+pending=
+if [ -f "$B/PENDING" ]; then
+  while IFS=' ' read -r ps pt; do
+    if [ "$pt" = "$TARGET" ]; then
+      [ -z "$pending" ] || die 'duplicate PENDING record for target'
+      pending=$ps
+    fi
+  done <"$B/PENDING"
+fi
+
+is_new=0
+if [ -f "$B/NEW" ]; then
+  while IFS='|' read -r n p ow ctx; do
+    if [ "$p" = "$TARGET" ]; then
+      [ "$is_new" = 0 ] || die 'duplicate NEW record for target'
+      is_new=1
+    fi
+  done <"$B/NEW"
+fi
+
+if [ "$is_new" = 1 ]; then
+  if [ ! -e "$TARGET" ] && [ ! -L "$TARGET" ]; then
+    printf 'already rolled back (new): %s\n' "$TARGET"
+    drop_pending "$TARGET"
+    exit 0
+  fi
+  [ ! -L "$TARGET" ] || die 'target is a symlink'
+  [ -f "$TARGET" ] || die 'target is not a regular file'
+  cur=$(sha256sum "$TARGET" | cut -c1-64)
+  if [ -n "$pending" ]; then
+    [ "$cur" = "$pending" ] || die 'current file was changed after the deploy, refusing'
+  else
+    last=
+    if [ -f "$B/DEPLOYED" ]; then
+      while IFS=' ' read -r ds dt; do
+        if [ "$dt" = "$TARGET" ]; then
+          last=$ds
+        fi
+      done <"$B/DEPLOYED"
+    fi
+    [ -n "$last" ] || die 'no PENDING or DEPLOYED record for new target, refusing'
+    [ "$cur" = "$last" ] || die 'current file was changed after the deploy, refusing'
+  fi
+  mv "$TARGET" "$B/$(name_of "$TARGET")" || die 'move to backup failed'
+  sync
+  drop_pending "$TARGET"
+  printf 'rolled_back target=%s moved_to_backup\n' "$TARGET"
+  exit 0
+fi
+
 found=0
 while IFS='|' read -r n p ow ctx; do
   if [ "$p" = "$TARGET" ]; then
@@ -47,17 +132,27 @@ done <"$B/METADATA"
 
 bsum=$(sha256sum "$B/$BN" | cut -c1-64)
 cur=missing
-if [ -f "$TARGET" ]; then
+if [ -e "$TARGET" ] || [ -L "$TARGET" ]; then
   [ ! -L "$TARGET" ] || die 'target is a symlink'
+  [ -f "$TARGET" ] || die 'target is not a regular file'
   cur=$(sha256sum "$TARGET" | cut -c1-64)
 fi
 if [ "$cur" = "$bsum" ]; then
   printf 'already rolled back: %s\n' "$TARGET"
+  drop_pending "$TARGET"
   exit 0
 fi
-if [ "$cur" != missing ]; then
+if [ -n "$pending" ]; then
+  [ "$cur" != missing ] || die 'target vanished during a pending deploy, refusing'
+  [ "$pending" = "$cur" ] || die 'current file was changed after the deploy, refusing'
+elif [ "$cur" != missing ]; then
   [ -f "$B/DEPLOYED" ] || die 'no DEPLOYED record for target, refusing'
-  last=$(grep "  $TARGET\$" "$B/DEPLOYED" | tail -1 | cut -d' ' -f1 || :)
+  last=
+  while IFS=' ' read -r ds dt; do
+    if [ "$dt" = "$TARGET" ]; then
+      last=$ds
+    fi
+  done <"$B/DEPLOYED"
   [ -n "$last" ] || die 'no DEPLOYED record for target, refusing'
   [ "$last" = "$cur" ] || die 'current file was changed after the deploy, refusing'
 fi
@@ -66,14 +161,16 @@ uid=${OW%% *}
 rest=${OW#* }
 gid=${rest%% *}
 mode=${rest#* }
-if [ -f "$TARGET" ]; then
+if [ -e "$TARGET" ]; then
   [ "$(stat -c '%u %g' "$TARGET")" = "$uid $gid" ] || [ "$(id -u)" = 0 ] || die 'cannot set owner: not root'
 fi
 
 dir=$(dirname "$TARGET")
 dev1=$(stat -c %d "$dir")
 tmp=$(mktemp "$dir/.rollback.XXXXXX") || die 'cannot create temp file'
-trap 'rm -f "$tmp"' EXIT INT TERM
+trap 'rm -f "$tmp"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 cp "$B/$BN" "$tmp" || die 'copy from backup failed'
 chmod "$mode" "$tmp"
 if [ "$(id -u)" = 0 ]; then
@@ -84,11 +181,13 @@ if [ "$CTX" != - ] && command -v chcon >/dev/null 2>&1; then
   chcon "$CTX" "$tmp" || die 'chcon failed'
 fi
 [ "$(stat -c %d "$dir")" = "$dev1" ] || die 'target directory changed during rollback'
-if [ -f "$TARGET" ] && [ "$cur" != missing ]; then
+if [ "$cur" != missing ]; then
   [ "$(sha256sum "$TARGET" | cut -c1-64)" = "$cur" ] || die 'target changed during rollback'
 fi
 
 mv -f "$tmp" "$TARGET" || die 'rename failed'
+sync
 [ "$(sha256sum "$TARGET" | cut -c1-64)" = "$bsum" ] || die 'post-rollback sum mismatch'
 [ "$(stat -c %a "$TARGET")" = "$mode" ] || die 'post-rollback mode mismatch'
+drop_pending "$TARGET"
 printf 'rolled_back target=%s sum=%s\n' "$TARGET" "$bsum"

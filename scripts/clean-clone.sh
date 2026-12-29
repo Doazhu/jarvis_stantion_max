@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Fresh clone from the local repository, then tests, secret scan and artifact check.
-# Run it after the branches are merged. Usage: clean-clone.sh [source_repo]
+# Usage: clean-clone.sh [source_repo]
 set -euo pipefail
 
 src=${1:-$(cd "$(dirname "$0")" && git rev-parse --show-toplevel)}
@@ -32,26 +31,60 @@ python3 scripts/scan.py . || fail 'secret scan'
 out=$(python3 scripts/scan.py . 2>/dev/null | tail -1)
 printf 'scan %s\n' "$out"
 
-if [ -n "$GO" ]; then
-  (cd router && GOEXPERIMENT=jsonv2 "$GO" test ./... && "$GO" vet ./... && GOEXPERIMENT=jsonv2 "$GO" build ./...) \
-    || fail 'router tests'
-  (cd control-ui/src && GOEXPERIMENT=jsonv2 "$GO" test ./... && GOEXPERIMENT=jsonv2 "$GO" build ./...) \
-    || fail 'control-ui tests'
-else
-  note 'go toolchain not found'
-fi
+modules=(
+  'router|go'
+  'control-ui/src|go'
+  'eval|go'
+  'edge-probe-rs|cargo'
+  'tts-rs|cargo'
+  'tts-piper|py'
+  'bridge|buildsh'
+)
 
-if [ -n "$CARGO" ]; then
-  (cd edge-probe-rs && "$CARGO" test --quiet) || fail 'edge-probe-rs tests'
-else
-  note 'cargo not found'
-fi
-
-(cd tts-piper && python3 -B test_control.py) || fail 'tts-piper tests'
-
-if [ -x bridge/build.sh ]; then
-  (cd bridge && ./build.sh >/dev/null) || note 'bridge build (network or toolchain)'
-fi
+for entry in "${modules[@]}"; do
+  dir=${entry%%|*}
+  kind=${entry#*|}
+  if [ ! -d "$dir" ]; then
+    note "module $dir absent"
+    continue
+  fi
+  case $kind in
+    go)
+      if [ ! -f "$dir/go.mod" ]; then
+        note "module $dir has no go.mod"
+        continue
+      fi
+      if [ -z "$GO" ]; then
+        note 'go toolchain not found'
+        continue
+      fi
+      (cd "$dir" && GOEXPERIMENT=jsonv2 "$GO" test ./... \
+        && "$GO" vet ./... && GOEXPERIMENT=jsonv2 "$GO" build ./...) \
+        || fail "$dir tests"
+      ;;
+    cargo)
+      if [ ! -f "$dir/Cargo.toml" ]; then
+        note "module $dir has no Cargo.toml"
+        continue
+      fi
+      if [ -z "$CARGO" ]; then
+        note 'cargo not found'
+        continue
+      fi
+      (cd "$dir" && "$CARGO" test --quiet) || fail "$dir tests"
+      ;;
+    py)
+      (cd "$dir" && python3 -B test_control.py) || fail "$dir tests"
+      ;;
+    buildsh)
+      if [ ! -x "$dir/build.sh" ]; then
+        note "module $dir has no build.sh"
+        continue
+      fi
+      (cd "$dir" && ./build.sh >/dev/null) || note "$dir build (network or toolchain)"
+      ;;
+  esac
+done
 
 bad=$(find . -path ./.git -prune -o -type f \( \
   -name '*.onnx' -o -name '*.jar' -o -name '*.apk' -o -name '*.so' \

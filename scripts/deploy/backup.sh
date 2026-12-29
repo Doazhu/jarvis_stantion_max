@@ -1,5 +1,4 @@
 #!/system/bin/sh
-# Verified backup: new dir mode 0700, SHA256SUMS, snapshot of owner, mode and SELinux context.
 # Usage: backup.sh <backup_dir> <file>...
 set -eu
 umask 077

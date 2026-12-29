@@ -1,6 +1,4 @@
 #!/system/bin/sh
-# Moves display and nodes snapshots out of the panel backups dir before a panel rollback.
-# Old panel versions cannot read them. Never overwrites, safe to re-run.
 # Usage: panel-snapshots.sh <panel_backups_dir> <out_dir>
 set -eu
 umask 077

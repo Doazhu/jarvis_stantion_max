@@ -1,18 +1,27 @@
 #!/system/bin/sh
-# Atomic deploy of one file. Refuses without a fresh verified backup and a matching sum
-# of the candidate. Replaces via a temp file in the target directory and rename.
-# Usage: deploy.sh -b <backup_dir> -s <sums_file> <candidate> <target>
+# Usage: deploy.sh -b <backup_dir> -s <sums_file> [--new --mode <0755> --owner <uid:gid> --context <ctx>] <candidate> <target>
 set -eu
 umask 077
 
-usage() { echo 'usage: deploy.sh -b <backup_dir> -s <sums_file> <candidate> <target>' >&2; exit 64; }
+usage() { echo 'usage: deploy.sh -b <backup_dir> -s <sums_file> [--new --mode <0755> --owner <uid:gid> --context <ctx>] <candidate> <target>' >&2; exit 64; }
 die() { echo "deploy: $1" >&2; exit "${2:-1}"; }
+name_of() { printf '%s' "$1" | sed 's|^/||; s|/|_|g'; }
+mode_plain() {
+  case $1 in
+    0???) printf '%s' "${1#0}" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
 
-B= S=
+B= S= NEW=0 MODE= OWNER= CTX=
 while [ $# -gt 0 ]; do
   case $1 in
     -b) [ $# -ge 2 ] || usage; B=$2; shift 2 ;;
     -s) [ $# -ge 2 ] || usage; S=$2; shift 2 ;;
+    --new) NEW=1; shift ;;
+    --mode) [ $# -ge 2 ] || usage; MODE=$2; shift 2 ;;
+    --owner) [ $# -ge 2 ] || usage; OWNER=$2; shift 2 ;;
+    --context) [ $# -ge 2 ] || usage; CTX=$2; shift 2 ;;
     --) shift; break ;;
     -*) usage ;;
     *) break ;;
@@ -22,6 +31,8 @@ done
 CAND=$1
 TARGET=$2
 [ -n "$B" ] && [ -n "$S" ] || usage
+[ "$NEW" = 1 ] || { [ -z "$MODE$OWNER$CTX" ] || die 'mode, owner and context require --new'; }
+[ "$NEW" = 0 ] || [ -n "$MODE" ] || usage
 for p in "$B" "$S" "$CAND" "$TARGET"; do
   case $p in
     /*) ;;
@@ -30,42 +41,95 @@ for p in "$B" "$S" "$CAND" "$TARGET"; do
   case $p in *..*|*[[:space:]]*) die "bad path: $p" 64 ;; esac
 done
 [ -f "$CAND" ] && [ ! -L "$CAND" ] || die 'candidate is not a regular file'
-[ -f "$TARGET" ] && [ ! -L "$TARGET" ] || die 'target is not a regular file'
 [ -f "$S" ] && [ ! -L "$S" ] || die 'sums file is not a regular file'
+if [ "$NEW" = 1 ]; then
+  [ ! -e "$TARGET" ] && [ ! -L "$TARGET" ] || die 'target already exists, deploy without --new'
+else
+  [ -f "$TARGET" ] && [ ! -L "$TARGET" ] || die 'target is not a regular file'
+fi
+case $MODE in ''|0|[0-7]|[0-7][0-7]|[0-7][0-7][0-7]|0[0-7][0-7][0-7]) ;; *) die 'bad mode' 64 ;; esac
+if [ -n "$OWNER" ]; then
+  case $OWNER in
+    *[!0-9:]*) die 'bad owner, expected uid:gid' 64 ;;
+  esac
+  ou=${OWNER%%:*}
+  og=${OWNER##*:}
+  case "$ou$og" in
+    ''|*[!0-9]*) die 'bad owner, expected uid:gid' 64 ;;
+  esac
+  [ "$OWNER" = "$ou:$og" ] || die 'bad owner, expected uid:gid' 64
+fi
+case $CTX in
+  '') ;;
+  *[[:space:]]*) die 'bad context' 64 ;;
+esac
 
 [ -d "$B" ] && [ ! -L "$B" ] || die 'backup dir missing'
 [ "$(stat -c %a "$B")" = 700 ] || die 'backup dir mode is not 700'
 [ -f "$B/SHA256SUMS" ] && [ -f "$B/METADATA" ] || die 'backup dir has no SHA256SUMS or METADATA'
 (cd "$B" && sha256sum -c SHA256SUMS >/dev/null) || die 'backup sums check failed'
 
-found=0
-while IFS='|' read -r n p ow ctx; do
-  if [ "$p" = "$TARGET" ]; then
-    [ "$found" = 0 ] || die 'duplicate backup entry for target'
-    BN=$n
-    OW=$ow
-    CTX=$ctx
-    found=1
-  fi
-done <"$B/METADATA"
-[ "$found" = 1 ] || die 'no backup entry for target'
+if [ -f "$B/PENDING" ]; then
+  while IFS=' ' read -r ps pt; do
+    if [ "$pt" = "$TARGET" ]; then
+      die 'unfinished deploy record exists, run rollback first'
+    fi
+  done <"$B/PENDING"
+fi
 
-cur=$(sha256sum "$TARGET" | cut -c1-64)
-bk=$(sha256sum "$B/$BN" | cut -c1-64)
-[ "$cur" = "$bk" ] || die 'backup is stale: current target differs from backup, refresh it'
+uid= gid= mode= newctx=
+if [ "$NEW" = 0 ]; then
+  found=0
+  while IFS='|' read -r n p ow ctx; do
+    if [ "$p" = "$TARGET" ]; then
+      [ "$found" = 0 ] || die 'duplicate backup entry for target'
+      BN=$n
+      OW=$ow
+      CTX2=$ctx
+      found=1
+    fi
+  done <"$B/METADATA"
+  [ "$found" = 1 ] || die 'no backup entry for target'
+  uid=${OW%% *}
+  rest=${OW#* }
+  gid=${rest%% *}
+  mode=${rest#* }
+  cur=$(sha256sum "$TARGET" | cut -c1-64)
+  bk=$(sha256sum "$B/$BN" | cut -c1-64)
+  [ "$cur" = "$bk" ] || die 'backup is stale: current target differs from backup, refresh it'
+else
+  if [ -n "$OWNER" ]; then
+    uid=${OWNER%%:*}
+    gid=${OWNER##*:}
+  else
+    uid=$(id -u)
+    gid=$(id -g)
+  fi
+  mode=$(mode_plain "$MODE")
+  CTX2=${CTX:--}
+  cur=new
+fi
 
 cn=$(basename "$CAND")
-want=$(grep "  $cn\$" "$S" | cut -d' ' -f1 || :)
-[ "${#want}" = 64 ] || die "no unique sum for $cn in sums file"
+want=
+while IFS=' ' read -r s n; do
+  if [ "$n" = "$cn" ]; then
+    [ -z "$want" ] || die "ambiguous sum for $cn in sums file"
+    want=$s
+  fi
+done <"$S"
+[ "${#want}" = 64 ] || die "no sum for $cn in sums file"
 case $want in *[!0-9a-f]*) die "bad sum for $cn in sums file" ;; esac
 got=$(sha256sum "$CAND" | cut -c1-64)
 [ "$got" = "$want" ] || die 'candidate does not match its sum'
 
-uid=${OW%% *}
-rest=${OW#* }
-gid=${rest%% *}
-mode=${rest#* }
-[ "$(stat -c '%u %g' "$TARGET")" = "$uid $gid" ] || [ "$(id -u)" = 0 ] || die 'cannot set owner: not root'
+if [ "$(id -u)" != 0 ]; then
+  if [ "$NEW" = 1 ]; then
+    [ "$uid:$gid" = "$(id -u):$(id -g)" ] || die 'cannot set owner: not root'
+  else
+    [ "$(stat -c '%u %g' "$TARGET")" = "$uid $gid" ] || die 'cannot set owner: not root'
+  fi
+fi
 
 dir=$(dirname "$TARGET")
 sz=$(wc -c <"$CAND" | tr -d '[:space:]')
@@ -75,21 +139,65 @@ case $avail in ''|*[!0-9]*) die 'cannot check free space' ;; esac
 
 dev1=$(stat -c %d "$dir")
 tmp=$(mktemp "$dir/.deploy.XXXXXX") || die 'cannot create temp file'
-trap 'rm -f "$tmp"' EXIT INT TERM
+tmp_filter=$(mktemp "$dir/.deploy.XXXXXX") || { rm -f "$tmp"; die 'cannot create temp file'; }
+trap 'rm -f "$tmp" "$tmp_filter"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 cp "$CAND" "$tmp" || die 'copy to temp failed'
 chmod "$mode" "$tmp"
 if [ "$(id -u)" = 0 ]; then
   chown "$uid:$gid" "$tmp" || die 'chown failed'
 fi
 [ "$(sha256sum "$tmp" | cut -c1-64)" = "$want" ] || die 'temp file sum mismatch'
-if [ "$CTX" != - ] && command -v chcon >/dev/null 2>&1; then
-  chcon "$CTX" "$tmp" || die 'chcon failed'
+if [ "$CTX2" != - ] && command -v chcon >/dev/null 2>&1; then
+  chcon "$CTX2" "$tmp" || die 'chcon failed'
 fi
 [ "$(stat -c %d "$dir")" = "$dev1" ] || die 'target directory changed during deploy'
-[ "$(sha256sum "$TARGET" | cut -c1-64)" = "$cur" ] || die 'target changed during deploy'
+if [ "$NEW" = 0 ]; then
+  [ "$(sha256sum "$TARGET" | cut -c1-64)" = "$cur" ] || die 'target changed during deploy'
+fi
 
+if [ "$NEW" = 1 ] && [ -f "$B/NEW" ]; then
+  new_row=0
+  while IFS='|' read -r n p ow ctx; do
+    if [ "$p" = "$TARGET" ]; then
+      new_row=1
+    fi
+  done <"$B/NEW"
+  if [ "$new_row" = 1 ]; then
+    : >"$tmp_filter"
+    while IFS='|' read -r n p rest; do
+      if [ "$p" != "$TARGET" ]; then
+        printf '%s|%s|%s\n' "$n" "$p" "$rest" >>"$tmp_filter"
+      fi
+    done <"$B/NEW"
+    if [ -s "$tmp_filter" ]; then
+      cp "$tmp_filter" "$B/NEW"
+    else
+      : >"$B/NEW"
+    fi
+  fi
+fi
+
+printf '%s  %s\n' "$want" "$TARGET" >>"$B/PENDING"
 mv -f "$tmp" "$TARGET" || die 'rename failed'
+sync
 [ "$(sha256sum "$TARGET" | cut -c1-64)" = "$want" ] || die 'post-deploy sum mismatch'
 [ "$(stat -c %a "$TARGET")" = "$mode" ] || die 'post-deploy mode mismatch'
+if [ "$NEW" = 1 ]; then
+  printf '%s|%s|%s %s %s|%s\n' "$(name_of "$TARGET")" "$TARGET" "$uid" "$gid" "$mode" "$CTX2" >>"$B/NEW"
+fi
 printf '%s  %s\n' "$want" "$TARGET" >>"$B/DEPLOYED"
+if [ -f "$B/PENDING" ]; then
+  : >"$tmp_filter"
+  while IFS=' ' read -r ps pt; do
+    [ "$pt" = "$TARGET" ] || printf '%s  %s\n' "$ps" "$pt" >>"$tmp_filter"
+  done <"$B/PENDING"
+  if [ -s "$tmp_filter" ]; then
+    cp "$tmp_filter" "$B/PENDING"
+  else
+    : >"$B/PENDING"
+  fi
+fi
+rm -f "$tmp_filter"
 printf 'deployed target=%s sum=%s\n' "$TARGET" "$want"

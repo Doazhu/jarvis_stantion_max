@@ -1,5 +1,4 @@
 #!/system/bin/sh
-# Read-only check of a backup dir: sums, metadata and the state of current files. Changes nothing.
 # Usage: verify.sh -b <backup_dir> [target...]
 set -eu
 umask 077
@@ -29,12 +28,27 @@ case $B in *..*|*[[:space:]]*) die 'bad backup dir path' 64 ;; esac
 (cd "$B" && sha256sum -c SHA256SUMS >/dev/null) || die 'backup sums check failed'
 printf 'sums=ok\n'
 
+last_deployed() {
+  key=$1
+  last=
+  if [ -f "$B/DEPLOYED" ]; then
+    while IFS=' ' read -r ds dt; do
+      if [ "$dt" = "$key" ]; then
+        last=$ds
+      fi
+    done <"$B/DEPLOYED"
+  fi
+  printf '%s' "$last"
+}
+
 rc=0
 while IFS='|' read -r n p ow ctx; do
   if [ $# -gt 0 ]; then
     skip=1
     for t in "$@"; do
-      [ "$t" = "$p" ] && skip=0
+      if [ "$t" = "$p" ]; then
+        skip=0
+      fi
     done
     [ "$skip" = 0 ] || continue
   fi
@@ -44,18 +58,36 @@ while IFS='|' read -r n p ow ctx; do
     csum=$(sha256sum "$p" | cut -c1-64)
     if [ "$csum" = "$bsum" ]; then
       status=ORIGINAL
-    elif [ -f "$B/DEPLOYED" ]; then
-      last=$(grep "  $p\$" "$B/DEPLOYED" | tail -1 | cut -d' ' -f1 || :)
+    else
+      last=$(last_deployed "$p")
       if [ "$last" = "$csum" ]; then
         status=DEPLOYED
       else
         status=UNKNOWN
       fi
-    else
-      status=UNKNOWN
     fi
   fi
   printf '%s status=%s backup_sum=%s meta=%s context=%s\n' "$p" "$status" "$bsum" "$ow" "$ctx"
   case $status in ORIGINAL|DEPLOYED) ;; *) rc=1 ;; esac
 done <"$B/METADATA"
+
+if [ -f "$B/NEW" ]; then
+  while IFS='|' read -r n p ow ctx; do
+    [ -n "$n" ] || continue
+    if [ -f "$p" ]; then
+      printf '%s status=NEW meta=%s context=%s\n' "$p" "$ow" "$ctx"
+    else
+      printf '%s status=REMOVED meta=%s context=%s\n' "$p" "$ow" "$ctx"
+      rc=1
+    fi
+  done <"$B/NEW"
+fi
+
+if [ -f "$B/PENDING" ]; then
+  while IFS=' ' read -r ps pt; do
+    [ -n "$ps" ] || continue
+    printf 'pending %s expected_sum=%s\n' "$pt" "$ps"
+    rc=1
+  done <"$B/PENDING"
+fi
 exit $rc

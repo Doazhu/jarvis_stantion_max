@@ -1,7 +1,4 @@
 #!/data/data/com.termux/files/usr/bin/sh
-# Termux:Boot example for the aux server. Copy into ~/.termux/boot/<name> with mode 0700.
-# Nothing starts before the first unlock after reboot: Android Direct Boot holds BOOT_COMPLETED
-# until the PIN is entered. Template: not executed on the device yet.
 set -eu
 umask 077
 export HOME=/data/data/com.termux/files/home
@@ -10,7 +7,8 @@ export PATH="$PREFIX/bin:/system/bin"
 export TMPDIR="$PREFIX/tmp"
 
 WATCH=$HOME/.ha-jarvis/watch.py
-VOICE=$HOME/.jarvis-piper/voice-watch.py
+PIPER_DIR=CHANGE_ME_PIPER_DIR
+VOICE=$PIPER_DIR/voice-watch.py
 HUB=CHANGE_ME_HUB_DIR
 PROBE=$HOME/.local/bin/edge-probe-rs
 PROBE_ARGS=CHANGE_ME_PROBE_ARGS
@@ -26,7 +24,7 @@ if [ -f "$WATCH" ] && ! running "$WATCH"; then
   nohup setsid "$PREFIX/bin/python3" "$WATCH" </dev/null >>"$HOME/.ha-jarvis/watch.log" 2>&1 &
 fi
 
-if [ -f "$VOICE" ] && ! running "$VOICE"; then
+if [ -n "${PIPER_DIR%%CHANGE_ME*}" ] && [ -f "$VOICE" ] && ! running "$VOICE"; then
   log 'starting voice watch'
   nohup setsid "$PREFIX/bin/python3" -B "$VOICE" </dev/null >/dev/null 2>&1 &
 fi
