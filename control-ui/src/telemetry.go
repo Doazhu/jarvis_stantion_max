@@ -330,7 +330,7 @@ func (n *Node) station() object {
 		}
 	}
 	n.panelInputs(x)
-	x["testProfile"] = sameExe(p["quasar-bridge"], qbDir+"/quasar-bridge")
+	x["testProfile"] = sameExe(p["quasar-bridge"], bridgeFile())
 	return x
 }
 func openLog(path string) (*os.File, os.FileInfo) {

@@ -29,18 +29,22 @@ const (
 	version       = "1.0"
 	home          = "/data/data/com.termux/files/home"
 	prefix        = "/data/data/com.termux/files/usr"
-	piperDir      = home + "/.jarvis-piper"
-	qbDir         = "/data/local/jarvis-bridge"
 	jarDir        = "/data/jarvis"
 	optDir        = "/data/local/jarvis-options"
-	qbHash        = "ed5341350f45cdac32ed38d13ba148ad73789ffcc3e4558d3e8cdf55cd2af243"
 	oldRouterHash = "bb8c56d1515cf090c52c7e574659370cd8d24d32f83924cd05f4fdd0c23834c2"
 	webAddr       = "127.0.0.1:18181"
 	wireAddr      = "127.0.0.1:18097"
 	maxInput      = 224 << 10
 )
 
-var approvedRouter = oldRouterHash
+var (
+	piperDir       = home + "/.jarvis-piper"
+	qbDir          = "/data/local/jarvis-bridge"
+	qbHash         = "ed5341350f45cdac32ed38d13ba148ad73789ffcc3e4558d3e8cdf55cd2af243"
+	previousBridge = ""
+	approvedRouter = oldRouterHash
+	previousRouter = ""
+)
 var packagedPlayer = ""
 var errInvalid = errors.New("недопустимые данные")
 var errPerm = errors.New("Проверьте владельца, имя и права файла")

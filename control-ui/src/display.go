@@ -418,7 +418,7 @@ func (n *Node) panelInputs(x object) {
 		x["weather"] = w
 	}
 	var last *voiceMark
-	tailLines(qbDir+"/bridge-test.log", 16<<10, func(b []byte) {
+	tailBridge(16<<10, func(b []byte) {
 		if m, ok := voiceLine(b); ok {
 			last = &voiceMark{m.Time, m.TTS}
 		}

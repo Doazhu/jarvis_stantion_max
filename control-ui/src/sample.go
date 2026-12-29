@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -16,7 +17,7 @@ const (
 	logLine  = 4096
 )
 
-var bridgeLog = qbDir + "/bridge-test.log"
+var bridgeLogs = []string{"/bridge-test.log", "/bridge.log"}
 var logRotated = []string{".previous", ".1"}
 var stationServices = map[string]string{"bridge": "quasar-bridge", "router": "jarvis-router"}
 
@@ -78,6 +79,37 @@ func speechLine(line []byte) (voiceEvent, bool) {
 		return voiceEvent{}, false
 	}
 	return voiceEvent{v.Time.Unix(), spentMS(v.Piper), spentMS(v.Encode), spentMS(v.First), v.TTS != "piper", voiceReasons[reasonIndex(v.Reason)]}, true
+}
+func newest(paths []string) (string, int64) {
+	best, size, at := paths[0], int64(0), time.Time{}
+	for _, p := range paths {
+		if f, i := openLog(p); f != nil {
+			f.Close()
+			if i.ModTime().After(at) {
+				best, size, at = p, i.Size(), i.ModTime()
+			}
+		}
+	}
+	return best, size
+}
+func withDir(dir string, names []string) []string {
+	out := make([]string, len(names))
+	for i, v := range names {
+		out[i] = dir + v
+	}
+	return out
+}
+func bridgeLog() string {
+	p, _ := newest(withDir(qbDir, bridgeLogs))
+	return p
+}
+func tailBridge(lim int64, process func([]byte)) {
+	p, size := newest(withDir(qbDir, bridgeLogs))
+	if size < lim {
+		old, _ := newest(withDir(p, logRotated))
+		tailLines(old, lim-size, process)
+	}
+	tailLines(p, lim, process)
 }
 func newLogFile(path string) *logFile {
 	f, i := openLog(path)
@@ -168,6 +200,24 @@ func follow(path string, c logCursor, process func([]byte)) (logCursor, bool) {
 	if now == nil {
 		return c, false
 	}
+	for _, name := range bridgeLogs {
+		other := filepath.Dir(path) + name
+		if other == path {
+			continue
+		}
+		for _, p := range append([]string{other}, withDir(other, logRotated)...) {
+			old := newLogFile(p)
+			if !old.fits(c) {
+				old.close()
+				continue
+			}
+			defer old.close()
+			if next, more := old.read(c, process); more {
+				return next, true
+			}
+			return now.end(), false
+		}
+	}
 	return now.read(fresh, process)
 }
 func (n *Node) tracked() map[string]int {
@@ -205,7 +255,7 @@ func (n *Node) sample(b []byte) Reply {
 		return outcome(errInvalid)
 	}
 	v := stationSample{Host: n.hostSample(), RSS: n.tracked(), Voice: []voiceEvent{}}
-	v.Cursor, v.More = follow(bridgeLog, c, func(line []byte) {
+	v.Cursor, v.More = follow(bridgeLog(), c, func(line []byte) {
 		if e, ok := speechLine(line); ok {
 			v.Voice = append(v.Voice, e)
 		}
