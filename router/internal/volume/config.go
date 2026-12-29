@@ -33,18 +33,19 @@ type Config struct {
 	PauseMS int    `json:"pause_ms"`
 	TrackMS int    `json:"track_ms"`
 	SleepS  int    `json:"sleep_s"`
+	Ceiling int    `json:"ceiling"`
 	Duck    Duck   `json:"duck"`
 }
 
 func Default() Config {
-	return Config{Version: 1, Scale: Station, Tens: true, Nudge: 5, RampMS: 400, StartMS: 500, PauseMS: 300, TrackMS: 250, SleepS: 30, Duck: Duck{Percent: 35, DownMS: 200, UpMS: 700}}
+	return Config{Version: 1, Scale: Station, Tens: true, Nudge: 5, RampMS: 400, StartMS: 500, PauseMS: 300, TrackMS: 250, SleepS: 30, Ceiling: 60, Duck: Duck{Percent: 35, DownMS: 200, UpMS: 700}}
 }
 
 func ramp(ms int) bool { return ms == 0 || ms >= 150 && ms <= 1500 }
 
 func (c Config) valid() bool {
 	return c.Version == 1 && (c.Scale == Station || c.Scale == Even) && c.Nudge >= 1 && c.Nudge <= 20 &&
-		ramp(c.RampMS) && ramp(c.StartMS) && ramp(c.PauseMS) && ramp(c.TrackMS) && c.SleepS >= 5 && c.SleepS <= 3600 &&
+		ramp(c.RampMS) && ramp(c.StartMS) && ramp(c.PauseMS) && ramp(c.TrackMS) && c.SleepS >= 5 && c.SleepS <= 3600 && c.Ceiling >= 10 && c.Ceiling <= Max &&
 		c.Duck.Percent >= 0 && c.Duck.Percent <= 100 && ramp(c.Duck.DownMS) && ramp(c.Duck.UpMS)
 }
 

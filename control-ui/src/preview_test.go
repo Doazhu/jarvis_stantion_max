@@ -36,7 +36,7 @@ func TestPreview(t *testing.T) {
 	addr := l.Addr().String()
 	h := hubTest(t, n)
 	s.files["audio"] = n.dir + "/smooth-audio.json"
-	loud := object{"ok": true, "configured": true, "enabled": true, "index": 42, "steps": 100, "percent": 42, "target": 42, "db": -27.9, "register": 151, "ramping": false}
+	loud := object{"ok": true, "configured": true, "enabled": true, "index": 42, "steps": 100, "percent": 42, "target": 42, "ceiling": 60, "db": -27.9, "register": 151, "ramping": false}
 	a := newWeb(n.dir, addr, func(q Request) Reply {
 		switch q.Op {
 		case "board", "nodes", "display", "frame", "preview-state", "pack-check":
@@ -73,7 +73,7 @@ func TestPreview(t *testing.T) {
 				return outcome(errData)
 			}
 			if o.Percent != nil {
-				loud["index"], loud["percent"], loud["target"] = *o.Percent, *o.Percent, *o.Percent
+				loud["index"], loud["percent"], loud["target"] = min(*o.Percent, 60), min(*o.Percent, 60), min(*o.Percent, 60)
 			}
 			return done(loud)
 		case "wav":

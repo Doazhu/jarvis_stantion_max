@@ -14,7 +14,7 @@ let target=37
 export async function sound(root,{alive}){
  let base=null,cfg,rev='',missing='',live=null,liveError='',real=false,tune=null,now=0,from=0,goal=target,begin=0,span=0,raf=0,duck=0,duckFrom=0,duckGoal=0,duckBegin=0,duckSpan=0,sending=false,queued=null
  try{base=await app.read('audio')}catch(e){missing=e.message}
- cfg=base?copy(base.value):{version:1,enabled:false,scale:'station',tens:true,nudge:5,ramp_ms:400,start_ms:500,pause_ms:300,track_ms:250,sleep_s:30,duck:{enabled:false,percent:35,down_ms:200,up_ms:700}}
+ cfg=base?copy(base.value):{version:1,enabled:false,scale:'station',tens:true,nudge:5,ramp_ms:400,start_ms:500,pause_ms:300,track_ms:250,sleep_s:30,ceiling:60,duck:{enabled:false,percent:35,down_ms:200,up_ms:700}}
  rev=base?.rev||'';now=target;from=target
  const saved=stored();if(base&&saved&&stable(saved.config)!==stable(base.value)){cfg=saved.config;rev=saved.rev}
  const dirty=()=>!!base&&stable(cfg)!==stable(base.value)
@@ -26,7 +26,7 @@ export async function sound(root,{alive}){
  const gain=p=>cfg.scale==='even'?gainOf(p):p<1?gainOf(p)*stationGain(1)/gainOf(1):(()=>{const a=Math.floor(p),k=p-a,x=stationDB(a),y=stationDB(Math.min(100,a+1));return 10**((x+(y-x)*k)/20)})()
  function facts(){
   const i=indexOf(target,cfg.scale)
-  clear(fact,line('Целевой',target+'%'),line('Реальный шаг железа',i+' из 100'+(live&&live.steps!==100?' · узел сообщил '+live.steps:'')),line('Уровень усилителя',db(stationDB(i))),line('Регистр усилителя',i?String(register(i)):'тишина'))
+  clear(fact,line('Целевой',target+'%'),line('Реальный шаг железа',i+' из 100'+(live&&live.steps!==100?' · узел сообщил '+live.steps:'')),line('Уровень усилителя',db(stationDB(i))),line('Регистр усилителя',i?String(register(i)):'тишина'),line('Потолок',cfg.ceiling+' из 100 · '+db(stationDB(cfg.ceiling))+(i>cfg.ceiling?' · Станция остановится на нём':'')))
   clear(big,String(target))
   drawCurve(i)
  }
@@ -56,7 +56,7 @@ export async function sound(root,{alive}){
  async function send(order){
   if(sending){queued=order;return}
   sending=true
-  try{live=await app.write('volume-set',{data:order});paintLive()}
+  try{live=await app.write('volume-set',{data:order});paintLive();if(!queued&&fin(live.target)&&'percent' in order&&live.target<order.percent){target=live.target;main.set(target);facts();glide(target,0);app.toast('Выше не пускает потолок: '+live.ceiling+' из 100')}}
   catch(e){real=false;liveError=e.message;paintLive();app.toast(e.message,true)}
   finally{sending=false;if(queued&&real){const next=queued;queued=null;send(next)}else queued=null}
  }
@@ -92,6 +92,8 @@ export async function sound(root,{alive}){
    toggle('Плавная громкость на Станции',cfg.enabled,v=>{cfg.enabled=v;changed()},'Заработает после обновления роутера и моста.'),
    h('div',{class:'form-grid'},h('div',{class:'field'},h('span',{class:'cap'},'Кривая'),seg('Кривая громкости',SCALES,cfg.scale,v=>{cfg.scale=v;changed();facts();wake()})),slider('Шаг «тише / громче»',cfg.nudge,1,20,1,v=>{cfg.nudge=v;changed()},v=>v+'%'),slider('Таймер выключения',cfg.sleep_s,5,600,5,v=>{cfg.sleep_s=v;changed();paintListen()},v=>v<60?v+' с':Math.floor(v/60)+' мин'+(v%60?' '+v%60+' с':''))),
    toggle('«Громкость 6» значит 60%',cfg.tens,v=>{cfg.tens=v;changed()},'Как у Алисы: число от 1 до 10 без слова «процентов» считается десятками.'),
+   slider('Потолок громкости',cfg.ceiling,10,100,1,v=>{cfg.ceiling=v;changed();facts()},v=>v+' из 100 · '+db(stationDB(v))),
+   h('p',{class:'hint'},'Голос и панель не поднимут громкость выше. Колонкой вручную — можно. Подъём всегда плавный, даже «сразу».'),
    h('h3',{},'Плавные переходы'),h('div',{class:'form-grid'},RAMPS.map(([k,n])=>ramp(cfg,k,n))),
    h('h3',{},'Пока Джарвис слушает и говорит'),
    toggle('Приглушать музыку',cfg.duck.enabled,v=>{cfg.duck.enabled=v;changed()}),

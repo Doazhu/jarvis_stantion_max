@@ -29,6 +29,7 @@ type Status struct {
 	Index    *int     `json:"index"`
 	Steps    int      `json:"steps"`
 	Percent  *int     `json:"percent"`
+	Ceiling  int      `json:"ceiling"`
 	Target   *int     `json:"target"`
 	DB       *float64 `json:"db"`
 	Register *int     `json:"register"`
@@ -122,7 +123,7 @@ func (c *Controller) Ducking() bool {
 
 func (c *Controller) Status(ctx context.Context) Status {
 	c.mu.Lock()
-	s := Status{OK: true, Set: c.present, Enabled: c.present && c.cfg.Enabled, Steps: Max, Target: c.target, Error: c.fault, Ramping: c.job != nil}
+	s := Status{OK: true, Set: c.present, Enabled: c.present && c.cfg.Enabled, Steps: Max, Ceiling: c.cfg.Ceiling, Target: c.target, Error: c.fault, Ramping: c.job != nil}
 	scale := c.cfg.Scale
 	c.mu.Unlock()
 	index, err := c.backend.Get(ctx)
@@ -220,6 +221,9 @@ func (c *Controller) walk(ctx context.Context, from int, steps []Step) error {
 			}
 			seen = time.Now()
 		}
+		if late := time.Since(start) - step.At; late > 0 && step.Index > last {
+			start = start.Add(late)
+		}
 		if err := c.backend.Set(ctx, step.Index); err != nil {
 			return err
 		}
@@ -294,13 +298,18 @@ func (c *Controller) move(ctx context.Context, pick func(int) int, length time.D
 	if err != nil {
 		return 0, err
 	}
-	base := Percent(c.meant(from), cfg.Scale)
+	home := c.meant(from)
+	base := Percent(home, cfg.Scale)
 	c.mu.Lock()
 	if c.job != nil && c.home == nil && c.target != nil {
 		base = *c.target
 	}
 	c.mu.Unlock()
 	percent := clamp(pick(base), 0, Max)
+	index := Index(percent, cfg.Scale)
+	if top := max(cfg.Ceiling, home); index > top {
+		index, percent = top, Percent(top, cfg.Scale)
+	}
 	c.halt()
 	if from, err = c.backend.Get(ctx); err != nil {
 		return 0, err
@@ -310,7 +319,7 @@ func (c *Controller) move(ctx context.Context, pick func(int) int, length time.D
 	}
 	c.release()
 	c.aim(percent)
-	steps := Plan(from, Index(percent, cfg.Scale), min(length, 1500*time.Millisecond), Tick)
+	steps := Plan(from, index, min(length, 1500*time.Millisecond), Tick)
 	if len(steps) == 0 {
 		c.note(nil)
 		return percent, nil
@@ -516,7 +525,11 @@ func (c *Controller) Voice(ctx context.Context, text string, stop func(context.C
 	case err != nil:
 		return "Не удалось изменить громкость.", true
 	}
-	return fmt.Sprintf("Громкость %d %s.", percent, word(percent)), true
+	line := fmt.Sprintf("Громкость %d %s.", percent, word(percent))
+	if cmd.Kind == Set && percent < cmd.Value {
+		line += " Выше не пускает потолок из панели."
+	}
+	return line, true
 }
 
 func plural(n int, one, few, many string) string {

@@ -22,6 +22,7 @@ type fake struct {
 	at    []time.Time
 	stuck bool
 	ready error
+	slow  time.Duration
 }
 
 func (f *fake) Ready(context.Context) error { return f.ready }
@@ -31,6 +32,7 @@ func (f *fake) Get(context.Context) (int, error) {
 	return f.index, nil
 }
 func (f *fake) Set(_ context.Context, i int) error {
+	time.Sleep(f.slow)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.sets, f.at = append(f.sets, i), append(f.at, time.Now())
@@ -54,7 +56,7 @@ func build(t *testing.T, index int, body string) (*Controller, *fake) {
 	return New(path, f), f
 }
 
-const on = `{"version":1,"enabled":true,"scale":"station","tens":true,"nudge":5,"ramp_ms":400,"start_ms":500,"pause_ms":300,"track_ms":250,"sleep_s":30,"duck":{"enabled":true,"percent":35,"down_ms":200,"up_ms":700}}`
+const on = `{"version":1,"enabled":true,"scale":"station","tens":true,"nudge":5,"ramp_ms":400,"start_ms":500,"pause_ms":300,"track_ms":250,"sleep_s":30,"ceiling":60,"duck":{"enabled":true,"percent":35,"down_ms":200,"up_ms":700}}`
 
 func TestScale(t *testing.T) {
 	if Register(50) != 161 || Register(100) != 207 || Register(0) != 0 {
@@ -111,13 +113,13 @@ func TestPlan(t *testing.T) {
 	if Plan(20, 20, time.Second, Tick) != nil {
 		t.Fatal("no work expected")
 	}
-	if s := Plan(20, 40, 0, Tick); len(s) != 1 || s[0] != (Step{Index: 40}) {
+	if s := Plan(40, 20, 0, Tick); len(s) != 1 || s[0] != (Step{Index: 20}) {
 		t.Fatal(s)
 	}
 	if s := Plan(50, 1, 30*time.Second, Tick); len(s) > 49 {
 		t.Fatal("too many writes", len(s))
 	}
-	if s := Plan(-9, 900, 0, 0); s[0].Index != 100 {
+	if s := Plan(-9, 900, 0, 0); s[len(s)-1].Index != 100 {
 		t.Fatal(s)
 	}
 }
@@ -242,6 +244,86 @@ func TestMove(t *testing.T) {
 	})
 }
 
+func TestCeiling(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, scale := range []string{Station, Even} {
+			c, f := build(t, 20, strings.Replace(on, `"scale":"station"`, `"scale":"`+scale+`"`, 1))
+			for _, move := range []func(){
+				func() { _, _ = c.To(t.Context(), 100, 0) },
+				func() { _, _ = c.By(t.Context(), 100) },
+				func() { _, _ = c.Voice(t.Context(), "громкость на максимум", nil) },
+			} {
+				move()
+				time.Sleep(2 * time.Second)
+				synctest.Wait()
+				if f.now() != 60 {
+					t.Fatal("ceiling", scale, f.now())
+				}
+			}
+			for _, v := range f.sets {
+				if v > 60 {
+					t.Fatal("above the ceiling", v)
+				}
+			}
+			if s := c.Status(t.Context()); s.Ceiling != 60 {
+				t.Fatal(s.Ceiling)
+			}
+		}
+		c, f := build(t, 80, on)
+		if got, err := c.By(t.Context(), 5); err != nil || got != 80 {
+			t.Fatal("a louder manual level is kept, not raised", got, err)
+		}
+		if text, _ := c.Voice(t.Context(), "громкость на максимум", nil); !strings.Contains(text, "потолок") {
+			t.Fatal(text)
+		}
+		_, _ = c.To(t.Context(), 70, 0)
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if f.now() != 70 {
+			t.Fatal("going down is always allowed", f.now())
+		}
+	})
+}
+
+func TestSlowWritesStaySmooth(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, f := build(t, 10, on)
+		f.slow = 90 * time.Millisecond
+		_, _ = c.To(t.Context(), 60, 0)
+		time.Sleep(5 * time.Second)
+		synctest.Wait()
+		if f.now() != 60 {
+			t.Fatal(f.now())
+		}
+		for i := 1; i < len(f.sets); i++ {
+			if gap := f.at[i].Sub(f.at[i-1]); gap < Tick {
+				t.Fatal("caught up with a burst", gap)
+			}
+		}
+	})
+}
+
+func TestRise(t *testing.T) {
+	for from := 0; from <= Max; from++ {
+		for to := from + 1; to <= Max; to++ {
+			last, at := from, time.Duration(0)
+			for _, s := range Plan(from, to, 0, Tick) {
+				if gap := StationDB(s.Index) - StationDB(max(last, 1)); gap > 3.3 {
+					t.Fatal("leap", from, to, last, s.Index, gap)
+				}
+				last, at = s.Index, s.At
+			}
+			total := StationDB(to) - StationDB(max(from, 1))
+			if last != to || at.Seconds() > 1.5 || total > 4 && total/at.Seconds() > Rise+3 {
+				t.Fatal("rise", from, to, last, at, total)
+			}
+		}
+	}
+	if p := Plan(100, 0, 0, Tick); len(p) != 1 || p[0].Index != 0 {
+		t.Fatal("down stays immediate", p)
+	}
+}
+
 func TestRapidShifts(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c, f := build(t, 40, on)
@@ -293,7 +375,7 @@ func TestFadeOutRestores(t *testing.T) {
 		if at < 29*time.Second || at > 30*time.Second || level != 1 || f.now() != 60 {
 			t.Fatal(at, level, f.now())
 		}
-		if len(f.sets) > 61 {
+		if len(f.sets) > 90 {
 			t.Fatal("writes", len(f.sets))
 		}
 	})
@@ -301,7 +383,7 @@ func TestFadeOutRestores(t *testing.T) {
 
 func TestCommandDuringFade(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c, f := build(t, 60, on)
+		c, f := build(t, 50, on)
 		_ = c.FadeOut(t.Context(), time.Minute, func(context.Context) error { t.Error("must not pause"); return nil })
 		time.Sleep(50 * time.Second)
 		if _, err := c.By(t.Context(), 5); err != nil {
@@ -309,14 +391,14 @@ func TestCommandDuringFade(t *testing.T) {
 		}
 		time.Sleep(2 * time.Minute)
 		synctest.Wait()
-		if f.now() != 65 {
+		if f.now() != 55 {
 			t.Fatal("shift counts from the level before the fade", f.now())
 		}
 		_ = c.FadeOut(t.Context(), time.Minute, func(context.Context) error { t.Error("must not pause"); return nil })
 		time.Sleep(50 * time.Second)
 		c.Stop()
 		synctest.Wait()
-		if f.now() != 65 {
+		if f.now() != 55 {
 			t.Fatal("stop returns the level", f.now())
 		}
 	})

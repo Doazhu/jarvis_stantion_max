@@ -5,7 +5,10 @@ import (
 	"time"
 )
 
-const Tick = 40 * time.Millisecond
+const (
+	Tick = 40 * time.Millisecond
+	Rise = 40.0
+)
 
 type Step struct {
 	At    time.Duration
@@ -20,11 +23,14 @@ func Plan(from, to int, length, tick time.Duration) []Step {
 	if tick <= 0 {
 		tick = Tick
 	}
+	low, high := StationDB(max(from, 1)), StationDB(max(to, 1))
+	if to > from {
+		length = max(length, time.Duration((high-low)/Rise*float64(time.Second)))
+	}
 	count := int(length / tick)
 	if count <= 1 {
 		return []Step{{Index: to}}
 	}
-	low, high := StationDB(max(from, 1)), StationDB(max(to, 1))
 	steps := make([]Step, 0, min(count, Max))
 	last := from
 	for i := 1; i <= count; i++ {
