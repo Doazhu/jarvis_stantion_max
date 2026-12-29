@@ -157,6 +157,12 @@ func project(k string, b []byte) (json.RawMessage, error) {
 			return nil, e
 		}
 		return json.Marshal(v.config)
+	case "studio", "addons", "audio":
+		v, e := addonDoc(k, b)
+		if e != nil {
+			return nil, e
+		}
+		return json.Marshal(v)
 	case "nodes":
 		v, e := parseNodes(b)
 		if e != nil {
@@ -269,6 +275,9 @@ func patch(k string, old, input []byte) ([]byte, error) {
 	var fields, m rawMap
 	if json.Unmarshal(input, &fields) != nil || fields == nil {
 		return nil, errData
+	}
+	if addonKey(k) {
+		return addonFull(k, input)
 	}
 	if k == "nodes" {
 		v, e := parseNodes(input)

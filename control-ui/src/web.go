@@ -45,7 +45,7 @@ type web struct {
 }
 
 var getOps = map[string]string{"/api/nodes": "nodes", "/api/display/config": "display", "/api/display/frame": "frame", "/api/metrics": "metrics", "/api/tools": "tools"}
-var assetKinds = map[string]string{".css": "text/css; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".svg": "image/svg+xml"}
+var assetKinds = map[string]string{".css": "text/css; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json; charset=utf-8"}
 
 func asset(path string) (string, string) {
 	if path == "/" {

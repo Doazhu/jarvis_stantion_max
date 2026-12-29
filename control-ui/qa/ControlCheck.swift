@@ -9,7 +9,7 @@ import WebKit
         let a=ControlAgent()
         agent=a
         a.next()
-        DispatchQueue.main.asyncAfter(deadline:.now()+232){print("timeout");exit(21)}
+        DispatchQueue.main.asyncAfter(deadline:.now()+340){print("timeout");exit(21)}
         app.run()
     }
 }
@@ -174,6 +174,19 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
         await until(()=>$('#lock').hidden&&$('#view .screen')&&!$('#view[aria-busy]'),'login')
         if(location.hash!=='#home'){click('#navigation [data-nav="home"]');await until(()=>$('.screen-home'),'home')}
         """#,["pass":secret])
+        if ProcessInfo.processInfo.environment["QA_ONLY"] == "twin" {
+            for key in ["home","lab"]{
+                try await js("await go(page);await wait(600)",["page":key])
+                try await check(key)
+                try await pagesShot(key)
+            }
+            web.navigationDelegate=nil;web=nil;next();return
+        }
+        if ProcessInfo.processInfo.environment["QA_ONLY"] == "studio" {
+            try await studio()
+            print(width,"logout skipped")
+            web.navigationDelegate=nil;web=nil;next();return
+        }
         for key in ["home","lab","servers","voice","modes","persona","routes","models","log"]{
             try await js("await go(page);await wait(350)",["page":key])
             try await check(key)
@@ -386,9 +399,130 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
                 """#,["page":key]))
             }
         }
+        try await studio()
         try await check("end")
         try await js("click('#logout');await until(()=>!$('#lock').hidden,'logout')")
         print(width,"logout ok")
         web.navigationDelegate=nil;web=nil;next()
+    }
+    func studio() async throws{
+        try await js("await go('studio');await wait(700)")
+        try await check("studio")
+        try await pagesShot("studio-face")
+        print(width,"camera",try await js(#"""
+        const c=$('.station-canvas'),at=(t,x,y,time)=>c.dispatchEvent(new PointerEvent(t,{pointerId:1,button:0,clientX:x,clientY:y,bubbles:true}))
+        const before=__frames,t0=performance.now();await wait(1000);const fps=(__frames-before)/(performance.now()-t0)*1000
+        for(const v of ['ring','iso','back','led','front']){click('.views [data-v="'+v+'"]');await wait(60)}
+        at('pointerdown',200,200);for(let i=1;i<=10;i++){at('pointermove',200+i*10,200-i*14);await wait(16)}at('pointerup',300,60)
+        await wait(400);press(c,'ArrowUp');press(c,'+');c.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));must($('.views [data-v="front"]').getAttribute('aria-pressed')==='true','reset-view')
+        const action=getComputedStyle(c).touchAction;if($('[data-act="hold"]')){click('[data-act="hold"]');must(getComputedStyle(c).touchAction==='none','hold');click('[data-act="hold"]')}
+        must(action==='pan-y','touch-action '+action)
+        __show(false);await wait(120);const h=__frames;await wait(900);must(__frames===h,'hidden-raf');__show(true);await wait(300);must(__frames>h,'resume-raf')
+        click('[data-act="play"]');await wait(1500);const p=__frames;await wait(600);must(__frames-p<4,'paused-raf '+(__frames-p));click('[data-act="play"]')
+        return 'fps='+fps.toFixed(0)+' touch='+action+' hidden_raf=0 paused_raf='+(__frames-p<4?0:1)
+        """#))
+        for view in ["ring","iso","back","led"]{
+            try await js("click('.views [data-v=\"'+v+'\"]');await wait(900)",["v":view])
+            try await shot("studio-"+view)
+        }
+        try await js(#"""
+        const c=$('.station-canvas'),at=(t,x,y)=>c.dispatchEvent(new PointerEvent(t,{pointerId:1,button:0,clientX:x,clientY:y,bubbles:true}))
+        click('.views [data-v="iso"]');await wait(500);at('pointerdown',200,300);for(let i=1;i<=12;i++){at('pointermove',200+i*4,300-i*9);await wait(16)}await wait(120);at('pointerup',248,192);await wait(700)
+        """#)
+        try await shot("studio-below")
+        try await js(#"""
+        click('.views [data-v="front"]');byText('.tabs .key','Галерея').click();await wait(200);click('[data-scene="weather/storm"]');await wait(1200)
+        """#)
+        try await check("studio-weather")
+        try await pagesShot("studio-weather")
+        try await js(#"""
+        byText('.tab-body .seg .key','Музыка').click();await wait(200);click('[data-scene="music/bars"]');click('[data-act="react"]');await wait(1500)
+        must($('.twin-info').textContent.includes('Полос')||$('.twin-info').textContent.length>20,'music-caption')
+        """#)
+        try await check("studio-music")
+        try await pagesShot("studio-music")
+        try await js("byText('.tab-body .seg .key','Джарвис').click();await wait(900)")
+        try await pagesShot("studio-jarvis")
+        try await js(#"""
+        byText('.tabs .key','Кольцо').click();await wait(200);click('[data-state="listening"]');await wait(1100)
+        """#)
+        try await check("studio-ring")
+        try await pagesShot("studio-ringtab")
+        print(width,"ring",try await js(#"""
+        const pick=$$('.tab-body select').find(s=>[...s.options].some(o=>o.value==='countdown_ring'));must(pick.options.length===11,'patterns')
+        const n=$('.tab-body .stepper input[type=number]');n.value='37';n.dispatchEvent(new Event('input',{bubbles:true}))
+        $$('.tab-body .stepper-k .key').find(b=>b.textContent==='+1').click();await wait(250)
+        const d=JSON.parse(localStorage.getItem('jc.studio.draft'));must(d.config.states.listening.ring.brightness===38,'step-one '+d.config.states.listening.ring.brightness)
+        return 'patterns=11 brightness=37+1=38'
+        """#))
+        print(width,"frames",try await js(#"""
+        byText('.tabs .key','Кадры').click();await wait(400)
+        const c=$('.editor-grid'),r=c.getBoundingClientRect(),q=r.width/25,at=(t,x,y)=>c.dispatchEvent(new PointerEvent(t,{pointerId:3,button:0,clientX:r.left+(x+.5)*q,clientY:r.top+(y+.5)*q,bubbles:true,cancelable:true}))
+        click('.tools [aria-label="Градиент"]');at('pointerdown',0,0);at('pointermove',12,8);at('pointermove',24,15);at('pointerup',24,15);await wait(100)
+        byText('.tab-body .key','Новый кадр').click();click('.tools [aria-label="Карандаш"]');byText('.swab-key span','50').parentElement.click()
+        at('pointerdown',3,3);at('pointermove',20,12);at('pointerup',20,12);await wait(250)
+        const d=JSON.parse(localStorage.getItem('jc.studio.draft')).config.frames;must(d.items.length===2,'two-frames')
+        const a=[...atob(d.items[0])].map(x=>x.charCodeAt(0)),b=[...atob(d.items[1])].map(x=>x.charCodeAt(0)),levels=new Set(a)
+        must(a[0]===0&&a[399]===100&&levels.size>30,'gradient '+levels.size);must(b[3*25+3]===50,'half')
+        const area=$('.tab-body textarea');area.closest('details').open=true;area.value='{"format":"jarvis-frames","version":1,"fps":5,"fade":0,"frames":[[[101]]]}';byText('.tab-body .key','Применить').click()
+        must($('.tab-body .error').textContent&&JSON.parse(localStorage.getItem('jc.studio.draft')).config.frames.items.length===2,'bad-import')
+        byText('.tab-body .key','Показать').click();const text=area.value;byText('.tab-body .key','Применить').click();await wait(250)
+        const again=JSON.parse(localStorage.getItem('jc.studio.draft')).config.frames;must(again.items.join()===d.items.join(),'roundtrip')
+        area.closest('details').open=false
+        return 'frames=2 levels='+levels.size+' roundtrip=1 bad_import=rejected'
+        """#))
+        try await check("studio-frames")
+        try await pagesShot("studio-frames")
+        print(width,"addon",try await js(#"""
+        byText('.tabs .key','Дополнения').click();await wait(300)
+        const area=$('.tab-body textarea');window.__expect=1
+        area.value='{"format":"jarvis-pack","version":1,"id":"qa","title":"Проверка","scenes":[{"id":"a","title":"А","group":"own","speed":50,"brightness":80,"layers":[{"type":"script","code":"alert(1)"}]}]}'
+        click('[data-act="pack-add"]');await until(()=>$('.tab-body .error').textContent.includes('type'),'bad-pack');const why=$('.tab-body .error').textContent
+        window.__expect=0
+        area.value='{"format":"jarvis-pack","version":1,"id":"qa","title":"Проверка","scenes":[{"id":"rings","title":"Круги","group":"own","speed":50,"brightness":80,"layers":[{"type":"ripple","x":12.5,"y":8,"r":12,"ms":2600,"count":3}]}]}'
+        await until(()=>!$('[aria-busy=true]'),'idle');click('[data-act="pack-add"]');await ok();await until(()=>$$('.pack-list li').length===5,'added')
+        byText('.tabs .key','Галерея').click();await wait(150);byText('.tab-body .seg .key','Дополнения').click();await wait(500);must($('[data-scene="qa/rings"]'),'own-card');click('[data-scene="qa/rings"]');await wait(600)
+        return 'rejected: '+why
+        """#))
+        try await shot("studio-own")
+        print(width,"save",try await js(#"""
+        byText('.tabs .key','Дополнения').click();await wait(200)
+        click('[data-act="save-studio"]');await ok();await until(()=>$('#toast').textContent.includes('Студия сохранена'),'saved');must(!localStorage.getItem('jc.studio.draft'),'draft-cleared');return 'ok'
+        """#))
+        try await check("studio-addons")
+        try await pagesShot("studio-addons")
+        try await js("await go('sound');await wait(800)")
+        try await check("sound")
+        try await pagesShot("sound")
+        print(width,"volume",try await js(#"""
+        const n=$('.vol input[type=number]'),r=$('.vol input[type=range]'),k=t=>$$('.vol .stepper-k .key').find(b=>b.textContent===t)
+        must(r.min==='0'&&r.max==='100'&&r.step==='1','range')
+        k('+1').click();must(n.value==='38','plus');k('−1').click();k('−1').click();must(n.value==='36','minus');k('+5').click();must(n.value==='41','five')
+        for(let v=0;v<=100;v++){r.value=v;r.dispatchEvent(new Event('input',{bubbles:true}));must(n.value===String(v),'step '+v)}
+        n.value='37';n.dispatchEvent(new Event('input',{bubbles:true}));await wait(900);must($('.vol-track i').style.width==='37%','ramp '+$('.vol-track i').style.width)
+        byText('.seg .key','Ровная').click();await wait(200);const even=$('.vol-fact').textContent
+        const s=$('.vol-side input');s.click();await ok();await until(()=>$('.vol-side').textContent.includes('Управляет Станцией'),'real');must(n.value==='42','takes-station '+n.value)
+        k('+1').click();await until(()=>$('.vol-side').textContent.includes('43 из 100'),'sent');$('.vol-side input').click();await wait(200)
+        return 'steps=101 '+even.replace(/\s+/g,' ')
+        """#))
+        try await shot("sound-even")
+        try await js(#"""
+        click('[data-act="save-audio"]');await ok();await until(()=>$('#toast').textContent.includes('громкость сохранена'),'audio-saved')
+        """#)
+        if width<600{
+            for key in ["studio","sound"]{
+                print(width,"touch",key,try await js(#"""
+                await go(page);await wait(200)
+                const small=[],changed=[]
+                for(const sheet of document.styleSheets)for(const rule of sheet.cssRules)if(rule.media&&rule.media.mediaText.includes('pointer')){changed.push([rule,rule.media.mediaText]);rule.media.mediaText='all'}
+                for(const t of page==='studio'?['Циферблат','Галерея','Кольцо','Кадры','Дополнения']:['']){
+                 if(t){byText('.tabs .key',t).click();await wait(200)}
+                 for(const e of $$('#shell button,#shell input:not([type=checkbox]),#shell select,#shell summary')){const r=e.getBoundingClientRect();if(e.offsetParent&&r.height&&r.height<43.5&&!e.closest('.sr-only'))small.push(t+':'+(e.textContent.trim()||e.getAttribute('aria-label')||e.tagName).slice(0,20)+'='+Math.round(r.height))}
+                }
+                for(const [rule,text] of changed)rule.media.mediaText=text
+                return small.length?'small '+small.slice(0,8).join(', '):'targets>=44'
+                """#,["page":key]))
+            }
+        }
     }
 }

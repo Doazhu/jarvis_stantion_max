@@ -1,0 +1,62 @@
+{"format":"jarvis-pack","version":1,"id":"weather","title":"Погода",
+"scenes":[
+ {"id":"clear","title":"Ясно","group":"weather","speed":50,"brightness":80,"ring":{"pattern":"gradient_spin","from":"#FFB23E","to":"#FF7A2F","speed":20,"tail":80,"brightness":60,"night_max":12,"reverse":false},"layers":[
+  {"type":"circle","x":6,"y":7.5,"r":3.2,"fill":true,"mod":{"wave":"sine","period_ms":5200,"min":82}},
+  {"type":"orbit","x":6,"y":7.5,"rx":5.4,"ry":5.4,"count":8,"ms":24000,"tail":0,"level":85},
+  {"type":"orbit","x":6,"y":7.5,"rx":6.4,"ry":6.4,"count":8,"ms":24000,"tail":0,"level":35},
+  {"type":"text","value":"temp","x":14,"y":5,"w":11,"align":"center"}]},
+ {"id":"partly","title":"Переменная облачность","group":"weather","speed":50,"brightness":80,"ring":{"pattern":"gradient_spin","from":"#FFC76B","to":"#8FB7D9","speed":18,"tail":80,"brightness":55,"night_max":12,"reverse":false},"layers":[
+  {"type":"circle","x":8.5,"y":4.5,"r":2.8,"fill":true,"mod":{"wave":"sine","period_ms":4600,"min":80}},
+  {"type":"orbit","x":8.5,"y":4.5,"rx":4.6,"ry":4.6,"count":8,"ms":26000,"tail":0,"level":60},
+  {"type":"sprite","rows":["....7##7.....","..7######7...",".7########77.","7###########7","9###########9",".5999999995.."],"x":0,"y":8,"sway_x":1.2,"sway_ms":9000,"level":78},
+  {"type":"text","value":"temp","x":14,"y":5,"w":11,"align":"center"}]},
+ {"id":"cloudy","title":"Пасмурно","group":"weather","speed":50,"brightness":70,"ring":{"pattern":"breathe","from":"#8FA3B5","to":"#FFFFFF","speed":20,"tail":60,"brightness":45,"night_max":12,"reverse":false},"layers":[
+  {"type":"sprite","rows":["..7##7...",".######7.","7########",".5999995."],"x":4,"y":2,"sway_x":2,"sway_ms":13000,"level":34},
+  {"type":"sprite","rows":["....7##7.....","..7######7...",".7########77.","7###########7","9###########9",".5999999995.."],"x":0,"y":5,"sway_x":1,"sway_ms":9000,"level":72},
+  {"type":"text","value":"temp","x":14,"y":5,"w":11,"align":"center"}]},
+ {"id":"rain","title":"Дождь","group":"weather","speed":50,"brightness":80,"ring":{"pattern":"comet","from":"#2F7DFF","to":"#0B2C66","speed":45,"tail":70,"brightness":60,"night_max":12,"reverse":false},"layers":[
+  {"type":"particles","level":22,"count":12,"vx":-1.5,"vy":15,"length":2,"wind":true,"seed":5},
+  {"type":"particles","count":9,"vx":-1.5,"vy":17,"length":2,"x":1,"y":7,"w":11,"h":9,"wind":true,"seed":2,"level":85},
+  {"type":"sprite","rows":["....7##7.....","..7######7...",".7########77.","7###########7","9###########9",".5999999995.."],"x":0,"y":1,"sway_x":0.6,"sway_ms":8000,"level":75},
+  {"type":"text","value":"temp","x":14,"y":5,"w":11,"align":"center"}]},
+ {"id":"downpour","title":"Ливень","group":"weather","speed":50,"brightness":85,"ring":{"pattern":"dual_orbit","from":"#1F6BFF","to":"#55C2FF","speed":70,"tail":55,"brightness":70,"night_max":12,"reverse":false},"layers":[
+  {"type":"particles","level":22,"count":30,"vx":-3,"vy":27,"length":3,"wind":true,"seed":9},
+  {"type":"particles","count":20,"vx":-3,"vy":30,"length":3,"x":0,"y":6,"w":13,"h":10,"wind":true,"seed":3},
+  {"type":"sprite","rows":["....7##7.....","..7######7...",".7########77.","7###########7","9###########9",".5999999995.."],"x":0,"y":0,"level":60,"mod":{"wave":"sine","period_ms":2600,"min":80}},
+  {"type":"text","value":"temp","x":14,"y":5,"w":11,"align":"center"}]},
+ {"id":"snow","title":"Снег","group":"weather","speed":50,"brightness":80,"ring":{"pattern":"breathe","from":"#DDEBFF","to":"#FFFFFF","speed":22,"tail":60,"brightness":50,"night_max":12,"reverse":false},"layers":[
+  {"type":"particles","level":22,"count":16,"vx":0,"vy":2.2,"sway_x":1.2,"sway_ms":4200,"wind":true,"seed":21},
+  {"type":"particles","count":11,"vx":0,"vy":3,"x":0,"y":6,"w":13,"h":10,"sway_x":1.1,"sway_ms":3000,"twinkle":true,"wind":true,"seed":7},
+  {"type":"sprite","rows":["....7##7.....","..7######7...",".7########77.","7###########7","9###########9",".5999999995.."],"x":0,"y":0,"sway_x":0.6,"sway_ms":10000,"level":70},
+  {"type":"text","value":"temp","x":14,"y":5,"w":11,"align":"center"}]},
+ {"id":"storm","title":"Гроза","group":"weather","speed":50,"brightness":90,"ring":{"pattern":"pulse_alert","from":"#C9D6FF","to":"#3A2A8C","speed":40,"tail":60,"brightness":75,"night_max":12,"reverse":false},"layers":[
+  {"type":"fill","from":30,"to":8,"dir":"down","mod":{"wave":"flash","period_ms":3400,"min":0}},
+  {"type":"particles","count":14,"vx":-3,"vy":25,"length":2,"x":0,"y":6,"w":13,"h":10,"wind":true,"seed":13,"level":45},
+  {"type":"sprite","rows":["..##","..#.",".##.","####","..#.",".#..","#..."],"x":5,"y":7,"mod":{"wave":"flash","period_ms":3400,"min":0}},
+  {"type":"sprite","rows":["....7##7.....","..7######7...",".7########77.","7###########7","9###########9",".5999999995.."],"x":0,"y":1,"level":62},
+  {"type":"text","value":"temp","x":14,"y":5,"w":11,"align":"center"}]},
+ {"id":"fog","title":"Туман","group":"weather","speed":50,"brightness":70,"ring":{"pattern":"breathe","from":"#A9B4BF","to":"#FFFFFF","speed":14,"tail":60,"brightness":35,"night_max":12,"reverse":false},"layers":[
+  {"type":"wave","y":2.5,"amp":0.7,"cycles":1,"ms":9000,"thick":1.6,"level":34},
+  {"type":"wave","y":5.6,"amp":0.9,"cycles":1.4,"ms":7000,"thick":1.8,"level":52},
+  {"type":"noise","scale":5,"vx":1.4,"vy":0,"cut":35,"x":0,"y":0,"w":25,"h":16,"seed":4,"level":26},
+  {"type":"wave","y":10.4,"amp":0.8,"cycles":1.1,"ms":11000,"thick":1.8,"level":44},
+  {"type":"wave","y":13.6,"amp":0.6,"cycles":1.6,"ms":8000,"thick":1.4,"level":30},
+  {"type":"text","value":"temp","x":14,"y":5,"w":11,"align":"center"}]},
+ {"id":"wind","title":"Ветер","group":"weather","speed":50,"brightness":80,"ring":{"pattern":"dual_orbit","from":"#7FD6C8","to":"#DFF7F2","speed":75,"tail":80,"brightness":55,"night_max":12,"reverse":false},"layers":[
+  {"type":"particles","count":5,"vx":11,"vy":0,"length":6,"x":0,"y":1,"w":13,"h":5,"wind":true,"seed":31},
+  {"type":"particles","count":5,"vx":8,"vy":0,"length":5,"x":0,"y":6,"w":13,"h":5,"wind":true,"seed":17,"level":60},
+  {"type":"particles","count":4,"vx":14,"vy":0,"length":6,"x":0,"y":11,"w":13,"h":5,"wind":true,"seed":11,"level":80},
+  {"type":"text","value":"temp","x":14,"y":2,"w":11,"align":"center","level":55},
+  {"type":"text","value":"wind","x":14,"y":9,"w":11,"align":"center"}]},
+ {"id":"frost","title":"Мороз","group":"weather","speed":50,"brightness":80,"ring":{"pattern":"solid","from":"#8FD3FF","to":"#FFFFFF","speed":50,"tail":60,"brightness":45,"night_max":12,"reverse":false},"layers":[
+  {"type":"sprite","rows":[".....#.....","..#..#..#..","...#.#.#...",".#..###..#.","..#.###.#..","###########","..#.###.#..",".#..###..#.","...#.#.#...","..#..#..#..",".....#....."],"x":1,"y":2,"mod":{"wave":"sine","period_ms":5200,"min":55}},
+  {"type":"particles","level":22,"count":9,"vx":0,"vy":1.4,"twinkle":true,"seed":8},
+  {"type":"text","value":"temp","x":14,"y":5,"w":11,"align":"center"}]},
+ {"id":"heat","title":"Жара","group":"weather","speed":50,"brightness":95,"ring":{"pattern":"gradient_spin","from":"#FF3B1F","to":"#FFB000","speed":55,"tail":80,"brightness":75,"night_max":12,"reverse":false},"layers":[
+  {"type":"circle","x":6,"y":5.5,"r":3.6,"fill":true,"mod":{"wave":"sine","period_ms":1800,"min":86}},
+  {"type":"orbit","x":6,"y":5.5,"rx":5.6,"ry":5.6,"count":8,"ms":9000,"tail":0,"level":75},
+  {"type":"wave","y":12.4,"amp":0.7,"cycles":2,"ms":1700,"thick":1,"x":0,"w":13,"level":55},
+  {"type":"wave","y":14.6,"amp":0.7,"cycles":2.4,"ms":1400,"thick":1,"x":0,"w":13,"level":35},
+  {"type":"text","value":"temp","x":14,"y":5,"w":11,"align":"center"}]}],
+"faces":[],
+"rings":[]}

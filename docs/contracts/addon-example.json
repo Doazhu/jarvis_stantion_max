@@ -1,0 +1,26 @@
+{
+  "format": "jarvis-pack",
+  "version": 1,
+  "id": "evening",
+  "title": "Вечер",
+  "scenes": [
+    {
+      "id": "aurora",
+      "title": "Сияние",
+      "group": "own",
+      "speed": 40,
+      "brightness": 60,
+      "layers": [
+        {"type": "noise", "scale": 6, "vx": 1.5, "vy": 0.4, "cut": 35, "level": 70},
+        {"type": "text", "value": "time", "font": "4x6", "x": 0, "y": 5, "w": 25, "align": "center", "level": 100}
+      ],
+      "ring": {"pattern": "gradient_spin", "from": "#38FFB0", "to": "#6A5CFF", "speed": 20, "tail": 80, "brightness": 35, "night_max": 6, "reverse": false}
+    }
+  ],
+  "faces": [
+    {"id": "calm", "title": "Спокойный", "clock": {"font": "large", "hours": 24, "colon": "breathe"}, "widgets": ["minute"], "rotate_s": 10}
+  ],
+  "rings": [
+    {"id": "candle", "title": "Свеча", "ring": {"pattern": "breathe", "from": "#FF9A3C", "to": "#FF5A1E", "speed": 25, "tail": 60, "brightness": 25, "night_max": 4, "reverse": false}}
+  ]
+}

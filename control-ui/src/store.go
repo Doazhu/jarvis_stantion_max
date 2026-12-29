@@ -30,11 +30,11 @@ type Store struct {
 func production(d, role string) *Store {
 	s := &Store{dir: d + "/backups", now: time.Now}
 	if role == "hub" {
-		s.files = map[string]string{"voice": piperDir + "/voice.json", "nodes": d + "/nodes.json"}
+		s.files = map[string]string{"voice": piperDir + "/voice.json", "nodes": d + "/nodes.json", "studio": d + "/studio.json", "addons": d + "/addons.json"}
 	} else {
 		p := jarDir + "/persona/"
 		s.files = map[string]string{"persona-core": p + "core_jarvis.md", "persona-primary": p + "primary_core.md", "persona-advanced": p + "advanced_core.md",
-			"language": p + "jarvis_state.json", "options": optDir + "/customizations.json", "display": optDir + "/customizations.json", "policy": jarDir + "/router.json", "rules": qbDir + "/config.test.json", "external": qbDir + "/config.test.json"}
+			"language": p + "jarvis_state.json", "options": optDir + "/customizations.json", "display": optDir + "/customizations.json", "policy": jarDir + "/router.json", "rules": qbDir + "/config.test.json", "external": qbDir + "/config.test.json", "audio": optDir + "/smooth-audio.json"}
 	}
 	s.apply = s.applyFile
 	s.validator = s.validateEdit
@@ -44,7 +44,7 @@ func production(d, role string) *Store {
 }
 func resourceName(k string) bool {
 	switch k {
-	case "voice", "nodes", "display", "options", "language", "policy", "rules", "external", "persona-core", "persona-primary", "persona-advanced":
+	case "voice", "nodes", "studio", "addons", "audio", "display", "options", "language", "policy", "rules", "external", "persona-core", "persona-primary", "persona-advanced":
 		return true
 	}
 	return false
@@ -244,12 +244,20 @@ func (s *Store) read(k string) (document, error) {
 	if k == "nodes" && isMissing(e) {
 		b, e = packed(defaultNodes()), nil
 	}
+	if addonKey(k) && isMissing(e) {
+		b, e = addonDefault(k), nil
+	}
 	if e != nil {
 		return document{}, e
 	}
 	p, e := project(k, b)
 	if k == "nodes" && e != nil {
 		return document{b, packed(defaultNodes()), outcome(e).Error}, nil
+	}
+	if addonKey(k) && e != nil {
+		if p, x := project(k, addonDefault(k)); x == nil {
+			return document{b, p, outcome(e).Error + ". Показаны значения по умолчанию"}, nil
+		}
 	}
 	return document{Full: b, Public: p}, e
 }
@@ -352,7 +360,7 @@ func (s *Store) commit(k string, expected string, input json.RawMessage, why str
 			return empty, e
 		}
 	}
-	if bytes.Equal(old.Full, full) || (k != "display" && k != "nodes" && why != "reset" && why != "restore" && bytes.Equal(old.Public, candidate)) {
+	if bytes.Equal(old.Full, full) || (k != "display" && k != "nodes" && !addonKey(k) && why != "reset" && why != "restore" && bytes.Equal(old.Public, candidate)) {
 		if e = s.turnGuest(turn); e != nil {
 			return empty, e
 		}

@@ -86,3 +86,5 @@ var conditions = map[string]string{
 }
 
 func KnownCondition(s string) bool { return conditions[s] != "" }
+
+func Printable(s string) bool { return printable(s) }

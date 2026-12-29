@@ -304,6 +304,8 @@ func (n *Node) handle(q Request) Reply {
 				return n.liveFrame()
 			case "preview-state":
 				return n.previewState(q.Data)
+			case "pack-check":
+				return packCheck(q.Data)
 			case "tools":
 				return n.remoteTools()
 			case "catalog":
@@ -354,14 +356,18 @@ func (n *Node) handle(q Request) Reply {
 			return n.forget(q)
 		case "mode":
 			return n.mode(q)
+		case "volume":
+			return routerVolume(http.MethodGet, nil)
+		case "volume-set":
+			return setVolume(q.Data)
 		}
 		return outcome(errLimits)
 	})
 }
-func onHub(k string) bool { return k == "voice" || k == "nodes" }
+func onHub(k string) bool { return k == "voice" || k == "nodes" || k == "studio" || k == "addons" }
 func mutating(op string) bool {
 	switch op {
-	case "board", "nodes", "metrics", "tools", "sample", "display", "frame", "preview-state", "read", "catalog", "diff", "dry", "events", "budget":
+	case "board", "nodes", "metrics", "tools", "sample", "display", "frame", "preview-state", "read", "catalog", "diff", "dry", "events", "budget", "volume", "pack-check":
 		return false
 	}
 	return true
@@ -378,7 +384,11 @@ func allowed(q Request) bool {
 		return (q.Item == "1h" || q.Item == "24h") && len(q.Data) == 0
 	case "sample":
 		return q.Item == "" && len(q.Data) <= 512
-	case "board", "nodes", "tools", "display", "frame", "catalog", "snap", "events", "budget", "reload", "piper-restart", "router-restart", "forget":
+	case "volume-set":
+		return q.Item == "" && len(q.Data) > 0 && len(q.Data) <= volumeInput
+	case "pack-check":
+		return q.Item == "" && len(q.Data) > 0
+	case "volume", "board", "nodes", "tools", "display", "frame", "catalog", "snap", "events", "budget", "reload", "piper-restart", "router-restart", "forget":
 		return q.Item == "" && len(q.Data) == 0
 	case "read", "save", "restore", "diff":
 		return resourceName(q.Item)

@@ -1,0 +1,21 @@
+{"format":"jarvis-pack","version":1,"id":"faces","title":"Циферблаты и кольца",
+"scenes":[],
+"faces":[
+ {"id":"classic","title":"Классика 4×6","clock":{"font":"4x6","hours":24,"colon":"breathe"},"widgets":["date","weekday","temp","minute"],"rotate_s":6},
+ {"id":"big","title":"Крупный","clock":{"font":"large","hours":24,"colon":"blink"},"widgets":["date","weekday","temp"],"rotate_s":6},
+ {"id":"compact","title":"Компактный","clock":{"font":"compact","hours":24,"colon":"blink"},"widgets":["weekday","date","temp","seconds","status"],"rotate_s":6},
+ {"id":"strict","title":"Строгий 3×5","clock":{"font":"3x5","hours":24,"colon":"steady"},"widgets":["date","temp","minute"],"rotate_s":6},
+ {"id":"player","title":"С плеером","clock":{"font":"3x5","hours":24,"colon":"breathe"},"widgets":["track","minute"],"rotate_s":6},
+ {"id":"desk","title":"Рабочий стол","clock":{"font":"4x6","hours":24,"colon":"breathe"},"widgets":["status","timer","temp","date"],"rotate_s":4}],
+"rings":[
+ {"id":"ice","title":"Лёд","ring":{"pattern":"dual_orbit","from":"#66CCFF","to":"#FFFFFF","speed":45,"tail":70,"brightness":70,"night_max":12,"reverse":false}},
+ {"id":"ember","title":"Угли","ring":{"pattern":"gradient_spin","from":"#FF4A1C","to":"#FFB23E","speed":30,"tail":85,"brightness":65,"night_max":12,"reverse":false}},
+ {"id":"comet","title":"Комета","ring":{"pattern":"comet","from":"#FFFFFF","to":"#2F7DFF","speed":60,"tail":70,"brightness":75,"night_max":12,"reverse":false}},
+ {"id":"rainbow","title":"Мягкая радуга","ring":{"pattern":"rainbow_soft","from":"#FFFFFF","to":"#FFFFFF","speed":25,"tail":60,"brightness":55,"night_max":12,"reverse":false}},
+ {"id":"forest","title":"Лес","ring":{"pattern":"breathe","from":"#2FBF71","to":"#0E4D2C","speed":25,"tail":60,"brightness":50,"night_max":12,"reverse":false}},
+ {"id":"stereo","title":"Стерео","ring":{"pattern":"stereo_balance","from":"#35B8FF","to":"#FF5BB0","speed":50,"tail":60,"brightness":75,"night_max":12,"reverse":false}},
+ {"id":"level","title":"Уровень","ring":{"pattern":"vu_arc","from":"#2BD46A","to":"#FF4B2B","speed":50,"tail":60,"brightness":75,"night_max":12,"reverse":false}},
+ {"id":"countdown","title":"Отсчёт","ring":{"pattern":"countdown_ring","from":"#FFB347","to":"#3A2408","speed":50,"tail":60,"brightness":70,"night_max":12,"reverse":false}},
+ {"id":"alarm","title":"Тревога","ring":{"pattern":"pulse_alert","from":"#FF3B30","to":"#3A0A07","speed":60,"tail":60,"brightness":85,"night_max":12,"reverse":false}},
+ {"id":"white","title":"Ровный белый","ring":{"pattern":"solid","from":"#FFF1DC","to":"#FFFFFF","speed":50,"tail":60,"brightness":40,"night_max":12,"reverse":false}},
+ {"id":"dark","title":"Выключено","ring":{"pattern":"off","from":"#000000","to":"#000000","speed":50,"tail":60,"brightness":0,"night_max":0,"reverse":false}}]}
