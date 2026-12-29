@@ -1,4 +1,4 @@
-import {app,h,s,clear,patch,panel,readout,line,led,tag,key,plain,seg,toggle,select,input,slider,meter,note,empty,copy,num,unit,text,span,clock,stamp,fin,nextId,saveBar,effect,NA} from '/kit.js'
+import {app,h,s,clear,patch,panel,readout,line,led,tag,key,plain,seg,toggle,select,input,slider,meter,note,empty,copy,num,unit,text,span,clock,stamp,fin,nextId,saveBar,effect,NA,TIME,timeField} from '/kit.js'
 import {speech} from '/system.js'
 import {modeKeys} from '/home.js'
 import {chart} from '/charts.js'
@@ -157,7 +157,7 @@ export async function modes(root){
   panel('Пресеты',{aside:plain('Настроить экран',()=>app.go('lab'))},head,note('Гости и ночной стиль сменяют друг друга. Экономия независимо переводит обычные разговоры в Яндекс. Явный запрос «подумай» остаётся в DeepSeek.')),
   h('div',{class:'flags'},
    flag('night','Ночной режим','Только стиль речи по часам Станции. Звук, подсветка и музыка не меняются.',
-    form(input('Начало',n.start,v=>{n.start=v;touch()},{type:'time'}),input('Конец',n.end,v=>{n.end=v;touch()},{type:'time'}))),
+    form(timeField('Начало',n.start,v=>{n.start=v;touch()}),timeField('Конец',n.end,v=>{n.end=v;touch()}))),
    flag('guest','Гостевой режим','Нейтральная речь без мата и зеркальных ответов.'),
    flag('speech','Стиль ответа','Дополнительная инструкция для языковых моделей.',
     select('Длина ответа',o.speech.style,{brief:'Коротко',detailed:'Подробнее'},v=>{o.speech.style=v;touch()})),
@@ -165,10 +165,11 @@ export async function modes(root){
    flag('pronunciation','Произношение','До 32 замен для голосовых ответов. Системный словарь моста сохраняется.',words,addWord),
    flag('macros','Голосовые макросы','Только точные фразы из разрешённого списка, без обращения к моделям. До 4.',macros,addMacro)),
   h('div',{class:'sticky-save'},saveBar('options',()=>{
+   if(!TIME.test(n.start)||!TIME.test(n.end))throw Error('Время ночного режима: ЧЧ:ММ, от 00:00 до 23:59.')
    const data=copy(o)
    for(const w of data.pronunciation.words){w.from=w.from.trim();w.to=w.to.trim()}
    return {data,doc}
-  },next=>doc=next,'Настройки проверяются целиком. Перед записью создаётся снимок.')))
+  },next=>doc=next,'Настройки проверяются целиком. Прошлая версия сохраняется.')))
  return {refresh(){patch(head,modeKeys())}}
 }
 
@@ -210,7 +211,7 @@ export async function persona(root,{alive}){
  }
  async function forget(){
   if(app.dirty('language'))throw Error('Сначала сохраните или отмените изменения лексики')
-  if(!await app.confirm({title:'Очистить повторы?',message:'Забудутся недавние начала фраз и шутки. Диалоги панель не хранит. Перед очисткой создаётся снимок.',ok:'Очистить',risk:true}))return
+  if(!await app.confirm({title:'Очистить повторы?',message:'Забудутся недавние начала фраз и шутки. Диалоги панель не хранит. Прошлая версия сохраняется.',ok:'Очистить',risk:true}))return
   const d=await app.read('language')
   await app.write('forget',{rev:d.rev})
   app.toast('Память повторов очищена');await app.reload()
@@ -242,6 +243,9 @@ export async function persona(root,{alive}){
  return {refresh(){paintMemory()}}
 }
 
+const SERVERS={tts:'озвучка'}
+const action=v=>{const m=String(v||'').match(/^restart_(.+)$/);return m?'перезапуск '+(m[1]==='tts'?'озвучки':'«'+m[1]+'»'):text(v)}
+
 export async function routes(root,{alive}){
  let doc=await app.read('rules')
  const rules=copy(doc.value)
@@ -263,8 +267,10 @@ export async function routes(root,{alive}){
  const sandbox=h('form',{class:'sandbox',onsubmit:ev=>{ev.preventDefault();app.act(dry,submit)}},h('label',{for:phrase.id,class:'sr-only'},'Тестовая фраза'),phrase,submit)
  const list=h('ol',{class:'rules',start:'0'},rules.rules.map((x,i)=>{
   const editable=EDITABLE.includes(i)&&!!x.regex
+  const marks=()=>[FIRST.includes(i)?tag('первым'):null,x.disabled?tag('выкл.','warn'):x.priority?tag('приоритет'):null,h('span',{class:'dim kind'},x.regex?'regex':'словарь')]
   return h('li',{},h('details',{},
-   h('summary',{},h('span',{class:'idx'},String(i).padStart(2,'0')),h('code',{},x.name),FIRST.includes(i)?tag('первым'):null,x.disabled?tag('выкл.','warn'):x.priority?tag('приоритет'):null,h('span',{class:'dim kind'},x.regex?'regex':'словарь'),h('span',{class:'route'},x.route)),
+   h('summary',{},h('span',{class:'idx'},String(i).padStart(2,'0')),h('code',{},x.name),marks(),h('span',{class:'route'},x.route)),
+   h('p',{class:'rule-marks'},marks()),
    x.regex?h('textarea',{class:'code',spellcheck:'false','aria-label':'Условие правила '+i,readonly:editable?null:true,value:x.regex,'data-rule':i,oninput:ev=>{x.regex=ev.target.value;app.mark('rules')}})
     :h('pre',{},(x.contains_any||[]).join(' · ')),
    h('p',{class:'hint'},editable?'Регулярное выражение Go. Перед записью проверяются обязательные маршруты и валидатор моста.':'Защищённое правило: только просмотр.')))
@@ -278,17 +284,17 @@ export async function routes(root,{alive}){
   patch(tools,
    t.error?h('p',{class:'banner warn'},t.error):null,
    h('div',{class:'tool-grid'},
-    module('Home Assistant',ha.enabled,ha.ok?'ok':fin(ha.latency_ms)?'bad':'warn',ha.enabled?[line('Доступ',ha.ok?'отвечает':fin(ha.latency_ms)?'не отвечает':NA,ha.ok||!fin(ha.latency_ms)?'':'bad'),line('Сущностей',fin(ha.entities)?ha.entities+' из '+(ha.limit??24):NA),line('Задержка',unit(ha.latency_ms,'мс',0))]:note('Команды домом идут без модели, не больше 24 сущностей.')),
+    module('Home Assistant',ha.enabled,ha.ok?'ok':fin(ha.latency_ms)?'bad':'warn',ha.enabled?[line('Доступ',ha.ok?'отвечает':fin(ha.latency_ms)?'не отвечает':NA,ha.ok||!fin(ha.latency_ms)?'':'bad'),line('Устройств',fin(ha.entities)?ha.entities+' из '+(ha.limit??24):NA),line('Задержка',unit(ha.latency_ms,'мс',0))]:note('Команды домом идут без модели, не больше 24 устройств.')),
     module('Заметки',n.enabled,'ok',n.enabled?[line('Заметок',whole(n.notes)),line('Покупок',whole(n.shopping)),line('Напоминаний',whole(n.reminders)),note('Напоминания сами не звучат: они только попадают в брифинг.')]:null),
     module('Веб-страницы',t.web?.enabled),
-    module('Перезапуск служб',sv.enabled,'ok',sv.enabled?line('Разрешено',(sv.restart||[]).join(', ')||NA):null),
+    module('Перезапуск служб',sv.enabled,'ok',sv.enabled?line('Разрешено',(sv.restart||[]).map(x=>SERVERS[x]||x).join(', ')||NA):null),
     module('Звуки',t.sounds?.enabled),
     module('Брифинг',t.briefing?.enabled),
     module('MCP',mcp.enabled,'ok',(mcp.servers||[]).length?h('ul',{class:'plain'},mcp.servers.map(x=>h('li',{},typeof x==='string'?x:[x.name,x.ok?'отвечает':x.ok===false?(fin(x.latency_ms)?'не отвечает':'ещё не проверялся'):null,fin(x.tools)?x.tools+' инстр.':null].filter(Boolean).join(' · ')))):note('Серверов нет.'))),
    h('section',{class:'pin'+(pin.pending?' pending':'')},
     h('div',{},h('h3',{},'Голосовой код'),h('p',{class:'hint'},pin.mode==='spoken'?'Код называет колонка. Это защита от случайности, а не от людей в комнате.':'Код из трёх цифр виден только здесь и только пока действует.'),
      locked?h('p',{class:'banner warn'},'Блокировка до '+clock(pin.locked_until)):null,
-     pin.pending?line('Действие',text(pin.action)):line('Ожидающих действий','нет'),
+     pin.pending?line('Действие',action(pin.action)):line('Ожидающих действий','нет'),
      pin.pending&&fin(pin.expires_at)?line('Действует до',clock(pin.expires_at)):null),
     pin.pending&&pin.mode==='panel'&&pin.code?h('output',{class:'pin-code','aria-label':'Код '+pin.code.split('').join(' ')},pin.code):null))
  }
@@ -298,16 +304,16 @@ export async function routes(root,{alive}){
  }
  const revision=h('code',{},text(app.board.station?.bridge?.routing_revision))
  root.append(
-  h('div',{class:'two'},
-   panel('Проверка без выполнения',{},sandbox,
+  h('div',{class:'routes-grid'},
+   panel('Проверка без выполнения',{cls:'r-check'},sandbox,
     h('div',{class:'keys wrap'},['Который сейчас час','Дневной плейлист','Подумай, почему','Кто такой диджей'].map(x=>plain(x,()=>{phrase.value=x;app.act(dry)},{kind:'chip'}))),
     result,note('Тест не запускает музыку, не отправляет команды и не обращается к моделям.')),
-   panel('Локальные инструменты и MCP',{},tools)),
-  panel('Правила · '+rules.rules.length,{},
+   panel('Локальные инструменты и MCP',{cls:'r-tools'},tools),
+   panel('Правила · '+rules.rules.length,{cls:'r-rules'},
    note('Сначала проверяются правила 0, 1, 3 и 4 с системными инструкциями, затем остальные по порядку. Классификатор выключен.'),
    list,
    saveBar('rules',()=>({data:rules,doc}),n=>doc=n,'Мост перечитает правила после проверки.'),
-   h('details',{class:'more'},h('summary',{},'Подробности'),h('p',{class:'hint'},'Версия правил в мосте: ',revision))))
+   h('details',{class:'more'},h('summary',{},'Подробности'),h('p',{class:'hint'},'Версия правил в мосте: ',revision)))))
  patch(tools,note('Читаю состояние…'))
  return {
   mounted(){loadTools().catch(()=>{})},

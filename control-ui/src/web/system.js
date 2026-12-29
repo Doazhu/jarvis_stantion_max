@@ -12,7 +12,7 @@ const FILTERS={
 let filter='all'
 
 const WORDS={night:'Ночной режим',guest:'Гостевой режим',speech:'Стиль ответа',greeting:'Приветствие',pronunciation:'Произношение',macros:'Голосовые макросы',preview:'Образец вида',display:'Экран',ring:'Кольцо',brightness:'яркость',schedule:'расписание',states:'состояния',clock:'часы',weather:'погода',audio_level:'уровень звука',ticker:'бегущая строка',custom_bitmap:'свой кадр',
- start:'начало',end:'конец',style:'вид',day_pct:'днём, %',night_max_pct:'ночной потолок, %',auto_scene:'сцена по состоянию',scene:'постоянная сцена',output_mode:'режим вывода',off_at_night:'гасить ночью',profanity:'мат',profanity_sticky_turns:'сколько реплик держать тон',route_profanity_to_think:'сразу в DeepSeek',profanity_fallback_to_think:'повтор в DeepSeek',primary_timeout_s:'таймаут GigaChat, с',voice_budget_ms:'общий бюджет, мс',think_reasoning_effort:'глубина рассуждения',max_chars:'предел знаков',timeout_ms:'запрос к Piper, мс',buffered_reply_ms:'общий бюджет, мс',replace_yandex_tts:'ответы Алисы своим голосом',length_scale:'длительность речи',noise_scale:'живость',noise_w:'разброс длительности',model:'модель',items:'список',words:'список',brightness_pct:'яркость, %',brightness_preview_pct:'ночная яркость, %',volume_preview_pct:'ночная громкость, %',color:'цвет',ring_color:'цвет кольца',clock_color:'цвет часов',pattern:'рисунок',speed:'скорость',frames:'кадры',palette:'палитра',text:'текст',fields:'поля',bars:'столбики',blink:'мигание',show_date:'дата',font:'шрифт',fps:'кадров в секунду',speed_px_s:'скорость строки',rules:'правила',eco:'экономия'}
+ start:'начало',end:'конец',style:'вид',day_pct:'днём, %',night_max_pct:'ночной потолок, %',auto_scene:'сцена по состоянию',scene:'постоянная сцена',output_mode:'что показывать',off_at_night:'гасить ночью',profanity:'мат',profanity_sticky_turns:'сколько реплик держать тон',route_profanity_to_think:'сразу в DeepSeek',profanity_fallback_to_think:'повтор в DeepSeek',primary_timeout_s:'таймаут GigaChat, с',voice_budget_ms:'общий бюджет, мс',think_reasoning_effort:'глубина рассуждения',max_chars:'предел знаков',timeout_ms:'запрос к Piper, мс',buffered_reply_ms:'общий бюджет, мс',replace_yandex_tts:'ответы Алисы своим голосом',length_scale:'длительность речи',noise_scale:'живость',noise_w:'разброс длительности',model:'модель',items:'список',words:'список',brightness_pct:'яркость, %',brightness_preview_pct:'ночная яркость, %',volume_preview_pct:'ночная громкость, %',color:'цвет',ring_color:'цвет кольца',clock_color:'цвет часов',pattern:'рисунок',speed:'скорость',frames:'кадры',palette:'палитра',text:'текст',fields:'поля',bars:'столбики',blink:'мигание',show_date:'дата',font:'шрифт',fps:'кадров в секунду',speed_px_s:'скорость строки',rules:'правила',eco:'экономия'}
 const spoken=v=>v===true?'включено':v===false?'выключено':v===undefined?'не задано':Array.isArray(v)||v&&typeof v==='object'?null:String(v).length>40?String(v).slice(0,40)+'…':v===''?'пусто':String(v)
 function changes(a,b,path=[],out=[]){
  if(JSON.stringify(a)===JSON.stringify(b))return out
@@ -39,17 +39,19 @@ export function compare(before,after){
  const x=parse(before),y=parse(after),found=x&&y&&typeof x==='object'&&typeof y==='object'?changes(x,y):[]
  return h('div',{},
   found.length?h('ul',{class:'change-list'},found.slice(0,12).map(t=>h('li',{},t)),found.length>12?h('li',{},'И ещё изменений: '+(found.length-12)):null):null,
-  h('div',{class:'compare'},side('Было',a,same[0],'gone'),side('Станет',b,same[1],'added')))
+  h('details',{class:'more',open:!found.length},h('summary',{},'Подробности: JSON'),h('div',{class:'compare'},side('Было',a,same[0],'gone'),side('Станет',b,same[1],'added'))))
 }
 
 const END={complete:'до конца',cancelled:'отменено',cut:'оборвано',fallback:'запасным голосом'}
+const lead=(v,part)=>fin(v)?'звук начался '+(v<0?'за '+num(-v,0)+' мс до '+part+' части':'через '+num(v,0)+' мс после '+part+' части'):null
 export const speech=r=>[
  END[r.end]?'фраза: '+(r.end==='cancelled'&&fin(r.played_ms)&&r.played_ms<1000?END.cut:END[r.end]):null,
  fin(r.first_audio_ms)?'первый звук '+num(r.first_audio_ms,0)+' мс':null,
  fin(r.underruns)?'задержек подачи: '+num(r.underruns,0):null,
  fin(r.played_ms)?'сыграно '+num(r.played_ms,0)+' мс':null,
  typeof r.interruption_spotted==='boolean'?'перебивание: '+(r.interruption_spotted?'да':'нет'):null,
- fin(r.player_start_after_last_chunk)?'старт плеера после последней части: '+num(r.player_start_after_last_chunk,0):null
+ lead(r.player_start_after_first_chunk,'первой'),
+ lead(r.player_start_after_last_chunk,'последней')
 ]
 
 function journalRow(r){
@@ -78,14 +80,14 @@ export async function log(root,{alive}){
  async function restore(entry){
   const x=await app.run('diff',{item:entry.item,data:entry.id})
   const extra=entry.item==='language'?' Вернётся и скрытая память повторов.':''
-  if(!await app.confirm({title:'Вернуть «'+(NAMES[entry.item]||entry.item)+'» от '+stamp(entry.at)+'?',message:effect(entry.item)+extra+' Перед откатом создаётся новый снимок.',ok:'Вернуть снимок',risk:true,detail:compare(x.before,x.after)}))return
+  if(!await app.confirm({title:'Вернуть «'+(NAMES[entry.item]||entry.item)+'» от '+stamp(entry.at)+'?',message:effect(entry.item)+extra+' Перед откатом сохраняется текущая версия.',ok:'Вернуть версию',risk:true,detail:compare(x.before,x.after)}))return
   await app.write('restore',{item:entry.item,data:entry.id,rev:x.rev})
-  app.toast('Снимок возвращён');await reloadCatalog()
+  app.toast('Версия возвращена');await reloadCatalog()
  }
  function paintCatalog(){
   patch(list,catalog?.length?h('ul',{class:'snap-list full'},[...catalog].sort((a,b)=>b.at-a.at).map(x=>h('li',{},
    h('b',{},NAMES[x.item]||x.item),h('span',{},stamp(x.at)),h('span',{class:'dim'},WHY[x.why]||x.why),h('code',{title:x.hash},String(x.hash).slice(0,8)),
-   key('Сравнить и вернуть',()=>restore(x),{act:'restore'})))):empty('Снимков ещё нет.'))
+   key('Сравнить и вернуть',()=>restore(x),{act:'restore'})))):empty('Сохранённых версий пока нет.'))
  }
  async function reloadCatalog(){catalog=await app.run('catalog');if(alive())paintCatalog()}
  const maintain=(op,title,message,ok,done,risk=true)=>async()=>{
@@ -98,7 +100,7 @@ export async function log(root,{alive}){
   panel('Журнал',{aside:count,cls:'journal-panel'},filters,rows,
    note('Только метаданные последних 96 событий. Синтез и обращение к модели идут отдельными строками. Текста диалогов и авторизации здесь нет.')),
   h('div',{class:'two'},
-   panel('Снимки и откат',{aside:key('Создать снимок',maintain('snap','Создать снимок?','Сохраняются только управляемые файлы панели на своих устройствах. После седьмого снимка заменяется старейший в группе.','Создать','Снимок сохранён',false),{kind:'primary',act:'snap'})},list),
+   panel('Прошлые версии',{aside:key('Сохранить версию',maintain('snap','Сохранить версию?','Копируются только управляемые файлы панели на своих устройствах. После седьмой версии заменяется самая старая в группе.','Сохранить','Версия сохранена',false),{kind:'primary',act:'snap'})},list),
    panel('Обслуживание',{},
     h('div',{class:'maintain'},
      h('div',{},h('h3',{},'Правила маршрутов'),h('p',{class:'hint'},'Мост перечитает настройки после проверки. Устройства не перезагружаются.'),key('Перечитать правила',maintain('reload','Перечитать профиль?','Мост перечитает настройки после проверки. Перезагрузки устройств не будет.','Перечитать','Профиль перечитан',false),{act:'reload'})),

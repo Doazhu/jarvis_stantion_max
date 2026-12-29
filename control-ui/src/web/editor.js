@@ -7,7 +7,7 @@ const LEVEL_NAMES=['выкл.','33%','66%','100%']
 const HEX=/^#[0-9A-Fa-f]{6}$/
 const bright=c=>Math.max(parseInt(c.slice(1,3),16),parseInt(c.slice(3,5),16),parseInt(c.slice(5,7),16))
 const percent=c=>Math.round(bright(c)/2.55)
-const tint=(c,off)=>bright(c)<8?off:`rgba(237,245,255,${(bright(c)/255).toFixed(3)})`
+const tint=(c,off)=>bright(c)<8?off:`rgba(237,245,255,${(.15+.85*bright(c)/255).toFixed(3)})`
 const nearest=(list,y)=>list.reduce((best,c,i)=>Math.abs(bright(c)-y)<Math.abs(bright(list[best])-y)?i:best,0)
 let past=[],future=[],tool='pencil',mirror=false,level=3,frameAt=0,cx=12,cy=7
 

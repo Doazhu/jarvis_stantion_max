@@ -129,6 +129,14 @@ export function input(label,value,onchange,o={}){
  el.addEventListener(o.live===false?'change':'input',()=>onchange(o.type==='number'?el.valueAsNumber:el.value,el))
  return h('div',{class:'field'},h('label',{for:id},label),el,o.hint?h('p',{class:'hint'},o.hint):null)
 }
+export const TIME=/^([01]\d|2[0-3]):[0-5]\d$/
+export function timeField(label,value,onchange){
+ const id=nextId()
+ const el=h('input',{id,type:'text',value,inputmode:'numeric',maxlength:'5',placeholder:'ЧЧ:ММ',pattern:'([01][0-9]|2[0-3]):[0-5][0-9]',title:'24 часа, ЧЧ:ММ',autocomplete:'off',required:true,'data-time':true})
+ el.addEventListener('input',()=>{if(/^\d{4}$/.test(el.value))el.value=el.value.slice(0,2)+':'+el.value.slice(2);onchange(el.value)})
+ el.addEventListener('change',()=>{const m=el.value.match(/^(\d{1,2})[:.]?(\d{2})$/);if(m){el.value=m[1].padStart(2,'0')+':'+m[2];onchange(el.value)}})
+ return h('div',{class:'field'},h('label',{for:id},label),el)
+}
 export function slider(label,value,min,max,step,onchange,format=v=>String(v)){
  const id=nextId()
  const out=h('output',{for:id},format(value))
@@ -172,7 +180,7 @@ export function player(target){
 }
 
 export const STATES={idle:'Покой',listening:'Слушает',thinking:'Думает',speaking:'Говорит',fallback:'Откат',mute:'Без звука',error:'Ошибка',night:'Ночь',guest:'Гости'}
-export const SCENES={clock:'Часы',weather:'Погода',jarvis_state:'Состояние Джарвиса',audio_level:'Уровень звука',ticker:'Бегущая строка',custom_bitmap:'Свой кадр',off:'Выключено'}
+export const SCENES={clock:'Часы',weather:'Погода',jarvis_state:'Значок состояния',audio_level:'Уровень звука',ticker:'Бегущая строка',custom_bitmap:'Свой кадр',off:'Выключено'}
 export const PATTERNS={solid:'Ровный свет',breathe:'Дыхание',comet:'Комета',vu_arc:'Дуга уровня',split_stereo:'Стерео пополам',pulse_alert:'Тревожный пульс',off:'Выключено'}
 export const MODES={normal:'Джарвис',guest:'Гости',night:'Ночной',eco:'Экономия'}
 export const NAMES={'persona-core':'Основа личности','persona-primary':'Обычные ответы','persona-advanced':'Глубокий разбор',options:'Режимы',policy:'Параметры моделей',language:'Память и лексика',external:'Озвучка',rules:'Маршруты',voice:'Параметры Piper',display:'Экран и кольцо',nodes:'Доп. серверы'}

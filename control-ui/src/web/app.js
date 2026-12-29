@@ -8,7 +8,7 @@ import {log} from '/system.js'
 
 const SCREENS={
  home:['Обзор',home],lab:['Экран',lab],servers:['Доп. серверы',servers],voice:['Голос и TTS',voice],modes:['Режимы',modes],
- persona:['Личность и речь',persona],routes:['Маршруты и инструменты',routes],models:['Модели и бюджет',models],log:['Журнал и бэкапы',log]
+ persona:['Личность и речь',persona],routes:['Маршруты и инструменты',routes],models:['Модели и бюджет',models],log:['Журнал и копии',log]
 }
 const DOCK={home:'Обзор',lab:'Экран',voice:'Голос',log:'Журнал'}
 let csrf='',signed=false,current='home',view=null,generation=0,pollTimer=0,foreground=null,busy=false,toastTimer=0
@@ -38,7 +38,8 @@ app.confirm=({title,message,ok='Подтвердить',risk=false,detail=null,a
  box.hidden=!ack;check.checked=false;$('#ackText').textContent=ack;okb.disabled=!!ack
  check.onchange=()=>okb.disabled=!check.checked
  d.returnValue='cancel'
- return new Promise(resolve=>{d.addEventListener('close',()=>{clear($('#details'));resolve(d.returnValue==='ok')},{once:true});d.showModal()})
+ const from=document.activeElement
+ return new Promise(resolve=>{d.addEventListener('close',()=>{clear($('#details'));if(from?.isConnected&&from!==document.body)from.focus({preventScroll:true});resolve(d.returnValue==='ok')},{once:true});d.showModal();d.scrollTop=0})
 }
 
 let active=0
@@ -128,12 +129,15 @@ function menu(){
 }
 
 async function go(k,force=false){
- if(!Object.hasOwn(SCREENS,k)||(!force&&(busy||k===current&&view)))return
+ if(!Object.hasOwn(SCREENS,k))return
+ if(!force&&busy){if(location.hash.slice(1)!==current)history.replaceState(null,'','#'+current);return}
+ if(!force&&k===current&&view)return
  if(!force&&!await discard()){history.replaceState(null,'','#'+current);return}
  stop();app.hush();pending.clear()
  view?.destroy?.();view=null
  const turn=++generation;current=k
- history.replaceState(null,'','#'+k);menu()
+ const at=location.hash.slice(1)
+ history[at&&at!==k?'pushState':'replaceState'](null,'','#'+k);menu()
  const root=$('#view');clear(root,h('p',{class:'loading'},'Читаю…'));root.setAttribute('aria-busy','true')
  scrollTo(0,0)
  const alive=()=>turn===generation&&signed
@@ -192,7 +196,22 @@ $('#refresh').append(icon('refresh'))
 $('#refresh').addEventListener('click',()=>{if($('#view .failure'))go(current,true);else refresh()})
 $('#more-close').append(icon('x'))
 $('#more-close').addEventListener('click',()=>$('#more').close())
-addEventListener('hashchange',()=>{const k=location.hash.slice(1);if(signed&&k!==current)go(k)})
+addEventListener('hashchange',()=>{
+ const k=location.hash.slice(1)
+ if(!signed||k===current)return
+ const open=document.querySelector('dialog[open]')
+ if(open){open.close();history.replaceState(null,'','#'+current)}else go(k)
+})
+addEventListener('keydown',e=>{
+ if(e.key!=='Tab')return
+ const d=document.querySelector('dialog[open]')
+ if(!d)return
+ const list=[...d.querySelectorAll('button,input,select,textarea,summary,a[href],[tabindex="0"]')].filter(x=>!x.disabled&&(x.checkVisibility?x.checkVisibility():x.getClientRects().length))
+ if(!list.length)return
+ e.preventDefault()
+ const at=list.indexOf(document.activeElement)
+ list[at<0?0:(at+(e.shiftKey?-1:1)+list.length)%list.length].focus()
+})
 addEventListener('keydown',e=>{
  if(!signed||e.ctrlKey||e.metaKey||e.altKey||document.querySelector('dialog[open]'))return
  const t=e.target

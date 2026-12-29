@@ -15,7 +15,9 @@ import WebKit
 }
 
 let probeScript = #"""
-window.__calls=0;window.__frames=0;window.__bad=[];
+window.__calls=0;window.__frames=0;window.__bad=[];window.__gls=[];
+const context=HTMLCanvasElement.prototype.getContext
+HTMLCanvasElement.prototype.getContext=function(t,o){const c=context.call(this,t,o);if(t==='webgl2'&&c&&!__gls.includes(c))__gls.push(c);return c};
 (()=>{
 let hidden=false
 Object.defineProperty(document,'hidden',{get:()=>hidden,configurable:true})
@@ -139,6 +141,12 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
         if !clean{errs+=1}
         print(width,name,clean ? "clean":value)
     }
+    func native(_ code:UInt16,_ chars:String){
+        window.makeFirstResponder(web)
+        for type in [NSEvent.EventType.keyDown,.keyUp]{
+            if let e=NSEvent.keyEvent(with:type,location:.zero,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:window.windowNumber,context:nil,characters:chars,charactersIgnoringModifiers:chars,isARepeat:false,keyCode:code){window.sendEvent(e)}
+        }
+    }
     func shot(_ key:String)async throws{
         try await Task.sleep(nanoseconds:250_000_000)
         let cfg=WKSnapshotConfiguration()
@@ -238,7 +246,11 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
             byText('.tabs .key','Редактор').click()
             await until(()=>$$('.frames [data-frame]').length===4,'draft-after-reload')
             byText('.tabs .key','Яркость и ночь').click()
-            const times=$$('.tab-body input[type="time"]');must(times.length===2,'times')
+            const times=$$('.tab-body input[data-time]');must(times.length===2,'times')
+            const type=(el,v)=>{el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))}
+            type(times[1],'2315');must(times[1].value==='23:15','time-colon');type(times[1],'930');must(times[1].value==='09:30','time-pad')
+            type(times[1],'25:00');click('[data-act="save-display"]')
+            await until(()=>!$('#toast').hidden&&$('#toast').textContent.includes('ЧЧ:ММ'),'bad-time');$('#toast').hidden=true
             times[1].value=times[0].value;times[1].dispatchEvent(new Event('input',{bubbles:true}))
             click('[data-act="save-display"]')
             await until(()=>!$('#toast').hidden&&$('#toast').classList.contains('bad'),'bad-schedule')
@@ -279,6 +291,7 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
             print(width,"actions","guest=saved dry=ok invalid_rx=kept speaker=double filters=one_row compare=ok")
             try await js("click('[data-act=\"restore\"]');await until(()=>$('#dialog').open&&$('.compare'),'compare')")
             try await shot("compare")
+            try await js("must($('#dialog').scrollTop===0,'dialog-top');must($('.change-list')&&!$('#dialog details').open,'summary-first')")
             try await js("$('#dialog').close();await wait(150)")
             print(width,"keys",try await js(#"""
             await go('home');document.activeElement?.blur()
@@ -305,6 +318,52 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
             window.__reduced=true;await go('home');await wait(1800);const frames=__frames;await wait(2200);must(__frames===frames,'reduced-raf');window.__reduced=false
             return 'notice=sticky speech=shown tools_null=ok reduced_motion_raf=0'
             """#))
+            print(width,"history",try await js(#"""
+            await go('servers');await go('log')
+            history.back();await until(()=>location.hash==='#servers'&&$('.screen-servers')&&!$('#view[aria-busy]'),'back')
+            history.forward();await until(()=>location.hash==='#log'&&$('.screen-log')&&!$('#view[aria-busy]'),'forward')
+            click('[data-act="restore"]');await until(()=>$('#dialog').open,'confirm')
+            history.back();await until(()=>!$('#dialog').open,'back-closes');await wait(300);must(location.hash==='#log'&&$('.screen-log'),'back-stays')
+            press(document.body,'1');await until(()=>$('.screen-home')&&!$('#view[aria-busy]'),'digit1')
+            click('#navigation [data-nav="routes"]');await until(()=>$('.screen-routes')&&!$('#view[aria-busy]'),'routes')
+            const field=$('.sandbox input');field.focus();press(field,'1');await wait(200);must(location.hash==='#routes','digit-in-input')
+            await go('log');click('[data-act="restore"]');await until(()=>$('#dialog').open,'confirm')
+            press(document.body,'1');await wait(200);must(location.hash==='#log','digit-in-dialog')
+            const seen=new Set()
+            for(let i=0;i<8;i++){press(document.activeElement,'Tab');must($('#dialog').contains(document.activeElement),'tab-trap');seen.add(document.activeElement)}
+            must(seen.size>=2,'tab-cycle');$('#dialog').close();await wait(150)
+            return 'back=ok forward=ok back_in_dialog=closes digits_blocked=input,dialog tab=trapped'
+            """#))
+            try await js("await go('log');const b=$('[data-act=\"restore\"]');b.focus();b.click();await until(()=>$('#dialog').open,'confirm');await wait(100)")
+            native(48,"\t");native(48,"\t");native(48,"\t")
+            try await Task.sleep(nanoseconds:200_000_000)
+            let trapped=try await js("return $('#dialog').contains(document.activeElement)?'inside':'outside'")
+            native(53,"\u{1b}")
+            try await Task.sleep(nanoseconds:400_000_000)
+            let escaped=try await js("return ($('#dialog').open?'open':'closed')+' focus='+(document.activeElement===$('[data-act=\"restore\"]')?'returned':document.activeElement.tagName)")
+            print(width,"native keys tab="+trapped,"esc="+escaped)
+            try await js("if($('#dialog').open)$('#dialog').close();await wait(150)")
+            print(width,"contexts",try await js(#"""
+            const hop=async s=>{click('#navigation [data-nav="'+s+'"]');await until(()=>$('.screen-'+s)&&!$('#view[aria-busy]'),'hop-'+s);await wait(120)}
+            let most=0
+            for(let i=0;i<20;i++){await hop(i%2?'lab':'home');most=Math.max(most,__gls.filter(g=>!g.isContextLost()).length)}
+            await hop('servers');await wait(100)
+            const left=__gls.filter(g=>!g.isContextLost()).length
+            must(most<=1&&left===0,'contexts '+most+' '+left)
+            return 'hops=20 created='+__gls.length+' live_max='+most+' after_leave='+left
+            """#))
+            print(width,"offscreen",try await js(#"""
+            await go('home');click('.states [data-v="speaking"]');await wait(900)
+            const before=__frames;await wait(600);const running=__frames-before
+            scrollTo(0,document.documentElement.scrollHeight);await wait(200)
+            let how='scroll'
+            if($('#view .stage').getBoundingClientRect().bottom>0){how='shift';$('#view .stage').style.transform='translateY(-4000px)'}
+            await wait(300);const at=__frames;await wait(1500);const off=__frames-at
+            $('#view .stage').style.transform='';scrollTo(0,0);await wait(700)
+            must(off===0,'offscreen-raf '+off);must(nogl||running===0||__frames>at,'onscreen-resume')
+            click('.states [data-v="live"]')
+            return how+' raf_onscreen='+running+' raf_offscreen=0 raf_back='+(__frames-at)
+            """#,["nogl":ProcessInfo.processInfo.environment["QA_NOGL"] != nil]))
             print(width,"pause",try await js(#"""
             await go('home');await wait(600)
             __show(false);await wait(150);const calls=__calls,frames=__frames

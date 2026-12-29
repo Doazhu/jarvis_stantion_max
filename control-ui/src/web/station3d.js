@@ -1,6 +1,6 @@
 const VIEWS={
  front:{yaw:0,pitch:.07,dist:6.4,y:1.22},
- ring:{yaw:0,pitch:1.12,dist:4.6,y:2.05},
+ ring:{yaw:0,pitch:1.12,dist:4.8,y:1.95},
  iso:{yaw:-.56,pitch:.36,dist:7.1,y:1.18},
  led:{yaw:0,pitch:0,dist:3.2,y:1.2}
 }
@@ -20,7 +20,7 @@ const float PI=3.14159265;
 const vec3 BG=vec3(.0745,.0784,.0902);
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 vec3 lin(vec3 c){return pow(c,vec3(2.2));}
-vec3 white(vec3 c){float y=max(c.r,max(c.g,c.b));return pow(y,1.2)*1.25*vec3(.93,.96,1.);}
+vec3 white(vec3 c){float y=max(c.r,max(c.g,c.b));return y*1.25*vec3(.93,.96,1.);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
 vec3 light(vec3 albedo,vec3 n,float rough,float spec){
@@ -42,14 +42,18 @@ vec3 ringColor(float t){
  return mix(a,b,abs(f-.5))*1.2;
 }
 vec3 fabric(vec3 n){
- float P=.0145;vec2 q=vU/P;q.x+=.5*mod(floor(q.y),2.);vec2 cell=floor(q),f=fract(q)-.5;
- float fw=max(fwidth(vU.x),fwidth(vU.y))/P;float k=clamp((.38-fw)*5.,0.,1.);
- float hole=1.-smoothstep(.18,.34,length(f));
+ float P=.0145;mat2 M=mat2(.966,.259,-.259,.966);
+ vec2 s=vec2(1.,1.732),g=M*vU/P;
+ vec2 a=mod(g,s)-s*.5,q=mod(g-s*.5,s)-s*.5;
+ vec2 f=dot(a,a)<dot(q,q)?a:q,cell=g-f;
+ float fw=sqrt(fwidth(vU.x)*fwidth(vU.y))/P;float k=clamp((.40-fw)*2.8,0.,1.);
+ float hole=1.-smoothstep(.22,.42,length(f));
+ vec2 hn=f*M;
  vec3 T=normalize(cross(vec3(0,1,0),n)),B=vec3(0,1,0);
- vec3 nn=normalize(n+(T*f.x+B*f.y)*.7*k);
- float tone=mix(1.,(1.08-.38*hole)*(.92+.16*hash(cell)),k);
+ vec3 nn=normalize(n+(T*hn.x+B*hn.y)*.6*k);
+ float tone=mix(1.,(1.12-.38*hole)*(.93+.14*hash(floor(cell*vec2(2.,1.155)+.5))),k);
  vec3 c=light(lin(vec3(.23,.24,.258))*tone*(.95+.1*vn(vU*45.)),nn,.9,.008);
- float transmit=mix(.8,.62+.9*hole,k);
+ float transmit=mix(.85,.78+.3*hole,k);
  if(n.z>.96){
   float pitch=.037;vec2 p=vec2(vP.x+12.5*pitch,1.2+8.*pitch-vP.y)/pitch;
   if(p.x>-2.&&p.x<27.&&p.y>-2.&&p.y<18.){
@@ -101,7 +105,7 @@ void main(){
  }
  else if(uMat==3){
   c=light(lin(vec3(.12,.125,.135)),n,.4,.1);
-  c+=ringColor(ringAngle(vP.xz))*exp(-(vP.y-DECK)*16.)*1.1;
+  c+=ringColor(ringAngle(vP.xz))*exp(-(vP.y-DECK)*30.)*.8;
  }
  else if(uMat==4){
   float r=length(vP.xz);vec2 bp=vec2(abs(vP.x)-.225,vP.z);float b=length(bp);
@@ -335,14 +339,14 @@ export function createStation(host,{view='iso',onMode}={}){
  if(!gfx){host.append(document.createTextNode('Графика недоступна в этом браузере.'));return {setFrame(){},setView(){},destroy(){},mode:'none'}}
  const start=VIEWS[view]||VIEWS.iso
  const now={...start},goal={...start}
- let vx=0,vy=0,raf=0,last=0,dead=false,name=view,fade=null,current=new Uint8Array(72),target=new Uint8Array(72)
+ let vx=0,vy=0,raf=0,last=0,dead=false,seen=true,name=view,fade=null,current=new Uint8Array(72),target=new Uint8Array(72)
  const fitWidth=()=>name==='led'?1.22:name==='ring'?.95:.78
  const still=()=>matchMedia('(prefers-reduced-motion: reduce)').matches
  const awake=()=>!document.hidden&&document.hasFocus()
- const kick=()=>{if(!raf&&!dead&&!document.hidden)raf=requestAnimationFrame(frame)}
+ const kick=()=>{if(!raf&&!dead&&seen&&!document.hidden)raf=requestAnimationFrame(frame)}
  function frame(t){
   raf=0
-  if(dead||document.hidden)return
+  if(dead||!seen||document.hidden)return
   const dt=Math.min(.05,last?(t-last)/1000:.016);last=t
   const instant=still()||!awake()
   if(instant){vx=vy=0}
@@ -361,7 +365,7 @@ export function createStation(host,{view='iso',onMode}={}){
   if(moving)kick();else last=0
  }
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
- const zoom=f=>{goal.dist=clamp(goal.dist*f,name==='led'?2.4:4.2,11);kick()}
+ const zoom=f=>{goal.dist=clamp(goal.dist*f,name==='led'?2.4:name==='ring'?4.2:5.4,11);kick()}
  const rotate=(a,b)=>{goal.yaw+=a;goal.pitch=clamp(goal.pitch+b,-.04,1.38);kick()}
  function setView(v){
   if(!VIEWS[v])return
@@ -405,6 +409,7 @@ export function createStation(host,{view='iso',onMode}={}){
   kick()
  }
  const resize=new ResizeObserver(size);resize.observe(host)
+ const watch=new IntersectionObserver(list=>{seen=list.at(-1).isIntersecting;seen?kick():sleep()});watch.observe(host)
  const wake=()=>kick()
  const sleep=()=>{cancelAnimationFrame(raf);raf=0;last=0;vx=vy=0}
  const visibility=()=>document.hidden?sleep():wake()
@@ -423,7 +428,7 @@ export function createStation(host,{view='iso',onMode}={}){
   setView,
   zoom,
   destroy(){
-   dead=true;cancelAnimationFrame(raf);resize.disconnect()
+   dead=true;cancelAnimationFrame(raf);resize.disconnect();watch.disconnect()
    document.removeEventListener('visibilitychange',visibility);removeEventListener('focus',wake);removeEventListener('blur',sleep)
    gfx.free();canvas.remove()
   }

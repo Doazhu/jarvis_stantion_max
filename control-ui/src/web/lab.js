@@ -1,4 +1,4 @@
-import {app,h,clear,panel,line,note,empty,key,plain,seg,toggle,select,input,slider,color,copy,stamp,icon,fin,NA,STATES,SCENES,PATTERNS} from '/kit.js'
+import {app,h,clear,panel,line,note,empty,key,plain,seg,toggle,select,input,slider,color,copy,stamp,icon,fin,NA,STATES,SCENES,PATTERNS,TIME,timeField} from '/kit.js'
 import {twin} from '/twin.js'
 import {bitmapEditor,checkBitmap} from '/editor.js'
 import {compare,WHY} from '/system.js'
@@ -6,7 +6,7 @@ import {compare,WHY} from '/system.js'
 const DRAFT='jc.lab.draft'
 const TABS={scenes:'Сцены',editor:'Редактор',ring:'Кольцо',night:'Яркость и ночь'}
 const FIELDS={model:'Модель',tts:'Голос',spotify:'Spotify'}
-const OUTPUT={preview:'Предпросмотр',sdk_native:'Штатный SDK',hardware_disabled:'Вывод выключен'}
+const OUTPUT={preview:'Предпросмотр',sdk_native:'Штатный экран Алисы',hardware_disabled:'Вывод выключен'}
 const sceneChoices=Object.fromEntries(Object.entries(SCENES).filter(([k])=>k!=='off'))
 let tab='scenes',sceneFocus='clock',ringState='idle'
 
@@ -34,7 +34,7 @@ export async function lab(root,{alive}){
  }
  const scheduleError=()=>{
   const x=cfg.display.schedule
-  if(!/^\d\d:\d\d$/.test(x.start)||!/^\d\d:\d\d$/.test(x.end))return 'Заполните время начала и конца расписания.'
+  if(!TIME.test(x.start)||!TIME.test(x.end))return 'Время начала и конца: ЧЧ:ММ, от 00:00 до 23:59.'
   return x.start===x.end?'Начало и конец расписания совпадают.':''
  }
 
@@ -86,7 +86,7 @@ export async function lab(root,{alive}){
    slider('Число столбиков',c.bars,8,12,1,v=>{c.bars=v;changed()})),
    base.capabilities?.sources?.audio_level?null:note('Настоящего сигнала уровня нет: на модели идёт тестовый.'))
   if(k==='ticker')return h('div',{},
-   h('fieldset',{class:'checks'},h('legend',{},'Что показывать'),Object.entries(FIELDS).map(([f,name])=>{
+   h('fieldset',{class:'checks'},h('legend',{},'Поля строки'),Object.entries(FIELDS).map(([f,name])=>{
     const box=h('input',{type:'checkbox',checked:c.fields.includes(f)})
     box.addEventListener('change',()=>{c.fields=Object.keys(FIELDS).filter(x=>x===f?box.checked:c.fields.includes(x));changed()})
     return h('label',{},box,name)
@@ -100,7 +100,7 @@ export async function lab(root,{alive}){
  function scenes(){
   return h('div',{},
    h('div',{class:'form-grid'},
-    select('Режим вывода',d().output_mode,OUTPUT,v=>{d().output_mode=v;changed()}),
+    select('Что показывать',d().output_mode,OUTPUT,v=>{d().output_mode=v;changed()}),
     toggle('Экран включён',d().enabled,v=>{d().enabled=v;changed()}),
     toggle('Сцена по состоянию',d().auto_scene,v=>{d().auto_scene=v;changed(true)},'Для каждого состояния Джарвиса своя сцена.')),
    d().auto_scene?h('div',{class:'state-map'},Object.entries(STATES).map(([k,name])=>select(name,d().states[k],sceneChoices,v=>{d().states[k]=v;changed()})))
@@ -140,8 +140,8 @@ export async function lab(root,{alive}){
    h('div',{class:'form-grid'},
     toggle('По расписанию',s.enabled,v=>{s.enabled=v;changed()}),
     toggle('Гасить экран ночью',s.off_at_night,v=>{s.off_at_night=v;changed()}),
-    input('Начало',s.start,v=>{s.start=v;changed();check()},{type:'time',required:true}),
-    input('Конец',s.end,v=>{s.end=v;changed();check()},{type:'time',required:true})),
+    timeField('Начало',s.start,v=>{s.start=v;changed();check()}),
+    timeField('Конец',s.end,v=>{s.end=v;changed();check()})),
    problem,
    note('Начало и конец должны различаться. Ночью яркость не поднимается выше потолка.'))
  }
@@ -158,7 +158,7 @@ export async function lab(root,{alive}){
   const wrong=scheduleError()
   if(wrong){
    if(tab!=='night')open('night')
-   body.querySelector('input[type=time]')?.focus()
+   body.querySelector('input[data-time]')?.focus()
    throw Error(wrong+' Черновик сохранён в браузере.')
   }
   try{
@@ -210,7 +210,7 @@ export async function lab(root,{alive}){
     note(base.hardware_active?'Панель выводит на устройство.':'Экраном и кольцом управляет прошивка Станции. Всё, что вы видите здесь, — симуляция.'),
     h('details',{class:'more'},h('summary',{},'Подробности'),
      line('Экран',known(hw.screen)),line('Кольцо',known(hw.ring)),line('Устройства найдены',known(hw.present)),line('Владелец',known(hw.owner)),line('Занято только прошивкой',known(hw.exclusive)),line('Панель пишет в устройство',known(hw.writer)))),
-   panel('Прошлые настройки',{aside:plain('Сбросить настройки',()=>app.act(reset),{kind:'quiet',disabled:!base.configured})},history)))
+   panel('Прошлые версии',{aside:plain('Сбросить настройки',()=>app.act(reset),{kind:'quiet',disabled:!base.configured})},history)))
  render();status()
  return {
   mounted(){if(tab==='ring')tw.setView('ring');if(dirty()||tab!=='scenes')preview(0);else{tw.load();describe('live')}loadSnapshots()},
