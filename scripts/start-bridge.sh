@@ -180,6 +180,12 @@ if [ "$STOP" = 1 ]; then
     stop_ours
     echo 'stopped bridge'
   fi
+  for p in $(pids_of quasar-bridge); do
+    exe_is "$p" "$STOCKBIN" && continue
+    [ -n "$(readlink "$PROC/$p/exe" 2>/dev/null)" ] || continue
+    echo "another bridge is still running: pid=$p, pass its directory" >&2
+    exit 3
+  done
   exit 0
 fi
 
