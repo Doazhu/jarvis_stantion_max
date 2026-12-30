@@ -15,6 +15,7 @@ import (
 // so a sequence can span a new minute, day or night-mode boundary.
 type DialInput struct {
 	Temperature   *float64
+	Weather       [5]byte
 	Expires       time.Time
 	TimerEnd      time.Time
 	Status, Track string
@@ -102,6 +103,7 @@ type dialLine struct {
 	value string
 	size  int
 	speed float64
+	icon  [5]byte
 }
 
 func (f *dialFrame) widgets(lines []dialLine, width, rows, y, rotate int, t time.Time) {
@@ -141,6 +143,16 @@ func (f *dialFrame) widgets(lines []dialLine, width, rows, y, rotate int, t time
 		x := left + (width-line.size)/2
 		if line.size > width {
 			x = Width - int(math.Round(math.Mod(at*line.speed+float64(width)*.72, float64(width+line.size))))
+		}
+		if line.icon != ([5]byte{}) {
+			for j, b := range line.icon {
+				for col := 0; col < 7; col++ {
+					if x+col >= left && x+col < Width && b&(64>>col) != 0 {
+						f.pixels[(y+i*8+j)*Width+x+col] = f.level(.8 * k)
+					}
+				}
+			}
+			x += 8
 		}
 		f.write("", line.value, x, y+i*8, left, Width, .8*k)
 	}
@@ -192,7 +204,12 @@ func (d Dial) Frame(t time.Time, in DialInput) [Width * Height]byte {
 		if name == "text" {
 			speed = d.Text.Speed
 		}
-		lines = append(lines, dialLine{v, lineWidth("", v), 2 + float64(speed)*.3})
+		line := dialLine{value: v, size: lineWidth("", v), speed: 2 + float64(speed)*.3}
+		if name == "temp" && in.Temperature != nil && t.Before(in.Expires) && in.Weather != ([5]byte{}) {
+			line.icon = in.Weather
+			line.size += 8
+		}
+		lines = append(lines, line)
 	}
 	if font == "compact" {
 		f.write("4x6", hh, 9-lineWidth("4x6", hh), 0, 0, 9, 1)

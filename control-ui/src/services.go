@@ -52,7 +52,7 @@ type Private struct {
 }
 
 func init() {
-	if blendCommand != "" {
+	if blendCommand != "" && spotifyAction(blendCommand) == blend {
 		commands["blend"] = blendCommand
 	}
 }
@@ -383,10 +383,10 @@ func (n *Node) restartPiper() error {
 	return piperRestart(s.dir)
 }
 
-// blendCommand is the private spoken name of the owner's Blend playlist, set at build time.
+// Optional local alias. The router owns the playlist ID.
 var blendCommand string
 
-var commands = map[string]string{"pause": "пауза", "next": "переключи трек", "prev": "предыдущий трек", "dj": "включи ди-джея", "liked": "включи любимые треки", "day": "дневной плейлист"}
+var commands = map[string]string{"pause": "пауза", "next": "переключи трек", "prev": "предыдущий трек", "dj": "включи ди-джея", "liked": "включи любимые треки", "day": "дневной плейлист", "blend": "включи синтез"}
 
 func (n *Node) spotify(q Request) Reply {
 	text, ok := commands[q.Item]
@@ -410,6 +410,9 @@ func (n *Node) spotify(q Request) Reply {
 		return fail("Локальный обработчик отклонил команду")
 	}
 	line := v.Choices[0].Message.Content
+	if q.Item == "blend" && line == "Плейлист «Синтез» в Spotify не настроен." {
+		return fail(line)
+	}
 	if !strings.HasPrefix(line, "Отправил") && !strings.HasPrefix(line, "Открываю") && !strings.HasSuffix(line, "трек.") {
 		return fail("Сессия Spotify недоступна или неоднозначна")
 	}

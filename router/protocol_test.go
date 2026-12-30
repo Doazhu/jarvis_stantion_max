@@ -19,7 +19,7 @@ func TestLocalBeforeAnything(t *testing.T) {
 	var logs bytes.Buffer
 	log.SetOutput(&logs)
 	defer log.SetOutput(prev)
-	commands := []string{"включи ди-джея", "дневной плейлист", "включи любимые треки", "стоп", "дальше", "назад", "громче", "тише"}
+	commands := []string{"включи ди-джея", "дневной плейлист", "включи любимые треки", "включи синтез", "стоп", "дальше", "назад", "громче", "тише"}
 	for i, phrase := range commands {
 		p := payload(MarkerLocalExec+" "+MarkerClassifier, phrase, i%2 == 1)
 		p["tools"] = []any{map[string]any{"type": "function"}}
@@ -33,11 +33,7 @@ func TestLocalBeforeAnything(t *testing.T) {
 		if w.Code != 200 || !strings.Contains(w.Body.String(), `"model":"local"`) {
 			t.Fatal(i)
 		}
-		want := i + 1
-		if want >= blend {
-			want++
-		}
-		if i < 6 && (spotifyAction(phrase) != want || !strings.Contains(w.Body.String(), "Spotify")) {
+		if i < 7 && (spotifyAction(phrase) != i+1 || !strings.Contains(w.Body.String(), "Spotify")) {
 			t.Fatal("wrong playback handler", i)
 		}
 	}

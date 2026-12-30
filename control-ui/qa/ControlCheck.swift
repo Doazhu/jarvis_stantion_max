@@ -35,6 +35,7 @@ window.matchMedia=q=>window.__reduced&&q.includes('prefers-reduced-motion')?{mat
 window.fetch=async(u,o)=>{__calls++
 const body=String(o?.body||'')
 if(window.__notice&&body.includes('"op":"mode"'))return fake({ok:true,data:{notice:__notice}})
+if(window.__listening&&body.includes('"op":"studio-status"'))return fake({ok:true,data:{available:true,active:true,fetched:true,theme:'jc-cats',auto:'listening',overlay:'listening',matrix_match:false,follow_up:true,reason:'Джарвис ждёт продолжения.',changes:[{scene:'listening',follow_up:true,at:Date.now(),fetched:true,matrix_match:false}]}})
 if(window.__tools&&String(u).endsWith('/api/tools'))return fake({ok:true,data:__tools})
 if(window.__speech&&body.includes('"op":"events"')){const v=await (await original(u,o)).json();let n=0;for(const x of v.data.events)if(x.tts)Object.assign(x,n++?{end:'complete',first_audio_ms:410,underruns:0,played_ms:2200,interruption_spotted:false,player_start_after_last_chunk:-30}:{end:'cancelled',underruns:0,played_ms:640,interruption_spotted:true});return fake(v)}
 const r=await original(u,o);if(!r.ok&&!window.__expect)__bad.push('net:'+r.status+':'+u);return r}
@@ -236,13 +237,26 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
             await until(()=>$('.studio-output').textContent.includes('Сайт можно закрыть'),'clock-applied')
             await go('home')
             await until(()=>$('.studio-twin .sim')?.textContent.includes('Живой циферблат'),'clock-follow')
+            window.__listening=true
+            await until(()=>$('.studio-twin .sim')?.textContent.includes('Слушаю'),'sdk-overlay')
+            must($('.studio-deck details').textContent.includes('Жду продолжения · индикатор SDK'),'sdk-journal')
+            must($('.studio-twin .twin-info').textContent.includes('Штатный индикатор'),'sdk-badge')
+            window.__listening=false
+            await until(()=>$('.studio-twin .sim')?.textContent.includes('Живой циферблат'),'clock-after-listening')
             await go('studio')
             await until(()=>!$('[data-act="studio-stop"]').disabled,'clock-active')
             click('[data-act="studio-stop"]')
             await until(()=>!$('[aria-busy=true]')&&!$('.studio-output').textContent.includes('Сайт можно закрыть'),'clock-stop')
-            byText('.tabs .key','Темы').click();click('[data-act="studio-auto"]')
-            await until(()=>$('.studio-output').textContent.includes('Авто ·'),'auto-start')
-            must($('.studio-deck details').textContent.includes('Ожидание'),'history')
+            byText('.tabs .key','Темы').click()
+            for(const [id,title] of [['cats','Котики'],['sora','Аниме'],['drake','Драконы'],['arcade','Игры']]){
+              click('[data-theme="jc-'+id+'"]')
+              must($$('[data-event]').length===11,'scene-count')
+              const idle=byText('label','В ожидании').control
+              idle.value='scene';idle.dispatchEvent(new Event('change'))
+              click('[data-act="studio-auto"]')
+              await until(()=>$('.studio-output').textContent.includes('Авто · '+title)&&!$('[aria-busy=true]'),'auto-'+id)
+              must(/Ожидание|Ночной сон/.test($('.studio-deck details').textContent),'history')
+            }
             click('[data-act="studio-stop"]');await until(()=>!$('.studio-output').textContent.includes('Авто ·'),'auto-stop')
             await until(()=>!$('[aria-busy=true]'),'ready')
             byText('.tabs .key','Галерея').click();await wait(300)

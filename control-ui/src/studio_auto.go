@@ -168,6 +168,9 @@ func aliceEvent(line string) string {
 	if !ok || !strings.Contains(prefix, "alice_state_machine.cpp:") {
 		return ""
 	}
+	// BUSY and SPEAKING can carry comma-delimited SDK metadata. Only
+	// the exact state token belongs in the display pipeline.
+	state, _, _ = strings.Cut(state, ",")
 	switch strings.TrimSpace(state) {
 	case "IDLE", "NONE", "SHAZAM":
 		return "idle"

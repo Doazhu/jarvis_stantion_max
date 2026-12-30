@@ -20,6 +20,14 @@ func TestAliceStates(t *testing.T) {
 	if aliceEvent("other] onAliceStateChanged: BUSY") != "" {
 		t.Fatal("source")
 	}
+	for _, v := range []struct{ raw, state string }{
+		{"BUSY, id=1", "thinking"}, {"SPEAKING, id=2, stage=3", "speaking"},
+		{"NOT_SPEAKING, id=2", ""}, {"IDLE extra, id=2", ""},
+	} {
+		if aliceEvent("[alice_state_machine.cpp:423] onAliceStateChanged: "+v.raw) != v.state {
+			t.Fatal(v.state)
+		}
+	}
 }
 
 func TestTimerStorage(t *testing.T) {

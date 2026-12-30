@@ -13,6 +13,17 @@ import (
 const spotifyTVPackage = "com.spotify.tv.android"
 const spotifyTVTag = "spotify-android-tv-media-session"
 
+// Set only for a private build. Keep the playlist out of the public rules.
+var blendPlaylistID string
+var playlistIDPattern = regexp.MustCompile(`^[A-Za-z0-9]{22}$`)
+
+func blendURI(id string) string {
+	if !playlistIDPattern.MatchString(id) {
+		return ""
+	}
+	return "spotify:playlist:" + id
+}
+
 // This exact pattern is also installed in Quasar rule 0, which adds (?i).
 // One capture per action. Never dispatch a partial match or default to a playlist.
 const spotifyTVAliasPattern = `^\s*(?:джарвис[,\s.!?:;]+)?(?:пожалуйста[,\s.!?:;]+)?(?:((?:включи\s+)?(?:ди[- ‐‑–]?джея|(?:ai\s+)?dj))|(включи\s+(?:музыку|spotify|спотифай)|дневной\s+плейлист)|(включи\s+(?:мои\s+)?(?:понравившиеся|любимые|избранные)(?:\s+(?:треки|песни))?|любимые\s+треки)|(включи\s+синтез(?:\s+(?:userone|юзерван)\s+(?:и\s+)?(?:usertwo|юзерту))?)|(стоп(?:\s+(?:музыку|spotify|спотифай))?|пауза|поставь\s+на\s+паузу|приостанови|(?:останови|выключи)\s+(?:музыку|spotify|спотифай))|(?:(?:spotify|спотифай)[,\s:-]+)?(?:(дальше|следующий(?:\s+трек)?|переключи\s+трек|пропусти(?:\s+трек)?|скип)|(назад|предыдущий(?:\s+трек)?|верни\s+трек))(?:\s+(?:в\s+)?(?:spotify|спотифа[йея]))?)[,\s.!?:;]*$`
@@ -155,7 +166,11 @@ func runSpotifyTVAlias(ctx context.Context, text string) (string, bool) {
 	case liked:
 		return openSpotifyTV(ctx, "spotify:collection:tracks", "Открываю любимые треки в Spotify."), true
 	case blend:
-		return openSpotifyTV(ctx, "spotify:playlist:YOUR_BLEND_PLAYLIST_ID", "Открываю ваш Синтез в Spotify."), true
+		uri := blendURI(blendPlaylistID)
+		if uri == "" {
+			return "Плейлист «Синтез» в Spotify не настроен.", true
+		}
+		return openSpotifyTV(ctx, uri, "Открываю ваш Синтез в Spotify."), true
 	case pauseTV, nextTV, previousTV:
 		edge := volume.Skipping
 		if action == pauseTV {

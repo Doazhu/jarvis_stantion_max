@@ -323,6 +323,11 @@ func (n *Node) station() object {
 	x["piperHTTP"] = get(18095, "/healthz", nil)
 	if info, e := private("meta", nil); e == nil {
 		x["meta"] = info
+		if n.led != nil {
+			n.led.mu.Lock()
+			n.led.mode = info.Mode
+			n.led.mu.Unlock()
+		}
 	}
 	if ca, e := safeRead(jarDir+"/certs/russian_trusted_root_ca.pem", 32768, 0600); e == nil {
 		if p, _ := pem.Decode(ca); p != nil {

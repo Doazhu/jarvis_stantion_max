@@ -10,7 +10,8 @@ registerHooks({resolve(name,ctx,next){
 }})
 const {createShow,previewRingGain,arrange,N,drawFace}=await import('/scene.js')
 const {createSound}=await import('/sound-source.js')
-const {studioClip,dialPayload,liveClip,nativeClock,liveRing}=await import('/studio-output.js')
+const {studioClip,dialPayload,themeProgram,liveClip,nativeClock,liveRing}=await import('/studio-output.js')
+const {themes}=await import('/themes.js')
 const read=name=>JSON.parse(readFileSync(new URL(name+'.json',root)))
 const face=read('studio'),lib=arrange(['weather','music','jarvis'].map(x=>read('pack-'+x)))
 const sound=createSound()
@@ -28,6 +29,37 @@ function clip(x){
  return v
 }
 const decode=s=>Buffer.from(s,'base64')
+test('four packs send every reaction, independent of a paused preview',()=>{
+ assert.deepEqual(themes.map(p=>p.id),['jc-cats','jc-sora','jc-drake','jc-arcade'])
+ const reactions=new Set()
+ for(const pack of themes){
+  const p=themeProgram(pack,face,true,false)
+  assert.equal(p.idle_clock,true)
+  assert.equal(p.music_clock,false)
+  assert.deepEqual(Object.keys(p.clips).sort(),[...Object.keys(face.states),'music'].sort())
+  assert.ok(JSON.stringify(p).length<164*1024)
+  for(const [id,c] of Object.entries(p.clips)){
+   assert.equal(c.frames.length,6)
+   assert.equal(c.delays.length,c.frames.length)
+   assert.ok(c.delays.every(n=>n>=2&&n<=1000))
+   assert.ok(new Set(c.frames).size>1,pack.id+'/'+id)
+   for(const f of c.frames){
+    assert.equal(decode(f).length,400)
+    assert.ok(decode(f).some(Boolean))
+   }
+   reactions.add(c.frames.join(''))
+  }
+ }
+ assert.equal(reactions.size,44)
+})
+test('condition icon fits next to a signed temperature and leaves the clock intact',()=>{
+ const cfg={clock:{font:'large',hours:24,colon:'steady'},widgets:['temp'],rotate_s:5}
+ const raw=new Float32Array(N),withIcon=new Float32Array(N)
+ drawFace(raw,cfg,{...ctx,temp:-25})
+ drawFace(withIcon,cfg,{...ctx,temp:-25,icon:[12,18,49,65,62]})
+ assert.deepEqual(raw.slice(0,275),withIcon.slice(0,275))
+ assert.equal(withIcon.slice(275).filter(Boolean).length,raw.slice(275).filter(Boolean).length+14)
+})
 test('dial applies settings only, never a paused frame or unused text',()=>{
  const input={...face,widgets:['temp'],text:{value:'ABC',speed:10}}
  const p=dialPayload(input)
