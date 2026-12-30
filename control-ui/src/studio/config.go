@@ -36,6 +36,16 @@ type Screen struct {
 	Schedule   Schedule `json:"schedule"`
 }
 
+// Dial is the only part of a draft needed by the autonomous display.
+// Scenes, custom frames and ring settings stay on the hub.
+type Dial struct {
+	Clock   Clock    `json:"clock"`
+	Widgets []string `json:"widgets"`
+	RotateS int      `json:"rotate_s"`
+	Text    Text     `json:"text"`
+	Screen  Screen   `json:"screen"`
+}
+
 type State struct {
 	Scene string `json:"scene"`
 	Ring  Ring   `json:"ring"`
@@ -86,24 +96,14 @@ func (c *Config) check() error {
 	if c.Version != 1 {
 		return wrong("version", "поддерживается версия 1")
 	}
-	if err := c.Clock.check("clock"); err != nil {
-		return err
-	}
 	if c.Widgets == nil {
 		c.Widgets = []string{}
 	}
-	if err := widgets("face", c.Widgets, c.RotateS); err != nil {
+	if err := (Dial{c.Clock, c.Widgets, c.RotateS, c.Text, c.Screen}).Validate(); err != nil {
 		return err
 	}
-	if !Line(c.Text.Value, 80) {
-		return wrong("text.value", "до 80 печатных знаков")
-	}
-	s := c.Screen
-	if err := within("config", []bound{{"text.speed", c.Text.Speed, 1, 100}, {"screen.brightness", s.Brightness, 0, 100}, {"screen.night_max", s.NightMax, 0, 100}, {"frames.fps", c.Frames.FPS, 1, 30}, {"frames.fade", c.Frames.Fade, 0, 100}}); err != nil {
+	if err := within("config", []bound{{"frames.fps", c.Frames.FPS, 1, 30}, {"frames.fade", c.Frames.Fade, 0, 100}}); err != nil {
 		return err
-	}
-	if !hour.MatchString(s.Schedule.Start) || !hour.MatchString(s.Schedule.End) || s.Schedule.Start == s.Schedule.End {
-		return wrong("screen.schedule", "два разных времени вида ЧЧ:ММ")
 	}
 	if len(c.States) != len(States) {
 		return wrong("states", "нужны все состояния: %s", strings.Join(States, ", "))
@@ -155,4 +155,21 @@ func (c *Config) check() error {
 		return wrong("music.scene", "face, frames или пакет/сцена")
 	}
 	return c.Music.Ring.check("music.ring")
+}
+
+func (d Dial) Validate() error {
+	if err := d.Clock.check("clock"); err != nil {
+		return err
+	}
+	if err := widgets("face", d.Widgets, d.RotateS); err != nil {
+		return err
+	}
+	if !Line(d.Text.Value, 80) {
+		return wrong("text.value", "до 80 печатных знаков")
+	}
+	s := d.Screen
+	if !hour.MatchString(s.Schedule.Start) || !hour.MatchString(s.Schedule.End) || s.Schedule.Start == s.Schedule.End {
+		return wrong("screen.schedule", "два разных времени вида ЧЧ:ММ")
+	}
+	return within("config", []bound{{"text.speed", d.Text.Speed, 1, 100}, {"screen.brightness", s.Brightness, 0, 100}, {"screen.night_max", s.NightMax, 0, 100}})
 }

@@ -71,7 +71,7 @@ function value(name,c,w=W){
   case 'date':return two(d.getDate())+'.'+two(d.getMonth()+1)
   case 'weekday':return glyphs(DAYS[d.getDay()]).w>w?DAY2[d.getDay()]:DAYS[d.getDay()]
   case 'seconds':return two(d.getSeconds())
-  case 'temp':return fits(Math.round(c.temp)+'°',w)
+  case 'temp':return Number.isFinite(c.temp)?fits(Math.round(c.temp)+'°',w):'--°'
   case 'wind':return fits(Math.round(c.wind)+'м',w)
   case 'track':return c.track.title
   case 'timer':return minutes(Math.max(0,c.timer.left))

@@ -1,4 +1,5 @@
 import {strict as assert} from 'node:assert'
+import {createHash} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {registerHooks} from 'node:module'
 import test from 'node:test'
@@ -7,9 +8,9 @@ const root=new URL('../src/web/',import.meta.url)
 registerHooks({resolve(name,ctx,next){
  return next(name.startsWith('/')?new URL(name.slice(1),root).href:name,ctx)
 }})
-const {createShow,previewRingGain,arrange,N}=await import('/scene.js')
+const {createShow,previewRingGain,arrange,N,drawFace}=await import('/scene.js')
 const {createSound}=await import('/sound-source.js')
-const {studioClip,liveClip,nativeClock,liveRing}=await import('/studio-output.js')
+const {studioClip,dialPayload,liveClip,nativeClock,liveRing}=await import('/studio-output.js')
 const read=name=>JSON.parse(readFileSync(new URL(name+'.json',root)))
 const face=read('studio'),lib=arrange(['weather','music','jarvis'].map(x=>read('pack-'+x)))
 const sound=createSound()
@@ -27,6 +28,30 @@ function clip(x){
  return v
 }
 const decode=s=>Buffer.from(s,'base64')
+test('dial applies settings only, never a paused frame or unused text',()=>{
+ const input={...face,widgets:['temp'],text:{value:'ABC',speed:10}}
+ const p=dialPayload(input)
+ assert.deepEqual(Object.keys(p),['clock','widgets','rotate_s','text','screen'])
+ assert.deepEqual(p.text,{value:'',speed:45})
+ input.widgets=['text']
+ assert.deepEqual(dialPayload(input).text,input.text)
+})
+test('dial and station render matching date, weekday, temperature and next minute',()=>{
+ const cfg={clock:{font:'large',hours:24,colon:'breathe'},widgets:['date','weekday','temp'],rotate_s:5}
+ const frame=(sec,temp)=>{
+  const a=new Float32Array(N)
+  drawFace(a,cfg,{now:new Date(2026,11,30,14,39,sec),temp})
+  return createHash('sha256').update(Buffer.from([...a].map(v=>Math.round(255*(v*.9)**1.5)))).digest('hex').slice(0,18)
+ }
+ for(const [s,want] of [[1,'c42beefaab13720088'],[6,'78b4a5725503c1a67e'],[11,'f9e77a64c9313e2045'],[61,'3ec2c10557adcfe2d3']])assert.equal(frame(s,1.6),want)
+ assert.notEqual(frame(11,0),frame(11,undefined))
+})
+test('finite live clock cannot rewind while waiting for the next revision',()=>{
+ const frames=[1,255].map(x=>Buffer.alloc(N,x).toString('base64'))
+ const live=liveClip({clock:true,revision:'a',active:true,available:true,fetched:true,elapsed_ms:0,clip:{frames,delays:[20,20]}},null,0)
+ assert.equal(live.screen(400)[0],1)
+ assert.equal(live.screen(801)[0],1)
+})
 test('25 × 16 row order, corners and brightness',()=>{
  const a=new Float32Array(N)
  a[0]=1;a[24]=.75;a[15*25]=.5;a[399]=.25;a[6*25+4]=.875

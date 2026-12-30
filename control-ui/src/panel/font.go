@@ -88,3 +88,44 @@ var conditions = map[string]string{
 func KnownCondition(s string) bool { return conditions[s] != "" }
 
 func Printable(s string) bool { return printable(s) }
+
+// The 5x10 face fills all 25 columns including the colon and four gaps.
+var largeDigits = [10]sprite{
+	cut(".###. #...# #...# #...# #...# #...# #...# #...# #...# .###."),
+	cut("..#.. .##.. #.#.. ..#.. ..#.. ..#.. ..#.. ..#.. ..#.. #####"),
+	cut(".###. #...# ....# ....# ...#. ..#.. .#... #.... #.... #####"),
+	cut(".###. #...# ....# ....# ..##. ....# ....# ....# #...# .###."),
+	cut("...#. ..##. ..##. .#.#. .#.#. #..#. #..#. ##### ...#. ...#."),
+	cut("##### #.... #.... #.... ####. ....# ....# ....# #...# .###."),
+	cut(".###. #...# #.... #.... ####. #...# #...# #...# #...# .###."),
+	cut("##### ....# ....# ...#. ...#. ..#.. ..#.. .#... .#... .#..."),
+	cut(".###. #...# #...# #...# .###. #...# #...# #...# #...# .###."),
+	cut(".###. #...# #...# #...# #...# .#### ....# ....# #...# .###."),
+}
+
+var tallColon = cut(". # . . # .")
+var largeColon = cut(". . . # . . # . . .")
+
+// ClockGlyph returns read-only rows shared by the clock and its widgets.
+func ClockGlyph(font string, r rune) []string {
+	if r >= '0' && r <= '9' {
+		switch font {
+		case "large":
+			return largeDigits[r-'0']
+		case "4x6":
+			return digits[r-'0']
+		}
+	}
+	if r == ':' {
+		switch font {
+		case "large":
+			return largeColon
+		case "4x6":
+			return tallColon
+		}
+	}
+	if g := glyphs[r]; g != nil {
+		return g
+	}
+	return glyphs[' ']
+}

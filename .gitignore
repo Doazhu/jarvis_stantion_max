@@ -9,6 +9,8 @@ llm.json
 router.json
 voice.json
 !control-ui/src/testdata/voice.json
+clock-weather.json
+studio-clock.json
 config.json
 customizations.json
 !control-ui/src/testdata/customizations.json

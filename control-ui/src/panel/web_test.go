@@ -62,4 +62,10 @@ func TestWebGlyphs(t *testing.T) {
 			t.Error(key, tall[key], code(s))
 		}
 	}
+	large := table("LARGE")
+	for i, s := range largeDigits {
+		if key := string(rune('0' + i)); large[key] != code(s) {
+			t.Error(key, large[key], code(s))
+		}
+	}
 }

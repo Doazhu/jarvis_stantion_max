@@ -231,6 +231,7 @@ func main() {
 	link := &Link{}
 	must(link.listen(ctx, conf) == nil)
 	node.remote = link.Call
+	go serveClockWeather(ctx, d, node.remote)
 	node.record(ctx)
 	server := newWeb(d, webAddr, node.handle)
 	// The SSH process is separate from HA and the voice tunnel. No global ports.
@@ -287,7 +288,7 @@ func (n *Node) call(q Request) Reply {
 }
 func (n *Node) handle(q Request) Reply {
 	return opaque(func() Reply {
-		if !allowed(q) || q.Op == "sample" && n.role == "hub" {
+		if !allowed(q) || (q.Op == "sample" || q.Op == "clock-weather") && n.role == "hub" {
 			return outcome(errLimits)
 		}
 		if q.Op == "metrics" && n.role == "hub" {
@@ -310,6 +311,11 @@ func (n *Node) handle(q Request) Reply {
 				return n.liveFrame()
 			case "preview-state":
 				return n.previewState(q.Data)
+			case "studio-clock":
+				if _, ok := parseDial(q.Data); !ok {
+					return outcome(errData)
+				}
+				return n.call(q)
 			case "studio-auto":
 				if parseTheme(q.Data) == nil {
 					return outcome(errData)
@@ -376,7 +382,7 @@ func (n *Node) handle(q Request) Reply {
 			return routerVolume(http.MethodGet, nil)
 		case "volume-set":
 			return setVolume(q.Data)
-		case "studio-status", "studio-show", "studio-auto", "studio-stop":
+		case "studio-status", "studio-show", "studio-auto", "studio-clock", "studio-stop", "clock-weather":
 			return n.led.handle(q)
 		}
 		return outcome(errLimits)
@@ -398,7 +404,9 @@ func allowed(q Request) bool {
 		return false
 	}
 	switch q.Op {
-	case "studio-status", "studio-show", "studio-auto", "studio-stop":
+	case "clock-weather":
+		return q.Item == "" && q.Rev == "" && len(q.Data) <= 128
+	case "studio-status", "studio-show", "studio-auto", "studio-clock", "studio-stop":
 		return validStudioRequest(q)
 	case "metrics":
 		return (q.Item == "1h" || q.Item == "24h") && len(q.Data) == 0

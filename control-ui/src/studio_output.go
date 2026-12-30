@@ -33,6 +33,8 @@ func validStudioRequest(q Request) bool {
 		return q.Confirm == "" && len(q.Data) == 0
 	case "studio-stop":
 		return q.Confirm == q.Op && len(q.Data) == 0
+	case "studio-clock":
+		return q.Confirm == q.Op && len(q.Data) > 0 && len(q.Data) <= dialLimit
 	case "studio-show", "studio-auto":
 		return q.Confirm == q.Op && len(q.Data) > 0 && len(q.Data) <= led.MaxBytes
 	}
@@ -163,6 +165,9 @@ type studioOutput struct {
 	history []change
 	mu      sync.Mutex
 	auto    *themeLoop
+	clock   *dialLoop
+	profile string
+	weather *clockWeather
 	watch   func(context.Context, chan<- string)
 	marker  string
 	send    studioLink
@@ -174,10 +179,16 @@ type studioOutput struct {
 }
 
 func newStudioOutput(dir string, send studioLink) *studioOutput {
-	s := &studioOutput{watch: watchAlice, marker: dir + "/studio.pending", send: send}
+	s := &studioOutput{watch: watchAlice, marker: dir + "/studio.pending", profile: dir + "/studio-clock.json", send: send}
 	_, err := os.Lstat(s.marker)
 	s.pending = !os.IsNotExist(err)
 	s.reset = s.pending
+	if b, err := safeRead(s.profile, dialLimit, 0600); err == nil {
+		if dial, ok := parseDial(b); ok {
+			s.clock = &dialLoop{dial: dial}
+			s.reset = false
+		}
+	}
 	return s
 }
 
@@ -229,7 +240,13 @@ func (s *studioOutput) statusFor(ready bool, rev string) Reply {
 		}
 	}
 	out := object{"changes": s.history, "left": left, "auto": mode, "available": ready, "active": s.current != nil && !s.reset, "fetched": fetched, "reason": reason}
-	if rev != "" && ready && fetched && !s.reset {
+	out["clock"] = s.clock != nil && !s.reset
+	if s.weather.fresh(time.Now()) {
+		out["temperature"] = s.weather
+	}
+	if s.clock != nil && s.clock.overlay != "" {
+		out["overlay"] = s.clock.overlay
+	} else if rev != "" && ready && fetched && !s.reset {
 		s.current.mirror(out, rev)
 	}
 	return done(out)
@@ -244,8 +261,15 @@ func (s *studioOutput) handle(q Request) Reply {
 	switch q.Op {
 	case "studio-status":
 		return s.statusFor(s.send("", false), q.Rev)
+	case "clock-weather":
+		return s.updateWeather(q.Data, time.Now())
+	case "studio-clock":
+		return s.applyDial(q.Data, time.Now())
 	case "studio-stop":
 		s.reason = ""
+		if !s.clearDial() {
+			return outcome(errPerm)
+		}
 		if !s.pending {
 			return s.status(s.send("", false))
 		}
@@ -276,11 +300,8 @@ func (s *studioOutput) handle(q Request) Reply {
 		if !s.send("", false) {
 			return fail(noSDK)
 		}
-		if !s.pending {
-			if atomicFile(s.marker, []byte("1\n")) != nil {
-				return outcome(errPerm)
-			}
-			s.pending = true
+		if !s.ensurePending() || !s.clearDial() {
+			return outcome(errPerm)
 		}
 		s.markFetched()
 		s.cancelAuto()
@@ -327,6 +348,9 @@ func (s *studioOutput) draw(data []byte, endless bool) bool {
 }
 
 func (s *studioOutput) stop() bool {
+	if !s.clearDial() {
+		return false
+	}
 	s.markFetched()
 	s.cancelAuto()
 	s.reset = true
@@ -352,6 +376,10 @@ func (s *studioOutput) finish() {
 func (s *studioOutput) disconnect() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// A finite, locally renewed clock needs neither a browser nor a hub.
+	if s.clock != nil {
+		return
+	}
 	if s.pending {
 		if !s.reset || s.current == nil {
 			s.stop()
@@ -382,6 +410,19 @@ func (s *studioOutput) recoverClock(ctx context.Context) {
 func (s *studioOutput) tick(now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if l := s.clock; l != nil && !s.reset {
+		if l.pollOverlay(now) {
+			s.renewDial(now)
+			return
+		}
+		if l.overlay != "" {
+			return
+		}
+		if s.current == nil || s.current.fetched() {
+			s.tickDial(now)
+			return
+		}
+	}
 	if s.current != nil && s.current.fetched() {
 		if s.reset {
 			s.finish()

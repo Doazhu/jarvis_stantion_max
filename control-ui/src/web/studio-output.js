@@ -8,8 +8,12 @@ function pixels({screen}){
  return row
 }
 
+export function dialPayload({clock,widgets,rotate_s,text,screen}){
+ return {clock,widgets,rotate_s,text:widgets.includes('text')?text:{value:'',speed:45},screen}
+}
+
 export function studioClip(x,live,sound){
- if(!x.scene&&!x.frames)throw Error('Для часов используйте штатный экран.')
+ if(!x.scene&&!x.frames)throw Error('Для часов нажмите «Применить на Станции» или верните штатный экран.')
  const rows=[],delays=[]
  if(x.frames&&!x.frames.list.length)throw Error('В редакторе пока нет рисунка.')
  const dynamic=x.scene?.layers.some(l=>l.type==='bars'||l.source==='audio'||l.value==='track'||['level','beat'].includes(l.mod?.wave))
@@ -73,7 +77,8 @@ export function liveClip(status,previous,now){
  const ends=delays.map(d=>duration+=d*10)
  const rows=frames.map(atobFrame)
  return {revision:status.revision,start,animated:rows.length>1,screen(time){
-  const phase=Math.max(0,time-this.start)%duration
+  const elapsed=Math.max(0,time-this.start)
+  const phase=status.clock?Math.min(duration-1,elapsed):elapsed%duration
   return rows[ends.findIndex(end=>phase<end)]
  }}
 }

@@ -52,10 +52,18 @@ func TestPreview(t *testing.T) {
 		return err == nil && r.StatusCode == 200
 	})
 	go n.led.recoverClock(t.Context())
-	n.led.watch = func(ctx context.Context, ch chan<- string) { ch <- "speaking"; <-ctx.Done() }
+	n.led.watch = func(ctx context.Context, ch chan<- string) {
+		n.led.mu.Lock()
+		auto := n.led.auto != nil
+		n.led.mu.Unlock()
+		if auto {
+			ch <- "speaking"
+		}
+		<-ctx.Done()
+	}
 	a := newWeb(n.dir, addr, func(q Request) Reply {
 		switch q.Op {
-		case "studio-show", "studio-auto", "studio-stop", "studio-status":
+		case "studio-show", "studio-auto", "studio-clock", "studio-stop", "studio-status":
 			return h.handle(q)
 		case "board", "nodes", "display", "frame", "preview-state", "pack-check":
 			makeSvc := func(pid, rss, code int) object {

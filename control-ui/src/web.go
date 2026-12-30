@@ -325,7 +325,7 @@ func (a *web) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var q Request
-	if !strict(b, &q) || !allowed(q) {
+	if !strict(b, &q) || !allowed(q) || q.Op == "clock-weather" {
 		reject(w, 400, "Действие или параметры не разрешены")
 		return
 	}

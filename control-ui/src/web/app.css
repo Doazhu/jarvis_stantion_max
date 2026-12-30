@@ -420,7 +420,8 @@ dialog form{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:18
 .studio-deck{display:grid;gap:10px;min-width:0}
 .studio-twin{display:grid;gap:10px}
 .studio-output{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-.studio-output .key{padding:6px}
+.studio-output .key{padding:6px;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.studio .hint a{color:inherit;text-decoration:underline}
 .studio-output .hint{grid-column:1/-1;overflow-wrap:anywhere}
 .studio-view{position:relative}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
@@ -591,7 +592,7 @@ dialog form{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:18
 /* Keep the twin controls within their panel even alongside the service column. */
 .studio-twin,.studio-deck,.home-top>.column{grid-template-columns:minmax(0,1fr)}
 .studio-sim{justify-self:start}
-.studio-output [data-act="follow"]:not([hidden])+[data-act="studio-show"]:not([hidden]){grid-column:1/-1;grid-row:1}
+.studio-output [data-act="follow"]:not([hidden]):has(~.primary:not([hidden])){grid-column:1/-1;grid-row:1}
 .home-top .svc-name,.home-top .svc-state,.home-top .key span{min-width:0;overflow-wrap:anywhere}
 .home-top .column{container-type:inline-size}
 @container (max-width:355px){

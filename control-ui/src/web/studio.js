@@ -4,7 +4,7 @@ import {app,h,clear,plain,key,seg,toggle,select,input,slider,color,stepper,timeF
 import {createStation,VIEW_NAMES} from '/station3d.js'
 import {createShow,previewRingGain,arrange,drawScene,paintDots,rate,unpack,N,W,H,DUAL} from '/scene.js'
 import {createSound} from '/sound-source.js'
-import {studioClip,liveClip,nativeClock,liveRing} from '/studio-output.js'
+import {dialPayload,studioClip,liveClip,nativeClock,liveRing} from '/studio-output.js'
 import {framesEditor,selectedFrame,download} from '/frames.js'
 import {compare} from '/system.js'
 
@@ -72,6 +72,11 @@ export async function studio(root,{alive,compact=false}){
  const badge=h('p',{class:'sim'},'25×16'),delivery=h('p',{class:'hint',role:'status'},'Проверяю связь со Станцией…')
  const journal=h('div',{class:'hint'}),history=h('details',{hidden:true},h('summary',{},'Отчёт о смене сцен'),journal)
  const sendKey=key('Показать на Станции',sendScene,{kind:'primary',act:'studio-show',disabled:true})
+ const applyKey=key('Применить на Станции',applyDial,{kind:'primary',act:'studio-clock',disabled:true})
+ applyKey.hidden=true
+ let temperature,clockOn=false,overlay=''
+ const blank=new Float32Array(N*3)
+ const weather=h('span')
  const stopKey=key('Вернуть штатный экран',()=>output('studio-stop'),{act:'studio-stop'})
  const simKeys=seg('Время суток на модели',DAY,sim.day,v=>{sim.day=v;touch()},{cls:'wrap studio-sim'})
  const switchView=plain('Предпросмотр',()=>{follow=!follow;syncView()},{act:'follow'})
@@ -81,14 +86,14 @@ export async function studio(root,{alive,compact=false}){
   simKeys.hidden=state.hidden=follow
   run.setAttribute('aria-pressed',String(follow?!livePaused:!still))
   stopKey.disabled=!ready||native
-  const label=follow?(mirror?'Сцена Станции':native?'Штатные часы':active?'Загрузка GIF':ready?'Возврат к часам':'Нет данных'):ready?'Предпросмотр':'Макет'
+  const label=follow?(overlay?STATES[overlay]:mirror?clockOn?'Живой циферблат':'Сцена Станции':native?'Штатные часы':active?'Загрузка GIF':ready?'Возврат к часам':'Нет данных'):ready?'Предпросмотр':'Макет'
   clear(badge,led(ready&&(!follow||mirror||native)?'ok':'warn'),label+' · 25×16')
   station.kick()
  }
  const twin=h('div',{class:'lab-twin twin studio-twin'},
   h('div',{class:'twin-view studio-view'},stage,h('div',{class:'twin-top'},badge,mode),
    station.mode==='webgl'?h('div',{class:'zoom'},plain('',()=>station.zoom(.85),{icon:'plus',kind:'icon',label:'Приблизить'}),plain('',()=>station.zoom(1.18),{icon:'minus',kind:'icon',label:'Отдалить'})):null),
-  h('div',{class:'studio-deck'},h('div',{class:'studio-output'},switchView,sendKey,stopKey,delivery),history,views,h('div',{class:'tools'},run,station.mode==='webgl'?[orbit,hold,plain('Сброс вида',()=>{views.set(camera='front');station.setView('front')})]:null),
+  h('div',{class:'studio-deck'},h('div',{class:'studio-output'},switchView,sendKey,applyKey,stopKey,delivery),history,views,h('div',{class:'tools'},run,station.mode==='webgl'?[orbit,hold,plain('Сброс вида',()=>{views.set(camera='front');station.setView('front')})]:null),
    simKeys,caption))
 
  const sceneOf=name=>name==='face'?'Циферблат':name==='frames'?'Свои кадры':lib.map.get(name)?.title||'Нет сцены: '+name
@@ -113,7 +118,7 @@ export async function studio(root,{alive,compact=false}){
   const cap=dark?Math.min(cfg.screen.brightness,cfg.screen.night_max):cfg.screen.brightness
   return {scene,x,ring,ringKey,dark,who,speed:t?t.speed:50,gain:cap/100*(t?t.brightness:100)/100,screenPct:cap,ringPct:dark?Math.min(ring.brightness,ring.night_max):ring.brightness}
  }
- const context=(now,p)=>({now,temp:sim.temp,wind:sim.wind,track:sound.track,timer:{left:timer,total:300},fraction:timer/300,state:p?.x?.group==='jarvis'?p.scene.split('/')[1]:p?.who||'idle',volume:40,audio:sound.audio})
+ const context=(now,p)=>({now,temp:p?.scene==='face'?temperature:sim.temp,wind:sim.wind,track:sound.track,timer:{left:timer,total:300},fraction:timer/300,state:p?.x?.group==='jarvis'?p.scene.split('/')[1]:p?.who||'idle',volume:40,audio:sound.audio})
  function inputFor(now,p){
   let frames=null
   if(p.scene==='frames'){
@@ -133,24 +138,25 @@ export async function studio(root,{alive,compact=false}){
   const ctx=context(now,{who})
   const out=liveShow.step(livePaused?0:dt,{key:'native',face:nativeClock,still:livePaused,
    gain:.8,speed:50,ring,ringKey:who,ringGain:previewRingGain(ring,pct),ctx})
-  const origin=mirror?activeScene+' · по загруженному GIF':native?'Штатные часы · время браузера':'Часы модели · нет подтверждения'
+  const origin=overlay?'Экран у Алисы · '+STATES[overlay]:mirror?activeScene+' · по загруженному GIF':native?'Штатные часы · время браузера':'Часы модели · нет подтверждения'
   const label=origin+' · кольцо (макет) '+PATTERNS[ring.pattern].toLowerCase()+' '+pct+'%'+(livePaused?' · анимация на паузе':'')
   if(last!==label)clear(caption,last=label)
-  return {screen:mirror?mirror.screen(livePaused?freeze:performance.now()):out.screen,ring:out.ring,moving:!livePaused}
+  return {screen:overlay?blank:mirror?mirror.screen(livePaused?freeze:performance.now()):out.screen,ring:out.ring,moving:!livePaused}
  }
  station.drive(dt=>{
   const frozen=follow?livePaused:still,step=frozen?0:dt,now=new Date()
   sound.step(frozen?.016:dt,frozen)
   timer=Math.max(0,timer-step);if(!timer&&!realTimer)timer=300
   if(follow){
-   if(!sendKey.hidden)sendKey.hidden=true
+   if(!sendKey.hidden||!applyKey.hidden)sendKey.hidden=applyKey.hidden=true
    return liveFrame(dt,now)
   }
   const p=plan(now),x=inputFor(now,p),c=x.ctx
   if(sendKey.hidden!==(p.scene==='face'))sendKey.hidden=p.scene==='face'
+  if(applyKey.hidden!==(p.scene!=='face'))applyKey.hidden=p.scene!=='face'
   const out=show.step(step,x)
   if(cards.length&&(still||(seen+=dt)>.045)){for(const k of cards)k.draw(still?0:seen,c);seen=0}
-  const text='На модели: '+(shown.kind==='theme'?themeSets.find(q=>q.id===p.x?.pack)?.title+' · '+(STATES[p.who]||'Музыка')+' · ':'')+(shown.kind==='state'?STATES[p.who]+' · ':'')+sceneOf(p.scene)+' · экран '+Math.round(p.gain*100)+'%'+(p.scene==='face'?' · на Станции доступны штатные часы':still?' · один кадр':'')+' · кольцо (макет) '+PATTERNS[p.ring.pattern].toLowerCase()+' '+p.ringPct+'%'+(p.dark?' · ночь':'')
+  const text='На модели: '+(shown.kind==='theme'?themeSets.find(q=>q.id===p.x?.pack)?.title+' · '+(STATES[p.who]||'Музыка')+' · ':'')+(shown.kind==='state'?STATES[p.who]+' · ':'')+sceneOf(p.scene)+' · экран '+Math.round(p.gain*100)+'%'+(p.scene==='face'?' · после применения часы идут без сайта':still?' · один кадр':'')+' · кольцо (макет) '+PATTERNS[p.ring.pattern].toLowerCase()+' '+p.ringPct+'%'+(p.dark?' · ночь':'')
   if(text!==last)clear(caption,last=text)
   return {...out,moving:!still}
  })
@@ -161,15 +167,19 @@ export async function studio(root,{alive,compact=false}){
   ready=x?.available===true
   active=ready&&x.active===true
   native=ready&&x.active===false&&!x.reason
-  sendKey.disabled=!ready
+  clockOn=active&&x.clock
+  overlay=clockOn&&STATES[x.overlay]?x.overlay:''
+  temperature=x?.temperature?.temp_c
+  clear(weather,Number.isFinite(temperature)?Math.round(temperature)+' °C · '+new Date(x.temperature.at*1000).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):'Нет свежих данных · на часах —°')
+  applyKey.disabled=sendKey.disabled=!ready
   if(compact){
    const prev=mirror
    mirror=liveClip(x,prev,performance.now())
    if(mirror!==prev)freeze=performance.now()
-   auto=active?x.auto:''
+   auto=active?overlay||x.auto:''
    if(autoTheme&&ready&&(!auto||!x.changes?.some(v=>v.at===autoTheme.at)))autoTheme=null
    if(autoTheme&&auto)autoTheme.at=x.changes.at(-1).at
-   activeScene=(autoTheme?autoTheme.title+' · ':'')+(STATES[auto]||'Своя сцена')
+   activeScene=clockOn?'Живой циферблат':(autoTheme?autoTheme.title+' · ':'')+(STATES[auto]||'Своя сцена')
   }
   syncView()
   const events=x?.changes||[]
@@ -178,7 +188,7 @@ export async function studio(root,{alive,compact=false}){
   const countdown=x?.left>=0?' · таймер '+Math.floor(x.left/60)+':'+String(x.left%60).padStart(2,'0'):''
   realTimer=!!x?.auto&&x.left>=0
   if(realTimer){timer=x.left;touch()}
-  const msg=x?.reason||(x?.auto?'Авто · '+STATES[x.auto]+countdown+(x.fetched?' · GIF загружен':' · отправлено'):!ready?'Вывод недоступен. Сцены можно редактировать.':x.active?x.fetched?'Станция запросила GIF. Проверьте экран.':'Команда отправлена. Загрузка GIF пока не подтверждена.':'Показ GIF выключен. Экраном управляет Яндекс.')
+  const msg=x?.reason||(overlay?'Экран занят Алисой. Часы вернутся автоматически.':clockOn?(x.fetched?'Живой циферблат загружен. Сайт можно закрыть.':'Обновляю циферблат…'):x?.auto?'Авто · '+STATES[x.auto]+countdown+(x.fetched?' · GIF загружен':' · отправлено'):!ready?'Вывод недоступен. Сцены можно редактировать.':x.active?x.fetched?'Станция запросила GIF. Проверьте экран.':'Команда отправлена. Загрузка GIF пока не подтверждена.':'Показ GIF выключен. Экраном управляет Яндекс.')
   if(delivery.textContent!==msg)clear(delivery,msg)
  }
  let nextPoll,reading=null,disposed=false,writing=false
@@ -211,10 +221,11 @@ export async function studio(root,{alive,compact=false}){
    autoTheme=theme&&x?.changes?.length?{...theme,at:x.changes.at(-1).at}:null
    follow=compact;report(x)
    if(op==='studio-stop')app.toast('Запрошен штатный экран. Проверьте часы.')
+   else if(x?.clock)app.toast('Циферблат отправлен на Станцию.')
    else if(x?.auto)app.toast('Автопоказ запущен. Проверьте Станцию.')
    else if(x?.active)app.toast('Сцена отправлена. Проверьте экран Станции.')
   }catch(e){clear(delivery,e.message);throw e}
-  finally{writing=false;if(compact&&!disposed)refresh()}
+  finally{writing=false;if(!disposed)refresh()}
  }
  async function autoScene(pack){
   endDemo()
@@ -228,9 +239,15 @@ export async function studio(root,{alive,compact=false}){
   }
   await output('studio-auto',{data},{title:pack.title,rings})
  }
+ async function applyDial(){
+  endDemo()
+  const error=timeError()
+  if(error)throw Error(error)
+  return output('studio-clock',{data:dialPayload(cfg)})
+ }
  async function sendScene(){
   endDemo();const now=new Date(),p=plan(now),x=inputFor(now,p)
-  if(p.scene==='face')return output('studio-stop')
+  if(p.scene==='face')return applyDial()
   return output('studio-show',{data:studioClip(x,show,sound)})
  }
 
@@ -265,7 +282,7 @@ export async function studio(root,{alive,compact=false}){
    h('div',{class:'chips',role:'group','aria-label':'Виджеты'},Object.entries(WIDGETS).map(([k,name])=>{const at=w.filter(x=>x!=='minute').indexOf(k);return plain((at>=0&&w.length>1?at+1+'. ':'')+name,()=>{cfg.widgets=w.includes(k)?w.filter(x=>x!==k):[...w,k];changed(true)},{kind:'chip',pressed:w.includes(k)})})),
    h('div',{class:'form-grid'},slider('Смена виджетов',cfg.rotate_s,2,60,1,v=>{cfg.rotate_s=v;changed()},v=>'каждые '+v+' с'),
     w.includes('text')?[input('Текст',cfg.text.value,v=>{cfg.text.value=v;changed()},{maxlength:80,hint:'До 80 знаков. Длинный текст идёт бегущей строкой.'}),slider('Скорость строки',cfg.text.speed,1,100,1,v=>{cfg.text.speed=v;changed()})]:null,
-    w.includes('temp')?slider('Температура для сцены',sim.temp,-40,45,1,v=>{sim.temp=v;touch()},v=>v+'°'):null),
+    w.includes('temp')?h('div',{class:'field'},weather,document.getElementById('weather-credit').content.cloneNode(true)):null),
    h('h3',{},'Яркость экрана'),
    h('div',{class:'form-grid wide'},stepper('Днём',s.brightness,v=>{s.brightness=v;changed()}),stepper('Потолок ночью',s.night_max,v=>{s.night_max=v;changed()})),
    h('div',{class:'form-grid'},toggle('Ночь по расписанию',s.schedule.enabled,v=>{s.schedule.enabled=v;changed()}),timeField('Начало',s.schedule.start,v=>{s.schedule.start=v;changed();check()}),timeField('Конец',s.schedule.end,v=>{s.schedule.end=v;changed();check()})),wrong)

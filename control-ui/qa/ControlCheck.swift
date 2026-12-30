@@ -228,6 +228,18 @@ return JSON.stringify({scroll:document.documentElement.scrollWidth-innerWidth,ov
         if local && ProcessInfo.processInfo.environment["QA_ONLY"] == "studio-output" {
             try await js(#"""
             await go('studio');await until(()=>!$('[data-act="studio-show"]').disabled,'show-ready')
+            byText('.tabs .key','Циферблат').click()
+            const dial=$('[data-act="studio-clock"]')
+            await until(()=>!dial.hidden&&!dial.disabled&&$('[data-act="studio-show"]').hidden,'clock-ready')
+            must(dial.textContent==='Применить на Станции'&&dial.scrollWidth<=dial.clientWidth+1,'clock-button')
+            dial.click()
+            await until(()=>$('.studio-output').textContent.includes('Сайт можно закрыть'),'clock-applied')
+            await go('home')
+            await until(()=>$('.studio-twin .sim')?.textContent.includes('Живой циферблат'),'clock-follow')
+            await go('studio')
+            await until(()=>!$('[data-act="studio-stop"]').disabled,'clock-active')
+            click('[data-act="studio-stop"]')
+            await until(()=>!$('[aria-busy=true]')&&!$('.studio-output').textContent.includes('Сайт можно закрыть'),'clock-stop')
             byText('.tabs .key','Темы').click();click('[data-act="studio-auto"]')
             await until(()=>$('.studio-output').textContent.includes('Авто ·'),'auto-start')
             must($('.studio-deck details').textContent.includes('Ожидание'),'history')
