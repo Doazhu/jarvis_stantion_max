@@ -35,7 +35,7 @@ func validStudioRequest(q Request) bool {
 		return q.Confirm == q.Op && len(q.Data) == 0
 	case "studio-clock":
 		return q.Confirm == q.Op && len(q.Data) > 0 && len(q.Data) <= dialLimit
-	case "studio-show", "studio-auto":
+	case "studio-show", "studio-auto", "studio-program":
 		return q.Confirm == q.Op && len(q.Data) > 0 && len(q.Data) <= led.MaxBytes
 	}
 	return false
@@ -162,20 +162,23 @@ func serveStudioGIF(data []byte) (*studioGIF, error) {
 }
 
 type studioOutput struct {
-	history []change
-	mu      sync.Mutex
-	auto    *themeLoop
-	clock   *dialLoop
-	profile string
-	weather *clockWeather
-	watch   func(context.Context, chan<- string)
-	marker  string
-	send    studioLink
-	current *studioGIF
-	pending bool
-	reset   bool
-	retry   time.Time
-	reason  string
+	history       []change
+	mu            sync.Mutex
+	auto          *themeLoop
+	clock         *dialLoop
+	profile       string
+	weather       *clockWeather
+	readFront     func() (frontMask, bool)
+	mode          string
+	fallbackUntil time.Time
+	watch         func(context.Context, chan<- string)
+	marker        string
+	send          studioLink
+	current       *studioGIF
+	pending       bool
+	reset         bool
+	retry         time.Time
+	reason        string
 }
 
 func newStudioOutput(dir string, send studioLink) *studioOutput {
@@ -183,9 +186,12 @@ func newStudioOutput(dir string, send studioLink) *studioOutput {
 	_, err := os.Lstat(s.marker)
 	s.pending = !os.IsNotExist(err)
 	s.reset = s.pending
-	if b, err := safeRead(s.profile, dialLimit, 0600); err == nil {
+	if b, err := safeRead(s.profile, led.MaxBytes, 0600); err == nil {
 		if dial, ok := parseDial(b); ok {
 			s.clock = &dialLoop{dial: dial}
+			s.reset = false
+		} else if program := parseProgram(b); program != nil {
+			s.clock = program.loop()
 			s.reset = false
 		}
 	}
@@ -241,12 +247,15 @@ func (s *studioOutput) statusFor(ready bool, rev string) Reply {
 	}
 	out := object{"changes": s.history, "left": left, "auto": mode, "available": ready, "active": s.current != nil && !s.reset, "fetched": fetched, "reason": reason}
 	out["clock"] = s.clock != nil && !s.reset
+	if s.clock != nil && s.clock.program != nil {
+		s.clock.program.status(out)
+	}
 	if s.weather.fresh(time.Now()) {
-		out["temperature"] = s.weather
+		out["temperature"] = s.weather.view()
 	}
 	if s.clock != nil && s.clock.overlay != "" {
 		out["overlay"] = s.clock.overlay
-	} else if rev != "" && ready && fetched && !s.reset {
+	} else if rev != "" && ready && fetched && !s.reset && out["overlay"] == nil {
 		s.current.mirror(out, rev)
 	}
 	return done(out)
@@ -265,6 +274,12 @@ func (s *studioOutput) handle(q Request) Reply {
 		return s.updateWeather(q.Data, time.Now())
 	case "studio-clock":
 		return s.applyDial(q.Data, time.Now())
+	case "studio-program":
+		program := parseProgram(q.Data)
+		if program == nil {
+			return outcome(errData)
+		}
+		return s.applyProfile(program.loop(), program, time.Now())
 	case "studio-stop":
 		s.reason = ""
 		if !s.clearDial() {
@@ -411,6 +426,17 @@ func (s *studioOutput) tick(now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if l := s.clock; l != nil && !s.reset {
+		if l.program != nil {
+			if l.cancel == nil && !now.Before(s.retry) {
+				if !s.send("", false) || !s.ensurePending() {
+					s.reason = noSDK
+					s.retry = now.Add(5 * time.Second)
+					return
+				}
+				s.startProgram(now)
+			}
+			return
+		}
 		if l.pollOverlay(now) {
 			s.renewDial(now)
 			return

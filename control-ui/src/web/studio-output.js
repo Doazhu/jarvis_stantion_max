@@ -12,6 +12,16 @@ export function dialPayload({clock,widgets,rotate_s,text,screen}){
  return {clock,widgets,rotate_s,text:widgets.includes('text')?text:{value:'',speed:45},screen}
 }
 
+export function themeProgram(pack,cfg,idle_clock,music_clock){
+ const clips={}
+ for(const scene of pack.scenes){
+  const key=pack.id+'/'+scene.id,t=cfg.tunes[key]||scene
+  clips[scene.id]=studioClip({scene,key,speed:t.speed,gain:t.brightness/100,
+   ring:scene.ring,ringGain:0,ctx:{wind:0,fraction:1}})
+ }
+ return {theme:pack.id,dial:dialPayload(cfg),idle_clock,music_clock,clips}
+}
+
 export function studioClip(x,live,sound){
  if(!x.scene&&!x.frames)throw Error('Для часов нажмите «Применить на Станции» или верните штатный экран.')
  const rows=[],delays=[]
@@ -95,7 +105,8 @@ export const nativeClock={clock:{hours:24,font:'large',colon:'blink'},widgets:[]
 
 export function liveRing(config,station,auto,dark){
  const mode=station?.meta?.mode
- const state=auto||(mode==='guest'?'guest':dark||mode==='night'?'night':'idle')
+ if(auto==='music')return {state:auto,ring:config.music.ring}
+ const state=auto&&auto!=='clock'?auto:(mode==='guest'?'guest':dark||mode==='night'?'night':'idle')
  const ring=config.states[state]?.ring||config.states.idle.ring
  return {state,ring}
 }

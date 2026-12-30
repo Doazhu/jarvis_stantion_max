@@ -182,7 +182,7 @@ func TestDialResumesAfterVoice(t *testing.T) {
 
 func TestClockWeather(t *testing.T) {
 	now := time.Now()
-	base := fmt.Sprintf(`{"current":{"time":%d,"temperature_2m":0},"current_units":{"temperature_2m":"°C","time":"unixtime"}}`, now.Unix())
+	base := fmt.Sprintf(`{"current":{"time":%d,"weather_code":0,"is_day":1,"temperature_2m":0},"current_units":{"weather_code":"wmo code","temperature_2m":"°C","time":"unixtime"}}`, now.Unix())
 	w := parseTemperature([]byte(base), now)
 	expect(t, w != nil && w.Temp == 0 && w.fresh(now))
 	for _, bad := range []string{strings.Replace(base, "°C", "°F", 1), strings.Replace(base, ":0}", ":null}", 1), strings.Replace(base, ":0}", ":100}", 1), strings.Replace(base, "unixtime", "iso8601", 1), "{}", strings.Repeat(" ", 8193) + base} {

@@ -71,9 +71,11 @@ func countdown(base led.Clip, left int) ([]byte, error) {
 }
 
 type change struct {
-	At      int64  `json:"at"`
-	Scene   string `json:"scene"`
-	Fetched bool   `json:"fetched"`
+	At          int64  `json:"at"`
+	Scene       string `json:"scene"`
+	Fetched     bool   `json:"fetched"`
+	MatrixMatch *bool  `json:"matrix_match,omitempty"`
+	FollowUp    bool   `json:"follow_up,omitempty"`
 }
 
 func (s *studioOutput) record(state string) {
@@ -83,7 +85,7 @@ func (s *studioOutput) record(state string) {
 	}
 }
 func (s *studioOutput) markFetched() {
-	if s.auto != nil && s.current != nil && s.current.fetched() && len(s.history) > 0 {
+	if (s.auto != nil || s.clock != nil && s.clock.program != nil) && s.current != nil && s.current.fetched() && len(s.history) > 0 {
 		s.history[len(s.history)-1].Fetched = true
 	}
 }

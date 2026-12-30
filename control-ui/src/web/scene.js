@@ -45,8 +45,9 @@ function stamp(a,b,x,y,k,wrap){
   const q=py*W+px;a[q]=a[q]*(1-cover)+value*k
  }
 }
-export function write(a,text,{font='3x5',x=0,y=0,w=W,align='center',k=1,scroll=0,t=0,colon=1,knock=true}={}){
+export function write(a,text,{font='3x5',x=0,y=0,w=W,align='center',k=1,scroll=0,t=0,colon=1,knock=true,icon}={}){
  const g=glyphs(text,font)
+ if(icon){g.list=g.list.map(([m,x])=>[m,x+8]);g.list.unshift([{w:7,rows:icon},0]);g.w+=8}
  let from=align==='left'?x:align==='right'?x+w-g.w:x+Math.floor((w-g.w)/2),loop=0
  if(g.w>w){loop=g.w+8;from=x+w-mod1((t*(2+(scroll||45)*.3)+w*.72)/(loop+w-8))*(loop+w-8)}
  if(knock)for(let j=Math.max(0,y-1);j<Math.min(H,y+g.h+1);j++)for(let i=Math.max(0,x,Math.floor(from)-1);i<Math.min(W,x+w,Math.ceil(from+g.w)+1);i++)a[j*W+i]*=1-.82*k
@@ -214,7 +215,7 @@ function lineOf(name,cfg,c,w){return name==='text'?cfg.text.value||'':value(name
 function rotation(list,cfg,c,w,rows){
  const groups=[]
  for(let i=0;i<list.length;i+=rows)groups.push(list.slice(i,i+rows))
- const last=groups.map(g=>Math.max(cfg.rotate_s,...g.map(n=>{const len=glyphs(lineOf(n,cfg,c,w)).w;return len>w?(len+w)/(2+(n==='text'?cfg.text.speed:45)*.3):0})))
+ const last=groups.map(g=>Math.max(cfg.rotate_s,...g.map(n=>{const len=glyphs(lineOf(n,cfg,c,w)).w+(n==='temp'&&c.icon?8:0);return len>w?(len+w)/(2+(n==='text'?cfg.text.speed:45)*.3):0})))
  const sum=last.reduce((a,b)=>a+b,0)
  let at=(c.now.getTime()/1000)%sum,i=0
  while(i<last.length-1&&at>=last[i]){at-=last[i];i++}
@@ -232,7 +233,7 @@ export function drawFace(a,cfg,c){
   write(a,hs,{...plain,font:'4x6',x:pad,y:0,w:9-pad,align:'left'});write(a,mm,{...plain,font:'4x6',x:0,y:9,w:9,align:'left'})
   screen(a,2,7,dots);screen(a,6,7,dots)
   const r=rotation(list,cfg,c,14,2)
-  r.show.forEach((n,i)=>write(a,lineOf(n,cfg,c,14),{...plain,x:11,y:r.show.length>1?1+i*8:5,w:14,align:'center',k:r.k*.8,t:r.t,scroll:n==='text'?cfg.text.speed:45}))
+  r.show.forEach((n,i)=>write(a,lineOf(n,cfg,c,14),{...plain,icon:n==='temp'&&c.icon,x:11,y:r.show.length>1?1+i*8:5,w:14,align:'center',k:r.k*.8,t:r.t,scroll:n==='text'?cfg.text.speed:45}))
   if(minute)bar(a,11,15,14,1,share('minute',c),.6)
   return
  }
@@ -244,7 +245,7 @@ export function drawFace(a,cfg,c){
  write(a,mm,{...plain,font,x:x+tail+2,y,w:W-x-tail-2,align:'left'})
  if(low){
   const r=rotation(list,cfg,c,W,1),n=r.show[0]
-  if(n)write(a,lineOf(n,cfg,c,W),{...plain,x:0,y:font==='large'?11:9,w:W,k:r.k*.8,t:r.t,scroll:n==='text'?cfg.text.speed:45})
+  if(n)write(a,lineOf(n,cfg,c,W),{...plain,icon:n==='temp'&&c.icon,x:0,y:font==='large'?11:9,w:W,k:r.k*.8,t:r.t,scroll:n==='text'?cfg.text.speed:45})
  }
  if(minute)bar(a,0,font==='large'?10:15,W,1,share('minute',c),.55)
 }

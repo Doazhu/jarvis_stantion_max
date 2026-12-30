@@ -260,5 +260,13 @@ func (n *Node) sample(b []byte) Reply {
 			v.Voice = append(v.Voice, e)
 		}
 	})
+	if n.led != nil && len(v.Voice) > 0 {
+		last := v.Voice[len(v.Voice)-1]
+		if last.Fallback && time.Since(time.Unix(last.At, 0)).Abs() < 8*time.Second {
+			n.led.mu.Lock()
+			n.led.fallbackUntil = time.Unix(last.At, 0).Add(8 * time.Second)
+			n.led.mu.Unlock()
+		}
+	}
 	return done(v)
 }

@@ -24,29 +24,37 @@ func (p weatherLocation) valid() bool {
 type clockWeather struct {
 	Temp float64 `json:"temp_c"`
 	At   int64   `json:"at"`
+	Code int     `json:"code"`
+	Day  bool    `json:"day"`
 }
 
 func (w *clockWeather) expiry() time.Time { return time.Unix(w.At, 0).Add(time.Hour) }
 
 func (w *clockWeather) fresh(now time.Time) bool {
-	return w != nil && w.Temp >= -90 && w.Temp <= 70 && w.At >= now.Unix()-3600 && w.At <= now.Unix()+300 && now.Before(w.expiry())
+	return w != nil && conditionsByCode[w.Code].name != "" && w.Temp >= -90 && w.Temp <= 70 && w.At >= now.Unix()-3600 && w.At <= now.Unix()+300 && now.Before(w.expiry())
 }
 
 func parseTemperature(b []byte, now time.Time) *clockWeather {
 	var x struct {
 		Current struct {
 			Temp *float64 `json:"temperature_2m"`
+			Code *int     `json:"weather_code"`
+			Day  *int     `json:"is_day"`
 			At   int64    `json:"time"`
 		} `json:"current"`
 		Units struct {
 			Temp string `json:"temperature_2m"`
+			Code string `json:"weather_code"`
 			Time string `json:"time"`
 		} `json:"current_units"`
 	}
 	if len(b) > 8192 || json.Unmarshal(b, &x) != nil || x.Current.Temp == nil || x.Units.Temp != "°C" || x.Units.Time != "unixtime" {
 		return nil
 	}
-	w := &clockWeather{Temp: *x.Current.Temp, At: x.Current.At}
+	if x.Current.Code == nil || x.Current.Day == nil || *x.Current.Day < 0 || *x.Current.Day > 1 || x.Units.Code != "wmo code" {
+		return nil
+	}
+	w := &clockWeather{Temp: *x.Current.Temp, At: x.Current.At, Code: *x.Current.Code, Day: *x.Current.Day == 1}
 	if !w.fresh(now) {
 		return nil
 	}
@@ -62,7 +70,7 @@ func fetchTemperature(ctx context.Context, p weatherLocation) *clockWeather {
 	// Use Termux's CA store. Keep location out of argv, logs and the wire.
 	c := exec.CommandContext(ctx, prefix+"/bin/curl", "-q", "-fsS", "--proto", "=https", "--connect-timeout", "5", "--max-time", "10", "--max-filesize", "8192", "--config", "-")
 	c.Env = []string{"HOME=" + home, "PREFIX=" + prefix, "PATH=" + prefix + "/bin:/system/bin"}
-	c.Stdin = strings.NewReader(fmt.Sprintf("url = \"https://api.open-meteo.com/v1/forecast?latitude=%.5f&longitude=%.5f&current=temperature_2m&timeformat=unixtime&temperature_unit=celsius\"\n", p.Latitude, p.Longitude))
+	c.Stdin = strings.NewReader(fmt.Sprintf("url = \"https://api.open-meteo.com/v1/forecast?latitude=%.5f&longitude=%.5f&current=temperature_2m,weather_code,is_day&timeformat=unixtime&temperature_unit=celsius\"\n", p.Latitude, p.Longitude))
 	b, err := c.Output()
 	if err != nil {
 		return nil

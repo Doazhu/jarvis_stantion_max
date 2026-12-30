@@ -224,6 +224,7 @@ func main() {
 	go node.meter.run(ctx)
 	if role == "station" {
 		node.led = newStudioOutput(d, studioBridge)
+		node.led.readFront = readFrontMask
 		go node.led.recoverClock(ctx)
 		stationLoop(ctx, conf, node.handle, node.led.disconnect)
 		return
@@ -316,6 +317,11 @@ func (n *Node) handle(q Request) Reply {
 					return outcome(errData)
 				}
 				return n.call(q)
+			case "studio-program":
+				if parseProgram(q.Data) == nil {
+					return outcome(errData)
+				}
+				return n.call(q)
 			case "studio-auto":
 				if parseTheme(q.Data) == nil {
 					return outcome(errData)
@@ -382,7 +388,7 @@ func (n *Node) handle(q Request) Reply {
 			return routerVolume(http.MethodGet, nil)
 		case "volume-set":
 			return setVolume(q.Data)
-		case "studio-status", "studio-show", "studio-auto", "studio-clock", "studio-stop", "clock-weather":
+		case "studio-status", "studio-show", "studio-auto", "studio-clock", "studio-program", "studio-stop", "clock-weather":
 			return n.led.handle(q)
 		}
 		return outcome(errLimits)
@@ -406,7 +412,7 @@ func allowed(q Request) bool {
 	switch q.Op {
 	case "clock-weather":
 		return q.Item == "" && q.Rev == "" && len(q.Data) <= 128
-	case "studio-status", "studio-show", "studio-auto", "studio-clock", "studio-stop":
+	case "studio-status", "studio-show", "studio-auto", "studio-clock", "studio-program", "studio-stop":
 		return validStudioRequest(q)
 	case "metrics":
 		return (q.Item == "1h" || q.Item == "24h") && len(q.Data) == 0

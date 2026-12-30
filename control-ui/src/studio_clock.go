@@ -23,6 +23,7 @@ const (
 
 type dialLoop struct {
 	dial    studio.Dial
+	program *liveProgram
 	sent    time.Time
 	input   studio.DialInput
 	dirty   bool
@@ -112,10 +113,14 @@ func (s *studioOutput) applyDial(b []byte, now time.Time) Reply {
 	if !ok {
 		return outcome(errData)
 	}
+	return s.applyProfile(&dialLoop{dial: d}, d, now)
+}
+
+func (s *studioOutput) applyProfile(loop *dialLoop, profile any, now time.Time) Reply {
 	if !s.send("", false) {
 		return fail(noSDK)
 	}
-	data, err := json.Marshal(d)
+	data, err := json.Marshal(profile)
 	if err != nil || !s.ensurePending() || atomicFile(s.profile, data) != nil {
 		return outcome(errPerm)
 	}
@@ -125,9 +130,15 @@ func (s *studioOutput) applyDial(b []byte, now time.Time) Reply {
 	if s.clock != nil && s.clock.cancel != nil {
 		s.clock.cancel()
 	}
-	s.clock = &dialLoop{dial: d}
+	s.clock = loop
 	s.reset = false
 	s.reason = ""
+	if loop.program != nil {
+		if !s.startProgram(now) {
+			return fail(s.reason)
+		}
+		return s.status(true)
+	}
 	if !s.renewDial(now) {
 		return fail(s.reason)
 	}
@@ -170,12 +181,7 @@ func (s *studioOutput) renewDial(now time.Time) bool {
 			go s.dialSources(ctx, l)
 		}
 	}
-	in := l.input
-	if s.weather.fresh(now) {
-		in.Temperature = &s.weather.Temp
-		in.Expires = s.weather.expiry()
-	}
-	data, err := dialGIF(l.dial, now, in)
+	data, err := s.clockGIF(now)
 	if err != nil || !s.draw(data, false) {
 		s.stop()
 		s.reason = "Не удалось обновить циферблат. Запрошен штатный экран."
@@ -187,31 +193,71 @@ func (s *studioOutput) renewDial(now time.Time) bool {
 	return true
 }
 
+func (s *studioOutput) clockGIF(now time.Time) ([]byte, error) {
+	in := s.clock.input
+	if s.weather.fresh(now) {
+		in.Temperature = &s.weather.Temp
+		in.Expires = s.weather.expiry()
+		in.Weather = s.weather.icon()
+	}
+	return dialGIF(s.clock.dial, now, in)
+}
+
 // Read optional sources off the display lock, only while selected. Never
 // persist media metadata or pass arbitrary log lines into the renderer.
 func (s *studioOutput) dialSources(ctx context.Context, l *dialLoop) {
-	timer := slices.Contains(l.dial.Widgets, "timer")
+	timer := l.program != nil || slices.Contains(l.dial.Widgets, "timer")
 	track := slices.Contains(l.dial.Widgets, "track")
-	var timerEnd, refreshTrack time.Time
+	var timerEnd, refreshTrack, lastMedia, refreshMute time.Time
 	var title string
+	playing, muted := false, false
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
 		now := time.Now()
+		left, valid := -1, false
 		if timer {
 			timerEnd = time.Time{}
-			if left, ok := readTimer(); ok && left > 0 {
+			left, valid = readTimer()
+			if valid && left > 0 {
 				timerEnd = time.Unix(now.Unix()+int64(left), 0)
 			}
 		}
-		if track && !now.Before(refreshTrack) {
-			title = clockTrack(string(dumpsys("media_session")))
-			refreshTrack = now.Add(15 * time.Second)
+		if (track || l.program != nil) && !now.Before(refreshTrack) {
+			data := dumpsys("media_session")
+			if len(data) > 0 {
+				playing, title = clockMedia(string(data), track)
+				lastMedia = now
+			} else if now.Sub(lastMedia) > 5*time.Second {
+				playing, title = false, ""
+			}
+			refreshTrack = now.Add(1500 * time.Millisecond)
+		}
+		if l.program != nil && !l.program.profile.IdleClock && !now.Before(refreshMute) {
+			_, music, ok := strings.Cut(string(dumpsys("audio")), "- STREAM_MUSIC:")
+			music, _, _ = strings.Cut(music, "\n- STREAM_")
+			muted = ok && strings.Contains(music, "Muted: true")
+			refreshMute = now.Add(15 * time.Second)
 		}
 		s.mu.Lock()
 		if s.clock != l {
 			s.mu.Unlock()
 			return
+		}
+		if p := l.program; p != nil {
+			p.muted = muted
+			if p.playing != playing {
+				if !playing && p.playing {
+					p.resumeMusic = now.Add(1200 * time.Millisecond)
+				}
+				p.playing = playing
+				l.dirty = true
+			}
+			if valid {
+				p.left, p.alarm = left, left == 0
+			} else {
+				p.left, p.alarm = -1, false
+			}
 		}
 		if l.input.TimerEnd != timerEnd || l.input.Track != title {
 			l.input.TimerEnd, l.input.Track = timerEnd, title
@@ -226,16 +272,29 @@ func (s *studioOutput) dialSources(ctx context.Context, l *dialLoop) {
 	}
 }
 
-func clockTrack(data string) string {
-	_, session, ok := strings.Cut(data, "package=com.spotify.tv.android")
-	if !ok {
-		return ""
+// Sessions are independent. A paused Spotify entry must not mask active
+// SDK playback or leak a different application's metadata into the widget.
+func clockMedia(data string, title bool) (bool, string) {
+	for _, session := range strings.Split(data, "package=")[1:] {
+		name, _, _ := strings.Cut(session, "\n")
+		switch strings.TrimSpace(name) {
+		case "com.spotify.tv.android", "com.yandex.io.sdk", "com.yandex.tv.music", "ru.yandex.music":
+		default:
+			continue
+		}
+		state := mediaRx.FindStringSubmatch(session)
+		if len(state) != 2 || state[1] != "3" {
+			continue
+		}
+		if title {
+			return true, mediaTitle(session)
+		}
+		return true, ""
 	}
-	session, _, _ = strings.Cut(session, "\n    package=")
-	state := mediaRx.FindStringSubmatch(session)
-	if len(state) != 2 || state[1] != "3" {
-		return ""
-	}
+	return false, ""
+}
+
+func mediaTitle(session string) string {
 	for _, line := range strings.Split(session, "\n") {
 		if !strings.HasPrefix(strings.TrimSpace(line), "metadata:") {
 			continue

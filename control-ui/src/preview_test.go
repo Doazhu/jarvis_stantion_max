@@ -63,7 +63,7 @@ func TestPreview(t *testing.T) {
 	}
 	a := newWeb(n.dir, addr, func(q Request) Reply {
 		switch q.Op {
-		case "studio-show", "studio-auto", "studio-clock", "studio-stop", "studio-status":
+		case "studio-show", "studio-auto", "studio-clock", "studio-program", "studio-stop", "studio-status":
 			return h.handle(q)
 		case "board", "nodes", "display", "frame", "preview-state", "pack-check":
 			makeSvc := func(pid, rss, code int) object {
