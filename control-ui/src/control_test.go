@@ -79,6 +79,22 @@ func TestRouting(t *testing.T) {
 		}
 	}
 }
+func TestSpotifyBlendTransport(t *testing.T) {
+	q := Request{Op: "transport", Item: "blend", Confirm: "transport"}
+	if !allowed(q) || spotifyAction(commands[q.Item]) != blend {
+		t.Fatal("Blend must use the voice command accepted by the router")
+	}
+	q.Confirm = ""
+	if allowed(q) {
+		t.Fatal("request without confirmation")
+	}
+	q.Confirm = "transport"
+	q.Data = packed(object{"uri": "arbitrary"})
+	if allowed(q) {
+		t.Fatal("playlist URI supplied by client")
+	}
+}
+
 func TestGuard(t *testing.T) {
 	for _, q := range []Request{{Op: "reload"}, {Op: "read", Item: "../../keys"}, {Op: "read", Item: "config"}, {Op: "board;exit"}, {Op: "save", Item: "options"}, {Op: "transport", Item: "next; id", Confirm: "transport"}, {Op: "speaker", Item: "s", Confirm: "speaker"}, {Op: "mode", Item: "rm", Confirm: "mode"}, {Op: "transport", Item: "day", Confirm: "transport", Data: packed("$(id)")}} {
 		expect(t, !allowed(q))
