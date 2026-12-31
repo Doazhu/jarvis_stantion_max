@@ -225,8 +225,14 @@ func main() {
 	if role == "station" {
 		node.led = newStudioOutput(d, studioBridge)
 		node.led.readFront = readFrontMask
+		node.led.listening = newListening(d + "/listening")
+		node.led.ring = newClockRing(d)
+		var display sync.WaitGroup
+		display.Go(func() { node.led.maintainListening(ctx) })
+		display.Go(func() { node.led.monitorClockRing(ctx) })
 		go node.led.recoverClock(ctx)
 		stationLoop(ctx, conf, node.handle, node.led.disconnect)
+		display.Wait()
 		return
 	}
 	link := &Link{}

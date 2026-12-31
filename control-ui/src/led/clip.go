@@ -57,11 +57,17 @@ func (c Clip) Valid() bool {
 	return err == nil
 }
 
-func (c Clip) Encode() ([]byte, error) {
+func (c Clip) Encode() ([]byte, error) { return c.encode(-1) }
+
+// EncodeLoop preserves the infinite repeat expected by native SDK transitions.
+func (c Clip) EncodeLoop() ([]byte, error) { return c.encode(0) }
+
+func (c Clip) encode(loop int) ([]byte, error) {
 	g, err := c.build()
 	if err != nil {
 		return nil, err
 	}
+	g.LoopCount = loop
 	var b bytes.Buffer
 	if gif.EncodeAll(&b, g) != nil {
 		return nil, ErrClip

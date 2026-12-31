@@ -105,6 +105,7 @@ func (s *studioOutput) clearDial() bool {
 		s.clock.cancel()
 	}
 	s.clock = nil
+	s.notifyListening()
 	return syncDir(filepath.Dir(s.profile)) == nil
 }
 
@@ -132,6 +133,7 @@ func (s *studioOutput) applyProfile(loop *dialLoop, profile any, now time.Time) 
 	}
 	s.clock = loop
 	s.reset = false
+	s.notifyListening()
 	s.reason = ""
 	if loop.program != nil {
 		if !s.startProgram(now) {

@@ -51,6 +51,9 @@ func TestPreview(t *testing.T) {
 		_, err := io.Copy(io.Discard, r.Body)
 		return err == nil && r.StatusCode == 200
 	})
+	listening, _, _ := listeningFixture(t)
+	n.led.listening = &listeningSync{store: listening, wake: make(chan struct{}, 1)}
+	go n.led.maintainListening(t.Context())
 	go n.led.recoverClock(t.Context())
 	n.led.watch = func(ctx context.Context, ch chan<- string) {
 		n.led.mu.Lock()

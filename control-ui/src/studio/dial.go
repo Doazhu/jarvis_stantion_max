@@ -158,14 +158,22 @@ func (f *dialFrame) widgets(lines []dialLine, width, rows, y, rotate int, t time
 	}
 }
 
+// BrightnessAt is shared by the dial, reaction clips and native transitions.
+// t is wall time on the Station, independent of the browser's preview mode.
+func (d Dial) BrightnessAt(t time.Time) (gain int, night bool) {
+	s := d.Screen.Schedule
+	night = (panel.Schedule{Enabled: s.Enabled, Start: s.Start, End: s.End}).Active(t)
+	gain = d.Screen.Brightness
+	if night {
+		gain = min(gain, d.Screen.NightMax)
+	}
+	return
+}
+
 // Frame uses the same 25×16 layout, gamma and wall-clock phase as drawFace.
 // Callers supply a validated dial and the Station's local wall time.
 func (d Dial) Frame(t time.Time, in DialInput) [Width * Height]byte {
-	s := d.Screen.Schedule
-	brightness := d.Screen.Brightness
-	if (panel.Schedule{Enabled: s.Enabled, Start: s.Start, End: s.End}).Active(t) {
-		brightness = min(brightness, d.Screen.NightMax)
-	}
+	brightness, _ := d.BrightnessAt(t)
 	f := dialFrame{gain: float64(brightness) / 100}
 	hh, mm := t.Format("15"), t.Format("04")
 	if d.Clock.Hours == 12 {

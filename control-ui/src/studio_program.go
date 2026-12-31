@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"jarviscontrol/led"
-	"jarviscontrol/panel"
 	"jarviscontrol/studio"
 )
 
@@ -77,6 +76,8 @@ func (p *liveProgram) status(out object) {
 		switch {
 		case p.observerDown:
 			out["reason"] = "Повторяю подключение к голосовым событиям."
+		case p.listeningOverlay() && out["listening_sync"] == "ready":
+			out["reason"] = "Джарвис слушает. Кадр на матрице отличается от темы."
 		case p.listeningOverlay() && p.followUp:
 			out["reason"] = "Джарвис ждёт продолжения. На экране штатный индикатор."
 		case p.listeningOverlay():
@@ -110,13 +111,7 @@ func (p *liveProgram) event(state string, now time.Time) {
 }
 
 func (p *liveProgram) scene(now time.Time, mode string) (string, int) {
-	d := p.profile.Dial
-	sc := d.Screen.Schedule
-	night := (panel.Schedule{Enabled: sc.Enabled, Start: sc.Start, End: sc.End}).Active(now)
-	gain := d.Screen.Brightness
-	if night {
-		gain = min(gain, d.Screen.NightMax)
-	}
+	gain, night := p.profile.Dial.BrightnessAt(now)
 	if p.voice != "" && !now.Before(p.voiceUntil) {
 		p.event("idle", now)
 	}

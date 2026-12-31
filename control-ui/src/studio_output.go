@@ -166,6 +166,8 @@ type studioOutput struct {
 	mu            sync.Mutex
 	auto          *themeLoop
 	clock         *dialLoop
+	listening     *listeningSync
+	ring          *clockRing
 	profile       string
 	weather       *clockWeather
 	readFront     func() (frontMask, bool)
@@ -247,6 +249,15 @@ func (s *studioOutput) statusFor(ready bool, rev string) Reply {
 	}
 	out := object{"changes": s.history, "left": left, "auto": mode, "available": ready, "active": s.current != nil && !s.reset, "fetched": fetched, "reason": reason}
 	out["clock"] = s.clock != nil && !s.reset
+	if s.listening != nil {
+		out["listening_sync"] = s.listening.status
+	}
+	if s.ring != nil {
+		out["clock_ring_quiet"] = s.ring.release != nil
+	}
+	if s.clock != nil && !s.reset {
+		out["brightness"], _ = s.clock.dial.BrightnessAt(time.Now())
+	}
 	if s.clock != nil && s.clock.program != nil {
 		s.clock.program.status(out)
 	}
@@ -351,7 +362,11 @@ func (s *studioOutput) draw(data []byte, endless bool) bool {
 	if err != nil {
 		return false
 	}
+	if !s.reset {
+		s.ring.update(s.clock != nil && !endless)
+	}
 	if !s.send(g.url, endless) {
+		s.ring.update(s.showingClock())
 		g.server.Close()
 		return false
 	}
@@ -374,6 +389,10 @@ func (s *studioOutput) stop() bool {
 		s.current.server.Close()
 		s.current = nil
 	}
+	return s.endGIF()
+}
+
+func (s *studioOutput) endGIF() bool {
 	blank := base64.StdEncoding.EncodeToString(make([]byte, led.Pixels))
 	end, _ := (led.Clip{Frames: []string{blank, blank}, Delays: []int{5, 5}}).Encode()
 	return s.draw(end, false)
